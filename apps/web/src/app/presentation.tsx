@@ -16,7 +16,6 @@ import { memberRoleRows, roleDisplayName, type RoleMenuRow } from "../lib/roles.
 import type { ConnectionHealth } from "../lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../lib/useVoiceQuality.js";
 import { sidebarVoiceStatusKeys, type VoiceControls } from "../lib/voiceControls.js";
-import type { OwnerInvite } from "../types.js";
 import type { ShellActions, ShellModel, ThemeChoice, Translate } from "./types.js";
 import { timeFormatOptions, type TimeFormatPreference } from "../lib/timeFormat.js";
 
@@ -202,18 +201,6 @@ export function inviteAvailabilityCopy(
       ? t("invite.unlimitedUses")
       : t("invite.remainingUses", { count: preview.remainingUses });
   return `${uses} · ${formatShortDate(preview.expiresAt, language, t, timeFormat)}`;
-}
-
-export function isInviteRevocable(invite: OwnerInvite) {
-  if (invite.revokedAt || (invite.expiresAt && Date.parse(invite.expiresAt) <= Date.now())) return false;
-  return invite.maxUses === null || invite.usedCount < invite.maxUses;
-}
-
-export function inviteLifecycleKey(invite: OwnerInvite): TranslationKey {
-  if (invite.revokedAt) return "common.revoked";
-  if (invite.expiresAt && Date.parse(invite.expiresAt) <= Date.now()) return "invite.expired";
-  if (invite.maxUses !== null && invite.usedCount >= invite.maxUses) return "invite.exhausted";
-  return "common.active";
 }
 
 export function formatShortDate(

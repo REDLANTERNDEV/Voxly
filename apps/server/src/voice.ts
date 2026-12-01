@@ -162,9 +162,9 @@ export interface VoiceRealtime {
   isVoiceSocketMember: (roomId: string, userId: string, socket: VoxlySocket) => boolean;
   /** Drop the voice membership a disconnecting socket still holds. */
   leaveAllRooms: (socket: VoxlySocket, userId: string) => void;
-  /** A Voice moderation holder's disconnect of one member from one voice room. */
+  /** A Move members holder's disconnect of one member from one voice room. */
   disconnectMember: (serverId: string, roomId: string, userId: string) => boolean;
-  /** A Voice moderation holder's move of one member to another voice room in the same server. */
+  /** A Move members holder's move of one member to another voice room in the same server. */
   moveMember: (serverId: string, userId: string, targetRoomId: string) => boolean;
   /**
    * Evict a user from voice, everywhere by default or from one server's rooms

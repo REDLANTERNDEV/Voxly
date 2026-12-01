@@ -129,6 +129,16 @@ describe("narrow layout", () => {
     );
   });
 
+  it("keeps a drawer's scroll in the drawer, so the page behind never takes the gesture", () => {
+    assert.match(
+      narrow,
+      /\.app-shell\.drawer-members \.member-panel\s+\{\s*transform:\s+none;\s+overscroll-behavior:\s+contain;/
+    );
+    assert.match(narrow, /html:has\(\.app-shell\.drawer-members\)[^{}]*\{\s*overflow:\s+hidden;/);
+    assert.match(narrow, /\.app-shell\.drawer-members \.message-list\s+\{\s*overflow:\s+hidden;/);
+    assert.match(narrow, /\.drawer-scrim\s+\{[^}]*touch-action:\s+none;/);
+  });
+
   it("folds an owner table row into a card instead of a stack of full-width blocks", () => {
     assert.match(narrow, /\.dash-table-row\s+\{[^}]*grid-template-columns:\s+minmax\(0,\s+1fr\)\s+auto;/);
     assert.match(narrow, /\.dash-table-row\s+>\s+\.dash-cell\.is-actions\s+\{[^}]*grid-row:\s+1;/);

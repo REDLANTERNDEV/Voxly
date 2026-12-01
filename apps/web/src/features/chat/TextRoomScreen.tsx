@@ -14,7 +14,8 @@ import { MessageItem } from "./MessageItem.js";
 import { PendingMessageItem } from "./PendingMessageItem.js";
 import { ChatComposerInput } from "./ChatComposerInput.js";
 import { PinnedMessages } from "./PinnedMessages.js";
-import { trimMentionDraft } from "../../lib/chatInteractions.js";
+import { copySelectedMessages, trimMentionDraft } from "../../lib/chatInteractions.js";
+import { useAutoHeight } from "./useAutoHeight.js";
 import { ReplyQuote } from "./ReplyQuote.js";
 import { canMemberEnter } from "../../lib/memberDirectory.js";
 import {
@@ -106,26 +107,7 @@ export function TextRoomScreen(props: TextRoomProps) {
     setHasNewMessages(false);
   }, []);
 
-  useLayoutEffect(() => {
-    const field = composerRef.current;
-    if (!field) return;
-    const resize = () => {
-      field.style.height = "0px";
-      const style = getComputedStyle(field);
-      const line = parseFloat(style.lineHeight) || 21;
-      const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-      const limit = Math.min(line * 6 + padding, (window.visualViewport?.height ?? window.innerHeight) * 0.4);
-      field.style.height = `${Math.min(field.scrollHeight, limit)}px`;
-      field.style.overflowY = field.scrollHeight > limit ? "auto" : "hidden";
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    window.visualViewport?.addEventListener("resize", resize);
-    return () => {
-      window.removeEventListener("resize", resize);
-      window.visualViewport?.removeEventListener("resize", resize);
-    };
-  }, [draft]);
+  useAutoHeight(composerRef, draft, { maxLines: 6, viewportShare: 0.4 });
 
   const resetRoomPresentation = useEffectEvent(() => {
     previousMessageIdsRef.current = messageListIds(
@@ -285,6 +267,7 @@ export function TextRoomScreen(props: TextRoomProps) {
           ref={listRef}
           aria-label={props.t("room.messages")}
           onScroll={handleListScroll}
+          onCopy={copySelectedMessages}
         >
           <div className="message-day">{props.t("room.today")}</div>
           {displayedMessages.length === 0 && props.outbox.length === 0 ? (
@@ -334,6 +317,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 }
               )}
               nickname={props.user.nickname}
+              userId={props.user.id}
               language={props.language}
               timeFormat={props.timeFormat}
               t={props.t}

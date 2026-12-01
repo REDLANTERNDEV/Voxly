@@ -27,6 +27,7 @@ import { ChannelAccessDialog } from "../../features/owner/ChannelAccessDialog.js
 import {
   canMemberEnter,
   canModeratePerson as canModeratePersonFor,
+  canDisconnectMember,
   canMovePerson,
   canRenameMember,
   canVoiceModerate
@@ -285,13 +286,14 @@ export function ChannelRail(props: ChannelRailProps) {
               const canRename = !isRemote || canRenameMember(actor, props.serverRoles, member.user);
               const canVoiceModerateMember = canVoiceModerate(actor, props.serverRoles, member.user);
               const canModeratePerson = canModeratePersonFor(actor, props.serverRoles, member.user);
-              const canMove = canMovePerson(actor, props.serverRoles, member.user);
+              const canDisconnect = canDisconnectMember(actor, member.user);
+              const canMove = canMovePerson(actor, member.user);
               const roles = memberRolesMenu(props, member.user);
               const canAssignRoles = Boolean(roles);
               const menuHeight = memberActionMenuHeight({
                 hasVolume: isRemote,
                 canRename,
-                canDisconnect: canVoiceModerateMember,
+                canDisconnect,
                 canModerate: canModeratePerson,
                 canVoiceModerate: canVoiceModerateMember,
                 canAssignRoles,
@@ -391,7 +393,7 @@ export function ChannelRail(props: ChannelRailProps) {
                         isRemote ? (volume) => props.onMemberVolumeChange(member.user.userId, volume) : undefined
                       }
                       canRename={canRename}
-                      canDisconnect={canVoiceModerateMember}
+                      canDisconnect={canDisconnect}
                       canModerate={canModeratePerson}
                       moderation={canVoiceModerateMember ? member.moderation : undefined}
                       onVoiceModeration={

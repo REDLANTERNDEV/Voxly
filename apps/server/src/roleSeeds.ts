@@ -58,7 +58,10 @@ export function seedServerRoles(sqlite: DatabaseSync, serverId: string, now: str
        where m.server_id = ? and m.can_invite = 1 and m.role = 'member' and u.is_bot = 0 and m.removed_at is null`
     )
     .run(recruiterId, now, serverId);
-  sqlite.prepare("update servers set roles_seeded_at = ? where id = ?").run(now, serverId);
+  // A Server seeded now never had the joined-up Voice moderation to split.
+  sqlite
+    .prepare("update servers set roles_seeded_at = ?, move_members_split_at = ? where id = ?")
+    .run(now, now, serverId);
 }
 
 /** Every Server not yet seeded, each in its own transaction. Safe to run on every start. */
@@ -74,5 +77,35 @@ export function seedMissingServerRoles(sqlite: DatabaseSync) {
       sqlite.exec("rollback");
       throw cause;
     }
+  }
+}
+
+/**
+ * Move members was part of Voice moderation until ADR-0041. Every Role that
+ * held the old one gains the new one, once per Server, so nobody loses a right;
+ * `servers.move_members_split_at` is the marker, and a restart never gives back
+ * what someone has switched off since.
+ */
+export function splitMoveMembers(sqlite: DatabaseSync) {
+  const now = new Date().toISOString();
+  sqlite.exec("begin immediate");
+  try {
+    const roles = sqlite
+      .prepare(
+        `select roles.id, roles.permissions from roles join servers on servers.id = roles.server_id
+         where servers.move_members_split_at is null`
+      )
+      .all() as Array<{ id: string; permissions: string }>;
+    const update = sqlite.prepare("update roles set permissions = ? where id = ?");
+    for (const role of roles) {
+      const held = JSON.parse(role.permissions) as Permission[];
+      if (!held.includes("voiceModeration") || held.includes("moveMembers")) continue;
+      update.run(JSON.stringify([...held, "moveMembers"]), role.id);
+    }
+    sqlite.prepare("update servers set move_members_split_at = ? where move_members_split_at is null").run(now);
+    sqlite.exec("commit");
+  } catch (cause) {
+    sqlite.exec("rollback");
+    throw cause;
   }
 }

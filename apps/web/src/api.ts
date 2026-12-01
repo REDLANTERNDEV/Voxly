@@ -19,7 +19,6 @@ import type {
   MessageResponse,
   MessagesResponse,
   OwnerInvite,
-  OwnerSession,
   PresenceUser,
   PublicUser,
   RoomSummary,
@@ -509,7 +508,7 @@ export async function revokeServerInvite(serverId: string, inviteId: string) {
   await apiPost<void>(`/api/servers/${encodeURIComponent(serverId)}/invites/${encodeURIComponent(inviteId)}/revoke`);
 }
 
-/** Every invite of a Server, on Manage invites; only the owner's copy carries the Invite trail. */
+/** A Server's active Invites and who made each, on Manage invites (ADR-0042). */
 export async function fetchServerInvites(serverId: string) {
   return apiGet<{ invites: OwnerInvite[] }>(`/api/servers/${encodeURIComponent(serverId)}/invites`);
 }
@@ -532,16 +531,6 @@ export async function fetchServerOwnerData(serverId: string) {
     apiGet<{ invites: OwnerInvite[] }>(`/api/servers/${encodeURIComponent(serverId)}/invites`)
   ]);
   return { users: members.members, invites: invites.invites };
-}
-
-export async function fetchOwnerData() {
-  const [users, invites, sessions] = await Promise.all([
-    apiGet<{ users: PublicUser[] }>("/api/owner/users"),
-    apiGet<{ invites: OwnerInvite[] }>("/api/owner/invites"),
-    apiGet<{ sessions: OwnerSession[] }>("/api/owner/sessions")
-  ]);
-
-  return { users: users.users, invites: invites.invites, sessions: sessions.sessions };
 }
 
 export async function banUser(userId: string) {

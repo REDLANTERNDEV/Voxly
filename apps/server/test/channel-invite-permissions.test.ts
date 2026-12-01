@@ -219,7 +219,7 @@ describe("channels and invites on Permissions", () => {
     assert.ok((asOwner.json().rooms as Array<{ id: string }>).some((room) => room.id === secret));
   });
 
-  it("gives a Manage invites holder the list without the owner's Invite trail", async () => {
+  it("lists only active invites and their Inviter, the same for every Manage invites holder", async () => {
     await grant(["createInvites", "manageInvites"]);
     await app.server.inject({
       method: "POST",
@@ -238,17 +238,14 @@ describe("channels and invites on Permissions", () => {
     const listed = await app.server.inject({ method: "GET", url: `${server}/invites`, cookies: holder.cookies });
     assert.equal(listed.statusCode, 200);
     const invites = listed.json().invites as Array<Record<string, unknown> & { id: string; label: string }>;
-    assert.ok(invites.length >= 2);
+    assert.deepEqual(invites.map((invite) => invite.label).sort(), ["Forever", "Owner link"]);
     for (const invite of invites) {
-      // Nothing that names who made it or who came through it (ADR-0034).
-      assert.equal(invite.createdBy, null);
-      assert.equal(invite.createdByUserId, null);
-      assert.equal(invite.usedByUserId, null);
-      assert.equal(invite.usedAt, null);
-      assert.deepEqual(invite.uses, []);
+      // The Inviter is named (ADR-0042); who joined with it is the Audit log's.
+      assert.notEqual(invite.createdBy, null);
+      for (const field of ["uses", "usedByUserId", "usedAt", "token"]) assert.ok(!(field in invite), field);
     }
     const asOwner = await app.server.inject({ method: "GET", url: `${server}/invites`, cookies: owner.cookies });
-    assert.notEqual(asOwner.json().invites[0].createdBy, null);
+    assert.deepEqual(asOwner.json().invites, invites);
 
     const ownerLink = invites.find((invite) => invite.label === "Owner link")!;
     const revoked = await app.server.inject({
@@ -257,5 +254,10 @@ describe("channels and invites on Permissions", () => {
       cookies: holder.cookies
     });
     assert.equal(revoked.statusCode, 204);
+    const after = await app.server.inject({ method: "GET", url: `${server}/invites`, cookies: holder.cookies });
+    assert.deepEqual(
+      (after.json().invites as Array<{ label: string }>).map((invite) => invite.label),
+      ["Forever"]
+    );
   });
 });

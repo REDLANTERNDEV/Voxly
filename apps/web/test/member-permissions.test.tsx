@@ -6,6 +6,7 @@ import { serverPermissions, type PresenceUser, type RoleSummary } from "@voxly/s
 import { ServerMembersSection } from "../src/features/serverSettings/ServerMembersSection.js";
 import { translate } from "../src/lib/i18n.js";
 import {
+  canDisconnectMember,
   canModeratePerson,
   canMovePerson,
   canRenameMember,
@@ -47,18 +48,27 @@ const t = (key: Parameters<typeof translate>[1], values?: Record<string, string 
 
 describe("members, voice and messages on Permissions (ADR-0038, ticket 05)", () => {
   it("offers each action only where the server would accept it, rank included", () => {
-    for (const check of [canVoiceModerate, canModeratePerson, canMovePerson, canRenameMember]) {
+    for (const check of [canVoiceModerate, canModeratePerson, canRenameMember]) {
       assert.equal(check(admin, roles, otherAdmin), false, check.name);
       assert.equal(check(admin, roles, plain), true, check.name);
     }
     assert.equal(canVoiceModerate(voiceMod, roles, plain), true);
-    assert.equal(canMovePerson(voiceMod, roles, plain), true);
+    // Move members ignores rank, the owner included (ADR-0041), and is not
+    // Voice moderation.
+    const serverOwner: PresenceUser = { userId: "o", nickname: "Owner", role: "owner" };
+    for (const check of [canMovePerson, canDisconnectMember]) {
+      for (const who of [plain, otherAdmin, serverOwner]) assert.equal(check(admin, who), true, check.name);
+      assert.equal(check(admin, { ...plain, userId: "a1" }), false, "yourself");
+      assert.equal(check(voiceMod, plain), false);
+      assert.equal(check(undefined, plain), false);
+    }
     assert.equal(canModeratePerson(voiceMod, roles, plain), false);
     assert.equal(canRenameMember(voiceMod, roles, plain), false);
     // A Bot keeps voice moderation and never gets the person actions.
     assert.equal(canVoiceModerate(admin, roles, bot), true);
     assert.equal(canModeratePerson(admin, roles, bot), false);
-    assert.equal(canMovePerson(admin, roles, bot), false);
+    assert.equal(canMovePerson(admin, bot), false);
+    assert.equal(canDisconnectMember(admin, bot), true);
     // Your own name stays yours without any Permission.
     assert.equal(canRenameMember(voiceMod, roles, { ...plain, userId: "v" }), true);
   });

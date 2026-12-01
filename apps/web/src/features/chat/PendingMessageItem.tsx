@@ -17,6 +17,7 @@ import type { TimeFormatPreference } from "../../lib/timeFormat.js";
 export function PendingMessageItem({
   entry,
   nickname,
+  userId,
   language,
   timeFormat,
   t,
@@ -26,6 +27,7 @@ export function PendingMessageItem({
 }: {
   entry: OutboxEntry;
   nickname: string;
+  userId: string;
   language: LanguageCode;
   timeFormat: TimeFormatPreference;
   t: Translate;
@@ -36,6 +38,8 @@ export function PendingMessageItem({
   const hasFailed = entry.status === "failed";
   return (
     <article
+      data-message-author={nickname}
+      data-message-author-id={userId}
       className={`message message-own message-pending ${grouped ? "is-grouped" : ""} ${hasFailed ? "is-failed" : ""}`}
     >
       {grouped ? (

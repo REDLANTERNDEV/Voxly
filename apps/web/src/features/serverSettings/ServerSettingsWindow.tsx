@@ -16,8 +16,9 @@ import {
 import { isOwnerOnlySection, serverSettingsSections, type ServerSettingsSection } from "../../lib/serverSettings.js";
 import type { OwnerInvite, ServerMember } from "../../types.js";
 import { ServerOverviewSettings, type UnsavedGuard } from "../owner/OwnerServerContext.js";
-import { ServerAccessLinksSection, ServerInviteTrailSection } from "./ServerAccessSections.js";
+import { ServerAccessLinksSection } from "./ServerAccessSections.js";
 import { ServerAuditLogSection } from "./ServerAuditLogSection.js";
+import { ServerInvitesSection } from "./ServerInvitesSection.js";
 import { ServerMembersSection } from "./ServerMembersSection.js";
 import { ServerRolesSection } from "./ServerRolesSection.js";
 
@@ -28,7 +29,6 @@ const sectionTitles = {
   auditLog: "serverSettings.auditLog",
   roles: "serverSettings.roles",
   members: "serverSettings.members",
-  inviteTrail: "serverSettings.inviteTrail",
   accessLinks: "serverSettings.accessLinks",
   deleteServer: "serverSettings.deleteServer"
 } as const;
@@ -40,7 +40,6 @@ const sectionIcons = {
   auditLog: <ListIcon />,
   roles: <ShieldIcon />,
   members: <UsersIcon />,
-  inviteTrail: <ShieldIcon />,
   accessLinks: <LinkIcon />,
   deleteServer: <TrashIcon />
 } as const;
@@ -375,10 +374,9 @@ export function ServerSettingsWindow(props: ServerSettingsWindowProps) {
             />
           ) : null}
           {section === "invites" ? (
-            <ServerInviteTrailSection
+            <ServerInvitesSection
               serverId={serverId}
               invites={invites}
-              showTrail={false}
               language={props.language}
               timeFormat={props.timeFormat}
               t={t}
@@ -394,17 +392,6 @@ export function ServerSettingsWindow(props: ServerSettingsWindowProps) {
               language={props.language}
               timeFormat={props.timeFormat}
               t={t}
-            />
-          ) : null}
-          {section === "inviteTrail" ? (
-            <ServerInviteTrailSection
-              serverId={serverId}
-              invites={invites}
-              language={props.language}
-              timeFormat={props.timeFormat}
-              t={t}
-              onChanged={reload}
-              onError={setStatus}
             />
           ) : null}
           {section === "accessLinks" ? (

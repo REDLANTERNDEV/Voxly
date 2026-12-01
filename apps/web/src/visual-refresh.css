@@ -4556,3 +4556,31 @@ select {
 .role-tinted {
   color: color-mix(in srgb-linear, var(--role-color) 50%, var(--fg));
 }
+
+/* On a phone an edit spans the whole row — no avatar column, no room kept for
+   the row's menu — and its emoji button joins Save and Cancel below. */
+@media (max-width: 900px) {
+  .message.is-editing .message-content {
+    padding-right: 0;
+  }
+  .message.is-editing .message-edit {
+    margin-left: -36px;
+    margin-top: 10px;
+    width: calc(100% + 36px);
+  }
+  .message-edit .chat-composer-input > .textarea {
+    padding: 12px;
+  }
+  .message-edit .chat-emoji-trigger {
+    left: auto;
+    right: 0;
+    top: calc(100% + 6px);
+  }
+  .message-edit .message-actions {
+    align-items: center;
+    min-height: 44px;
+  }
+  .message-edit .message-actions .btn {
+    min-height: 44px;
+  }
+}

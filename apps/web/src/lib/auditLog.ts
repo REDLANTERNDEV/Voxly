@@ -9,6 +9,7 @@
 
 import type { AuditLogAction, AuditLogEntry, AuditLogPerson, Permission } from "@voxly/shared";
 import type { TranslationKey } from "./i18n.js";
+import { inviteReference } from "./invites.js";
 
 export type AuditTranslate = (key: TranslationKey, values?: Record<string, string | number>) => string;
 
@@ -42,6 +43,7 @@ export const auditSentenceKeys = {
   "message.pinned": "audit.messagePinned",
   "message.unpinned": "audit.messageUnpinned",
   "invite.created": "audit.inviteCreated",
+  "invite.used": "audit.inviteUsed",
   "invite.revoked": "audit.inviteRevoked",
   "bot.created": "audit.botCreated"
 } as const satisfies Record<AuditLogAction, TranslationKey>;
@@ -76,6 +78,7 @@ export const auditFilterKeys = {
   "message.pinned": "auditFilter.messagePinned",
   "message.unpinned": "auditFilter.messageUnpinned",
   "invite.created": "auditFilter.inviteCreated",
+  "invite.used": "auditFilter.inviteUsed",
   "invite.revoked": "auditFilter.inviteRevoked",
   "bot.created": "auditFilter.botCreated"
 } as const satisfies Record<AuditLogAction, TranslationKey>;
@@ -113,6 +116,11 @@ export function auditSlots(entry: AuditLogEntry, t: AuditTranslate): Record<stri
     previousName: details.previousName ?? ""
   };
   if (entry.action.startsWith("role.") && entry.action !== "role.reordered") slots.name = roleName(entry, t);
+  if (entry.action.startsWith("invite.")) {
+    // Label and reference, whichever the line recorded; older lines have only a label.
+    const known = [details.name, details.inviteId ? inviteReference(details.inviteId) : ""].filter(Boolean);
+    slots.invite = known.length > 0 ? known.join(" · ") : t("owner.unlabeledInvite");
+  }
   if (entry.action === "server.afkTimeoutChanged") {
     slots.name =
       details.minutes === null || details.minutes === undefined

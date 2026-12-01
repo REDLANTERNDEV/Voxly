@@ -19,7 +19,7 @@ import type {
   OwnerDeletionRequest,
   OwnerInvitedGroup
 } from "../../types.js";
-import { InviterName } from "./OwnerInviteTable.js";
+import { InviterName } from "../../components/ui/InviterName.js";
 
 type AccountDetail = OwnerAccount & { memberships: OwnerAccountMembership[]; invited?: OwnerInvitedGroup[] };
 

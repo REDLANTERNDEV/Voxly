@@ -1,6 +1,6 @@
 import { afkRoomName } from "@voxly/shared";
 import { DatabaseSync } from "node:sqlite";
-import { seedMissingServerRoles } from "../roleSeeds.js";
+import { seedMissingServerRoles, splitMoveMembers } from "../roleSeeds.js";
 
 type DbParam = string | number | bigint | Uint8Array | null;
 
@@ -20,6 +20,8 @@ export async function openDatabase(databasePath: string): Promise<VoxlyDatabase>
   seedRooms(sqlite);
   seedAfkRooms(sqlite);
   seedMissingServerRoles(sqlite);
+  splitMoveMembers(sqlite);
+  logPastInviteJoins(sqlite);
   for (const row of all<{ server_id: string; user_id: string }>(
     sqlite,
     "select server_id, user_id from server_members where mention_code is null"
@@ -90,6 +92,28 @@ export function dumpTables(sqlite: DatabaseSync) {
     roles: all(sqlite, "select * from roles"),
     memberRoles: all(sqlite, "select * from member_roles")
   };
+}
+
+/**
+ * Writes the Audit log line for every Invite join made before joins were
+ * logged (ADR-0042), dated when it happened. A join that already has its line
+ * is skipped, so this is safe on every start.
+ */
+function logPastInviteJoins(sqlite: DatabaseSync) {
+  sqlite.exec(`
+    insert into audit_events (id, actor_user_id, action, target_user_id, server_id, created_at, details)
+    select lower(hex(randomblob(16))), invite_uses.user_id, 'invite.used', invites.created_by_user_id,
+      invites.server_id, invite_uses.used_at,
+      json_object('name', coalesce(invites.label, ''), 'inviteId', invites.id)
+    from invite_uses join invites on invites.id = invite_uses.invite_id
+    where not exists (
+      select 1 from audit_events logged
+      where logged.server_id = invites.server_id
+        and logged.action = 'invite.used'
+        and logged.actor_user_id = invite_uses.user_id
+        and json_extract(logged.details, '$.inviteId') = invites.id
+    )
+  `);
 }
 
 function migrate(sqlite: DatabaseSync) {
@@ -394,6 +418,9 @@ function migrate(sqlite: DatabaseSync) {
   // `servers.roles_seeded_at` marks a Server whose three Roles were made, so a
   // restart never makes them twice nor gives back a Davetçi someone deleted.
   addColumnIfMissing(sqlite, "servers", "roles_seeded_at", "text");
+  // Marks a Server whose Voice moderation Roles were given Move members when
+  // the two became separate Permissions (ADR-0041), so it happens once.
+  addColumnIfMissing(sqlite, "servers", "move_members_split_at", "text");
   sqlite.exec(`
     create table if not exists roles (
       id text primary key,

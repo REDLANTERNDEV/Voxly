@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InviteComposer } from "../src/features/invites/InviteComposer.js";
-import { OwnerInviteTable } from "../src/features/owner/OwnerInviteTable.js";
+import { ServerInvitesSection } from "../src/features/serverSettings/ServerInvitesSection.js";
 import { translate } from "../src/lib/i18n.js";
 import type { OwnerInvite } from "../src/types.js";
 
@@ -11,39 +11,37 @@ const t = (key: Parameters<typeof translate>[1], values?: Record<string, string 
   translate("en", key, values);
 const invite: OwnerInvite = {
   id: "11111111-2222-3333-4444-555555555555",
-  serverId: "server",
   label: "Friends",
-  createdByUserId: "owner",
-  usedByUserId: null,
-  usedAt: null,
   expiresAt: null,
-  revokedAt: null,
   maxUses: 5,
   usedCount: 1,
   createdAt: "2026-11-01T00:00:00.000Z",
-  createdBy: { userId: "owner", nickname: "Owner", mentionCode: "ABC123", state: "active" },
-  uses: [],
-  inactiveSince: null
+  createdBy: { userId: "owner", nickname: "Owner", mentionCode: "ABC123", state: "active" }
 };
 
 describe("channels and invites on Permissions (ADR-0038, ticket 04)", () => {
-  it("shows the Invite trail to the owner alone", () => {
-    const owner = renderToStaticMarkup(
-      <OwnerInviteTable invites={[invite]} language="en" timeFormat="auto" t={t} onRevoke={() => undefined} />
-    );
-    assert.match(owner, /invite-trail-toggle/);
-    const manager = renderToStaticMarkup(
-      <OwnerInviteTable
-        invites={[{ ...invite, createdBy: null, createdByUserId: null }]}
+  it("lists each active invite with its Inviter, uses, time left and Revoke", () => {
+    const html = renderToStaticMarkup(
+      <ServerInvitesSection
+        serverId="server"
+        invites={[
+          invite,
+          { ...invite, id: "timed", expiresAt: new Date(Date.now() + 3_600_500).toISOString() },
+          { ...invite, id: "gone", label: "Gone", expiresAt: "2020-01-01T00:00:00.000Z" }
+        ]}
         language="en"
         timeFormat="auto"
         t={t}
-        onRevoke={() => undefined}
-        showTrail={false}
+        onChanged={async () => undefined}
+        onError={() => undefined}
       />
     );
-    assert.doesNotMatch(manager, /invite-trail-toggle|invite-creator/);
-    assert.match(manager, /Revoke/);
+    assert.match(html, /<strong>Owner<\/strong>[^]*#ABC123/);
+    assert.match(html, /Ref 11111111/);
+    assert.match(html, /1 \/ 5 used/);
+    assert.match(html, /aria-hidden="true">01:00:0\d<\/span><span class="sr-only">/);
+    assert.match(html, /Revoke/);
+    assert.doesNotMatch(html, /Gone/);
   });
 
   it("offers a link that never expires only with Manage invites", () => {

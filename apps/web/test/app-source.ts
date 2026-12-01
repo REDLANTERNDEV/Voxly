@@ -25,7 +25,7 @@ const declarations: Array<[string, string]> = [
   ["src/features/owner/OwnerServerContext.tsx", "CreateServerSection"],
   ["src/features/serverSettings/ServerSettingsWindow.tsx", "ServerSettingsWindow"],
   ["src/features/serverSettings/ServerMembersSection.tsx", "ServerMembersSection"],
-  ["src/features/serverSettings/ServerAccessSections.tsx", "ServerInviteTrailSection"],
+  ["src/features/serverSettings/ServerInvitesSection.tsx", "ServerInvitesSection"],
   ["src/features/serverSettings/ServerAccessSections.tsx", "ServerAccessLinksSection"],
   ["src/components/shell/SidebarMenus.tsx", "SidebarActionMenuController"],
   ["src/components/shell/SidebarMenus.tsx", "SidebarMenuTrigger"],

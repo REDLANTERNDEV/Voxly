@@ -2,6 +2,7 @@ import type { RoleSummary } from "@voxly/shared";
 import type { CSSProperties } from "react";
 import type { Translate } from "../../app/types.js";
 import { roleDisplayName } from "../../lib/roles.js";
+import { RoleTintedName } from "./RoleTintedName.js";
 
 /**
  * A member's Roles as small labels, highest first (ADR-0038, design decision
@@ -18,7 +19,7 @@ export function RoleLabels({ roles, t }: { roles: readonly RoleSummary[]; t: Tra
             aria-hidden="true"
             style={role.color ? ({ "--role-color": role.color } as CSSProperties) : undefined}
           />
-          <span>{roleDisplayName(role, t)}</span>
+          <RoleTintedName as="span" name={roleDisplayName(role, t)} color={role.color} />
         </li>
       ))}
     </ul>

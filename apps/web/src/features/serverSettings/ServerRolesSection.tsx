@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../../components/ui/Dialogs.js";
 import { UnsavedChangesBar, useUnsavedChanges } from "../../components/ui/UnsavedChangesBar.js";
 import type { UnsavedGuard } from "../owner/OwnerServerContext.js";
 import { ArrowIcon, GripIcon, PlusIcon, TrashIcon } from "../../components/ui/Icons.js";
+import { RoleTintedName } from "../../components/ui/RoleTintedName.js";
 import { MemberRow } from "../../components/ui/Primitives.js";
 import {
   canManageRole,
@@ -262,7 +263,9 @@ export function ServerRolesSection(
                 aria-label={t("roles.edit", { role: name })}
                 onClick={() => setEditingId(role.id)}
               >
-                <span className="server-roles-name">{name}</span>
+                <span className="server-roles-name">
+                  <RoleTintedName as="span" name={name} color={role.color} />
+                </span>
                 <span className="muted small">
                   {roleMemberCount(role, props.members) === 1
                     ? t("roles.memberCountOne")
@@ -370,6 +373,9 @@ export function RoleEditor(
   const change = roleDraftChange(role, draft, name);
   const dirty = Object.keys(change).length > 0;
   const draftName = draft.name ?? name;
+  // The title and list show the Role as the drafts leave it, so a colour is
+  // seen on the name before it is saved.
+  const shownName = draftName.trim() || name;
   const nameInvalid =
     draft.name !== undefined && (draftName.trim().length < 1 || draftName.trim().length > roleNameMaxLength);
   const view: RoleSummary = {
@@ -436,15 +442,19 @@ export function RoleEditor(
             aria-current={item.id === role.id ? true : undefined}
             onClick={() => (item.id === role.id ? undefined : leave(() => props.onSelect(item.id)))}
           >
-            <RoleDot role={item} />
-            <span>{roleDisplayName(item, t)}</span>
+            <RoleDot role={item.id === role.id ? view : item} />
+            <RoleTintedName
+              as="span"
+              name={item.id === role.id ? shownName : roleDisplayName(item, t)}
+              color={item.id === role.id ? view.color : item.color}
+            />
           </button>
         ))}
       </nav>
       <div className="server-role-editor-body">
         <h3 className="server-role-editor-title">
-          <RoleDot role={role} />
-          <span>{name}</span>
+          <RoleDot role={view} />
+          <RoleTintedName as="span" name={shownName} color={view.color} />
         </h3>
         {lock ? (
           <p className="muted small" role="note">

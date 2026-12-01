@@ -44,7 +44,6 @@ import { all, defaultServerId, one, run, type VoxlyDatabase } from "./db/databas
 import {
   activateServerMembership,
   hasPermission,
-  isServerOwner,
   requireServerPermission,
   serverHeadcount,
   serverMembership,
@@ -184,12 +183,14 @@ export function registerInviteRoutes(context: RouteContext) {
       const invite = one<{
         id: string;
         server_id: string;
+        label: string;
+        created_by_user_id: string;
         max_uses: number | null;
         expires_at: string | null;
         revoked_at: string | null;
       }>(
         database.sqlite,
-        `select id, server_id, max_uses, expires_at, revoked_at
+        `select id, server_id, coalesce(label, '') as label, created_by_user_id, max_uses, expires_at, revoked_at
          from invites where id = ?`,
         [referencedInviteId(database.sqlite, body) ?? ""]
       );
@@ -245,6 +246,10 @@ export function registerInviteRoutes(context: RouteContext) {
         [user.id, now, invite.id]
       );
       serverId = invite.server_id;
+      audit(database, user.id, "invite.used", invite.created_by_user_id, serverId, null, {
+        name: invite.label,
+        inviteId: invite.id
+      });
       // A rejoin after a kick is a new arrival and is welcomed again. The Music
       // bot never joins through an invite, so it never is.
       welcome = writeWelcomeNotice(database.sqlite, serverId, user.id, now);
@@ -412,6 +417,7 @@ export function registerInviteRoutes(context: RouteContext) {
     const invite = createInviteForServer(database, serverId, user.id, body);
     audit(database, user.id, "invite.created", null, serverId, null, {
       name: invite.label,
+      inviteId: invite.id,
       maxUses: invite.maxUses,
       expiresAt: invite.expiresAt
     });
@@ -422,19 +428,20 @@ export function registerInviteRoutes(context: RouteContext) {
   fastify.get("/api/servers/:serverId/invites", async (request, reply) => {
     const scope = requirePermittedServer(context, request, reply, "manageInvites");
     if (!scope) return;
-    const invites = listInvites(scope.serverId);
-    // Manage invites sees and revokes every link; who made each and who came
-    // through it is the Invite trail, and that stays the owner's (ADR-0034).
-    if (isServerOwner(database.sqlite, scope.serverId, scope.user.id)) return { invites };
+    // The links that still admit someone, and who made each (ADR-0042). Who
+    // joined with one is the Audit log's to say, so it is not sent here.
     return {
-      invites: invites.map((invite) => ({
-        ...invite,
-        createdByUserId: null,
-        createdBy: null,
-        uses: [],
-        usedByUserId: null,
-        usedAt: null
-      }))
+      invites: listInvites(scope.serverId)
+        .filter((invite) => invite.inactiveSince === null)
+        .map(({ id, label, createdBy, createdAt, expiresAt, maxUses, usedCount }) => ({
+          id,
+          label,
+          createdBy,
+          createdAt,
+          expiresAt,
+          maxUses,
+          usedCount
+        }))
     };
   });
 
@@ -530,7 +537,12 @@ export function registerInviteRoutes(context: RouteContext) {
       owner.id,
       inviteBodySchema.parse(request.body ?? {})
     );
-    audit(database, owner.id, "invite.created", null, defaultServerId);
+    audit(database, owner.id, "invite.created", null, defaultServerId, null, {
+      name: invite.label,
+      inviteId: invite.id,
+      maxUses: invite.maxUses,
+      expiresAt: invite.expiresAt
+    });
     database.save();
     return reply.code(201).send({ invite });
   });
@@ -809,7 +821,7 @@ function revokeServerInvite(database: VoxlyDatabase, serverId: string, inviteId:
     return "inactive" as const;
   }
   run(database.sqlite, "update invites set revoked_at = ? where id = ?", [new Date().toISOString(), inviteId]);
-  audit(database, actorId, "invite.revoked", inviteId, serverId, null, { name: invite.label });
+  audit(database, actorId, "invite.revoked", inviteId, serverId, null, { name: invite.label, inviteId });
   database.save();
   return "revoked" as const;
 }

@@ -1,6 +1,6 @@
 # ADR-0034 — The Invite trail is owner-only and is never cut
 
-- **Status:** accepted
+- **Status:** accepted; owner-only visibility superseded by [ADR-0042](0042-inviters-are-shown-to-permission-holders.md)
 - **Date:** 2026-10-27
 - **Context:** builds on [ADR-0017](0017-account-deletion-is-owner-gated-and-history-preserving.md)
 

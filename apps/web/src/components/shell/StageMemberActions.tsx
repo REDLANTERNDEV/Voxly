@@ -5,6 +5,7 @@ import type { MemberAction, ShellActions, ShellModel } from "../../app/types.js"
 import {
   canMemberEnter,
   canModeratePerson,
+  canDisconnectMember,
   canMovePerson,
   canRenameMember,
   canVoiceModerate
@@ -62,7 +63,8 @@ export function StageMemberActions({
   const canRename = !isRemote || canRenameMember(actor, props.serverRoles, member);
   const canVoiceModerateMember = canVoiceModerate(actor, props.serverRoles, member);
   const canModerate = canModeratePerson(actor, props.serverRoles, member);
-  const canMove = canMovePerson(actor, props.serverRoles, member);
+  const canDisconnect = canDisconnectMember(actor, member);
+  const canMove = canMovePerson(actor, member);
   const roles = memberRolesMenu(props, member);
   const canAssignRoles = Boolean(roles);
   const selfControls =
@@ -87,7 +89,7 @@ export function StageMemberActions({
   const menuHeight = memberActionMenuHeight({
     hasVolume: isRemote,
     canRename,
-    canDisconnect: canVoiceModerateMember,
+    canDisconnect,
     canModerate,
     canVoiceModerate: canVoiceModerateMember,
     canAssignRoles,
@@ -121,7 +123,7 @@ export function StageMemberActions({
         volume={isRemote ? (props.memberVolumes[member.userId] ?? DEFAULT_VOLUME_PERCENT) : undefined}
         onVolumeChange={isRemote ? (volume) => props.onMemberVolumeChange(member.userId, volume) : undefined}
         canRename={canRename}
-        canDisconnect={canVoiceModerateMember}
+        canDisconnect={canDisconnect}
         canModerate={canModerate}
         moderation={canVoiceModerateMember ? moderation : undefined}
         onVoiceModeration={

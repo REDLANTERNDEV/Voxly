@@ -107,13 +107,28 @@ describe("a Server's Audit log (ADR-0039)", () => {
     assert.equal(hidden?.details.roomPrivate, undefined);
   });
 
-  it("keeps who created an Invite to the owner, as the Invite trail does (ADR-0034)", async () => {
-    await send(owner, "POST", `/api/servers/${server}/invites`, { label: "Friends", expiresInMinutes: 60 });
-    const forOwner = (await log(owner)).page.entries.find((entry) => entry.action === "invite.created");
-    const forReader = (await log(reader)).page.entries.find((entry) => entry.action === "invite.created");
-    assert.equal(forOwner?.actor?.nickname, "Owner");
-    assert.equal(forReader?.actor, null);
-    assert.equal(forReader?.details.name, "Friends");
+  it("names who created an Invite, and who joined with it, to every reader (ADR-0042)", async () => {
+    const created = await send(owner, "POST", `/api/servers/${server}/invites`, {
+      label: "Friends",
+      expiresInMinutes: 60
+    });
+    const invite = created.json().invite as { id: string; token: string };
+    const { page: before } = await log(reader);
+    const line = before.entries.find((entry) => entry.action === "invite.created");
+    assert.equal(line?.actor?.nickname, "Owner");
+    assert.deepEqual([line?.details.name, line?.details.inviteId], ["Friends", invite.id]);
+
+    await app.server.inject({
+      method: "POST",
+      url: "/api/invites/accept",
+      payload: { inviteToken: invite.token, nickname: "Newcomer" }
+    });
+    const { page } = await log(reader, "?action=invite.used");
+    assert.equal(page.entries[0]?.actor?.nickname, "Newcomer");
+    assert.equal(page.entries[0]?.target?.nickname, "Owner");
+    assert.equal(page.entries[0]?.details.inviteId, invite.id);
+    // The usable code never reaches the log.
+    assert.ok(!JSON.stringify(page).includes(invite.token));
   });
 
   it("logs a moderator deleting someone else's message, but not their own", async () => {
@@ -154,6 +169,10 @@ describe("a Server's Audit log (ADR-0039)", () => {
 
   it("filters by who acted", async () => {
     const { page } = await log(owner, `?actorId=${encodeURIComponent(reader.user.id)}`);
-    assert.deepEqual(page.entries, []);
+    // All Reader ever did was join.
+    assert.deepEqual(
+      page.entries.map((entry) => entry.action),
+      ["invite.used"]
+    );
   });
 });

@@ -29,8 +29,15 @@ import type { TimeFormatPreference } from "../../lib/timeFormat.js";
 import type { ExternalPreviewPreferences } from "../../lib/externalPreviewPreferences.js";
 import { MessageBody } from "./MessageBody.js";
 import { MessageReactions } from "./MessageReactions.js";
+import { useAutoHeight } from "./useAutoHeight.js";
 import { ChatComposerInput } from "./ChatComposerInput.js";
-import { isMentioned, selectedTextIn, trimMentionDraft, usesNativeMessageMenu } from "../../lib/chatInteractions.js";
+import {
+  isMentioned,
+  messageBodyText,
+  selectedTextIn,
+  trimMentionDraft,
+  usesNativeMessageMenu
+} from "../../lib/chatInteractions.js";
 import { ReplyQuote } from "./ReplyQuote.js";
 import { MessageToolbar } from "./MessageToolbar.js";
 import { quickReactions, rememberEmoji, useRecentEmoji } from "../../lib/recentReactions.js";
@@ -124,6 +131,8 @@ export function MessageItem({
   const [menuSelection, setMenuSelection] = useState("");
   const articleRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const editRef = useRef<HTMLTextAreaElement | null>(null);
+  useAutoHeight(editRef, draft, { active: isEditing, viewportShare: 0.5 });
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const permissions = messagePermissions({
@@ -142,6 +151,15 @@ export function MessageItem({
   // A Listed channel the viewer cannot enter is read, never acted on (ADR-0037).
   const hasActions = !readOnly;
   const embeds = messageEmbeds(message.body, message.suppressedEmbedKeys);
+
+  // Editing starts where the text ends, with the whole box in view.
+  useEffect(() => {
+    const field = editRef.current;
+    if (!isEditing || !field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.closest(".message-edit")?.scrollIntoView({ block: "nearest" });
+  }, [isEditing]);
 
   useEffect(() => {
     if (!menuPosition) return;
@@ -164,7 +182,11 @@ export function MessageItem({
   }, [menuPosition]);
 
   function openMenu(x: number, y: number) {
-    setMenuSelection(articleRef.current ? selectedTextIn(articleRef.current, window.getSelection()) : "");
+    setMenuSelection(
+      articleRef.current
+        ? selectedTextIn(articleRef.current, window.getSelection(), articleRef.current.parentElement)
+        : ""
+    );
     setMenuPosition(
       clampContextMenuPosition({
         x,
@@ -204,7 +226,7 @@ export function MessageItem({
 
   /** The selection when there is one, otherwise the message as it reads on screen. */
   async function copyMessage() {
-    const text = menuSelection || bodyRef.current?.innerText || message.body;
+    const text = menuSelection || (bodyRef.current ? messageBodyText(bodyRef.current) : message.body);
     if (!(await copyText(text))) setActionError(t("chat.copyFailed"));
   }
 
@@ -271,7 +293,9 @@ export function MessageItem({
     <article
       ref={articleRef}
       data-message-id={message.id}
-      className={`message ${grouped ? "is-grouped" : ""} ${isNotice ? "message-notice" : ""} ${isOwn && !isNotice ? "message-own" : ""} ${isMentioned(message, user.id) ? "message-mentioned" : ""}`}
+      data-message-author={displayNickname}
+      data-message-author-id={message.userId}
+      className={`message ${grouped ? "is-grouped" : ""} ${isEditing ? "is-editing" : ""} ${isNotice ? "message-notice" : ""} ${isOwn && !isNotice ? "message-own" : ""} ${isMentioned(message, user.id) ? "message-mentioned" : ""}`}
       onContextMenu={
         hasActions
           ? (event) => {
@@ -351,6 +375,7 @@ export function MessageItem({
         {isEditing ? (
           <div className="message-edit">
             <ChatComposerInput
+              inputRef={editRef}
               label={t("common.edit")}
               body={draft}
               mentions={draftMentions}
@@ -395,7 +420,7 @@ export function MessageItem({
                 t={t}
               />
               {grouped && (message.editedAt || message.pinnedAt) ? (
-                <span className="message-inline-meta" aria-hidden="true">
+                <span className="message-inline-meta" aria-hidden="true" data-copy-skip="">
                   {message.pinnedAt ? <span className="message-pin-label">{t("chat.pinned")}</span> : null}
                   {message.editedAt ? <span className="message-edited">({t("status.edited")})</span> : null}
                 </span>

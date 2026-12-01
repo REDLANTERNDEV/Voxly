@@ -30,7 +30,7 @@ describe("owner member move", () => {
     );
   });
 
-  it("offers the move only on Voice moderation and rank, only for a member in voice, and never for a bot", () => {
+  it("offers the move only on Move members, only for a member in voice, and never for a bot", () => {
     // `canMovePerson` rather than the voice answer beside it: mute, deafen and
     // disconnect mean the same thing for the Music bot and a move does not.
     // ADR-0010.

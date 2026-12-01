@@ -90,6 +90,15 @@ describe("members, voice and messages on Permissions", () => {
     { method: "POST" as const, url: `${server}/members/${userId}/kick` }
   ];
 
+  const voiceRoutes = (userId: string) => [
+    {
+      method: "POST" as const,
+      url: `${server}/voice/members/${userId}/move`,
+      payload: { roomId: `afk-${defaultServerId}` }
+    },
+    { method: "POST" as const, url: `${server}/voice/lobby/members/${userId}/disconnect` }
+  ];
+
   it("accepts a holder who outranks the target and refuses a plain member, an equal rank and the owner", async () => {
     await roleFor(["manageMembers", "voiceModeration"], mod, peer);
 
@@ -153,7 +162,7 @@ describe("members, voice and messages on Permissions", () => {
     );
   });
 
-  it("keeps an Admin from kicking, banning, muting, moving or renaming another Admin", async () => {
+  it("keeps an Admin from kicking, banning, muting or renaming another Admin, and lets them move and disconnect", async () => {
     const adminRole = one<{ id: string }>(app.sqlite, "select id from roles where seed = 'admin' and server_id = ?", [
       defaultServerId
     ])!.id;
@@ -166,23 +175,30 @@ describe("members, voice and messages on Permissions", () => {
     }
     for (const route of [
       ...personRoutes(peer.user.id),
-      { method: "POST" as const, url: `${server}/members/${peer.user.id}/ban` },
-      {
-        method: "POST" as const,
-        url: `${server}/voice/members/${peer.user.id}/move`,
-        payload: { roomId: `afk-${defaultServerId}` }
-      },
-      { method: "POST" as const, url: `${server}/voice/lobby/members/${peer.user.id}/disconnect` }
+      { method: "POST" as const, url: `${server}/members/${peer.user.id}/ban` }
     ]) {
       const refused = await app.server.inject({ ...route, cookies: mod.cookies });
       assert.equal(refused.statusCode, 403, `${route.method} ${route.url}`);
     }
+    // Moving and disconnecting do not ask for rank, the owner included
+    // (ADR-0041). Nobody is in voice, so passing every check answers 409.
+    for (const who of [peer, owner]) {
+      for (const route of voiceRoutes(who.user.id)) {
+        const answered = await app.server.inject({ ...route, cookies: mod.cookies });
+        assert.equal(answered.json().error, "member_not_in_voice", route.url);
+      }
+    }
+    for (const route of voiceRoutes(mod.user.id)) {
+      assert.equal((await app.server.inject({ ...route, cookies: mod.cookies })).statusCode, 403, "self");
+    }
   });
 
-  it("refuses move and disconnect without Voice moderation, and answers a holder past the rank check", async () => {
-    await roleFor(["voiceModeration"], mod);
+  it("refuses move and disconnect without Move members, Voice moderation alone included", async () => {
+    await roleFor(["moveMembers"], mod);
+    await roleFor(["voiceModeration"], peer);
     for (const [who, status] of [
       [plain, 403],
+      [peer, 403],
       [mod, 409]
     ] as const) {
       // Nobody is in voice, so a holder who passes every check hears that.
@@ -273,7 +289,7 @@ describe("members, voice and messages on Permissions", () => {
   });
 
   it("lets Voice moderation mute a Bot and never move or kick it (ADR-0010)", async () => {
-    await roleFor(["manageMembers", "voiceModeration"], mod);
+    await roleFor(["manageMembers", "voiceModeration", "moveMembers"], mod);
     const botId = one<{ id: string }>(app.sqlite, "select id from users where is_bot = 1")!.id;
     const muted = await app.server.inject({
       method: "PATCH",

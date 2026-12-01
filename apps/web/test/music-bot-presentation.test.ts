@@ -66,7 +66,7 @@ describe("bot moderation offers", () => {
     assert.equal(canModeratePerson(asOwner, [], ada), true);
     assert.equal(canModeratePerson(asOwner, [], bot), false);
     assert.equal(canModeratePerson(asAda, [], bot), false);
-    assert.equal(canMovePerson(asOwner, [], bot), false);
+    assert.equal(canMovePerson(asOwner, bot), false);
   });
 
   it("wires kick and ban in both sidebars to the person answer, not the voice one", () => {

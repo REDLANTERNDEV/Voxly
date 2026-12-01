@@ -11,6 +11,7 @@ import { initial } from "../../app/presentation.js";
 import type { MemberAction, Translate } from "../../app/types.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import {
+  canDisconnectMember,
   canMemberEnter,
   canModeratePerson as canModeratePersonFor,
   canMovePerson,
@@ -98,7 +99,12 @@ export function MemberPanel({
       roomByMemberId.set(member.user.userId, room);
     }
   }
-  const groupedMembers = groupDirectoryMembers(members, onlineUsers, currentServerPresence(currentUser, members));
+  const groupedMembers = groupDirectoryMembers(
+    members,
+    onlineUsers,
+    currentServerPresence(currentUser, members),
+    selfPresence === "invisible"
+  );
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visibleOnline = normalizedQuery
     ? groupedMembers.online.filter((member) => member.nickname.toLocaleLowerCase().includes(normalizedQuery))
@@ -123,7 +129,8 @@ export function MemberPanel({
       const selfControls = isSelf && selfVoice ? selfVoice : undefined;
       const canModerateRemote = canVoiceModerate(actor, serverRoles, user);
       const canModeratePerson = canModeratePersonFor(actor, serverRoles, user);
-      const canMove = canMovePerson(actor, serverRoles, user);
+      const canDisconnect = canDisconnectMember(actor, user);
+      const canMove = canMovePerson(actor, user);
       const roles = rolesMenuFor(user);
       const canAssignRoles = Boolean(roles);
       const hasRemoteActions = user.userId !== currentUser.id;
@@ -131,7 +138,7 @@ export function MemberPanel({
       const menuHeight = memberActionMenuHeight({
         hasVolume: user.userId !== currentUser.id,
         canRename,
-        canDisconnect: Boolean(voiceRoom && canModerateRemote),
+        canDisconnect: Boolean(voiceRoom && canDisconnect),
         canModerate: canModeratePerson,
         canVoiceModerate: Boolean(voiceRoom && canModerateRemote),
         canAssignRoles,
@@ -187,7 +194,7 @@ export function MemberPanel({
                 user.userId !== currentUser.id ? (volume) => onMemberVolumeChange(user.userId, volume) : undefined
               }
               canRename={canRename}
-              canDisconnect={Boolean(voiceRoom && canModerateRemote)}
+              canDisconnect={Boolean(voiceRoom && canDisconnect)}
               canModerate={canModeratePerson}
               moderation={voiceRoom && canModerateRemote ? voiceMember?.moderation : undefined}
               onVoiceModeration={
@@ -242,7 +249,14 @@ export function MemberPanel({
         <section className="member-section member-section-role" key={group.role.id}>
           <div className="member-section-head">
             <span className="label member-section-role-name">
-              {t("member.roleGroup", { role: roleDisplayName(group.role, t), count: countPeople(group.members) })}
+              <RoleTintedName
+                as="span"
+                name={t("member.roleGroup", {
+                  role: roleDisplayName(group.role, t),
+                  count: countPeople(group.members)
+                })}
+                color={group.role.color}
+              />
             </span>
           </div>
           {renderMembers(group.members, true)}

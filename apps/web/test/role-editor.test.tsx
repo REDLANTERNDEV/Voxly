@@ -132,7 +132,7 @@ describe("the Role editor (ADR-0038, decisions 5–7, 17 and 19)", () => {
       <ServerRolesSection actor={admin} roles={roles} members={members} t={t} onError={() => undefined} {...actions} />
     );
     assert.match(html, /Create role/);
-    const names = [...html.matchAll(/class="server-roles-name">([^<]+)</g)].map((match) => match[1]);
+    const names = [...html.matchAll(/class="server-roles-name"><span[^>]*>([^<]+)</g)].map((match) => match[1]);
     assert.deepEqual(names, ["Admin", "mods", "helpers", "fans", "@everyone"]);
     assert.match(html, /aria-label="Move mods up"[^>]*disabled=""|disabled=""[^>]*aria-label="Move mods up"/);
     // Dragging runs from the grip, by pointer events: HTML5 drag never fires from touch.

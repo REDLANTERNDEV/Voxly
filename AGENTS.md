@@ -74,7 +74,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | Message dates, safe links, rich previews, and preview suppression                   | Web Chat Interaction; server Messages; shared Contract Rules                                                                                        |
 | Clock preference and provider-level preview privacy                                 | `apps/web/AGENTS.md` — Settings and External Preview Privacy                                                                                        |
 | Account deletion requests, owner decisions, tombstones, and revocation              | ADR-0017; server Account Lifecycle; web Settings and Member and Owner Surfaces; shared Contract Rules                                               |
-| Who sees the Invite trail, and when a past invite is deleted                        | ADR-0034; server Authentication and Membership; web Member and Owner Surfaces                                                                       |
+| Who sees the Invite trail, and when a past invite is deleted                        | ADR-0034, ADR-0042; server Authentication and Membership; web Member and Owner Surfaces                                                             |
 | Redeeming an Invite as an existing Account, and the invite card's counts            | ADR-0036; web Authentication and Navigation; server Membership and Moderation                                                                       |
 | Who may see, read, and enter a Private channel, and what Hidden and Listed show     | ADR-0037; server Messages and Rooms and Atomic Voice; web LIVE Watch and Voice Presentation; shared Contract Rules                                  |
 | Picked Status, Invisible, Do Not Disturb, and desktop idle signals                  | ADR-0035; server Messages and Rooms; web Authentication and Navigation; web library Notification Sounds; shared Contract Rules                      |
@@ -101,8 +101,8 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | How an owner's mute reaches media the server cannot see                             | ADR-0009; `apps/bot/AGENTS.md` — Voice and Playback; `apps/web/AGENTS.md` — LIVE Watch and Voice Presentation                                       |
 | Which owner actions a Bot can be the subject of, and why a move is not one          | ADR-0010; `apps/server/AGENTS.md` — The Music Bot; `apps/web/AGENTS.md` — Member and Owner Surfaces                                                 |
 | Where the Music bot runs, where its two binaries come from, and why it is opt-in    | ADR-0012; `apps/bot/AGENTS.md` — Deployment; `docs/self-hosting.md` — Running the Music bot                                                         |
-| How Roles combine into Permissions, what rank decides, and who may give a Role      | ADR-0038; server Membership and Moderation; web Member and Owner Surfaces and Context Menus and Layering; shared Contract Rules                     |
-| What a Server's Audit log records, who reads it, and what each reader may not see   | ADR-0039; `apps/server/src/auditLog.ts`; `packages/shared` `auditLogActions`                                                                        |
+| How Roles combine into Permissions, what rank decides, and who may give a Role      | ADR-0038, ADR-0041; server Membership and Moderation; web Member and Owner Surfaces and Context Menus and Layering; shared Contract Rules           |
+| What a Server's Audit log records, who reads it, and what each reader may not see   | ADR-0039, ADR-0042; `apps/server/src/auditLog.ts`; `packages/shared` `auditLogActions`                                                              |
 
 ## Repository Map
 

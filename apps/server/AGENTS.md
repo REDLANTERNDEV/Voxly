@@ -18,7 +18,8 @@ web serving, and owner recovery CLIs.
   domain module owns — health, config and RTC, `/api/me`, the four endpoints
   that mint or end a session (owner bootstrap, the owner claim, the bot
   exchange, logout), and the member directory with the membership-moderation
-  routes. Those last are server-scoped and ask a Permission and rank (ADR-0038); do not
+  routes. Those last are server-scoped and ask a Permission and, all but disconnect and
+  move, rank (ADR-0038, ADR-0041); do not
   move them to `ownerPanel.ts`, which is the global role.
 - `src/http.ts` owns the plumbing every route module shares, as `socket.ts` does
   for socket handlers: the `RouteContext` a route module is handed, the
@@ -284,8 +285,8 @@ queries across endpoints.
 - Every server-scoped route and event requires an active, non-banned,
   non-removed membership; each action then asks its Permission
   (`requirePermittedServer`, `requireServerPermission`), and an action on a
-  person also `outranks`. Only deleting the Server, access links and the Invite
-  trail stay with the owner (`requireOwnedServer`, decision 10).
+  person also `outranks`, except disconnect and move (ADR-0041). Only deleting
+  the Server and access links stay with the owner (`requireOwnedServer`, decision 10).
 - Permissions add up (ADR-0038): `@everyone` plus every Role a member holds,
   with Administrator implying every other one. The owner holds them all and
   stands one above the highest Role; a Bot holds none, whatever a row says.
@@ -326,11 +327,12 @@ queries across endpoints.
   Manage channels can never add its holder to a Private channel. The layout
   names the channels its sender can see; a Hidden one keeps its category and
   place.
-- The invite list carries each Invite's creator and its Invite trail only for
-  the Server owner, resolved per Server, with a Deleted account's nickname and
-  Mention code withheld. Anyone else holding Manage invites gets every link
-  with `createdBy`, `createdByUserId`, `usedByUserId`, `usedAt` nulled and no
-  `uses`: the trail stays the owner's (ADR-0034). Reading the list, by anyone
+- A Server's invite list carries its active Invites and each one's creator,
+  resolved per Server, with a Deleted account's nickname and Mention code
+  withheld; it is the same for everyone holding Manage invites and never says
+  who joined. Joining writes `invite.used` to the Audit log inside the accept
+  transaction, and older joins are written from `invite_uses` when the database
+  opens (ADR-0042). Reading the list, by anyone
   allowed to, deletes that Server's past invites nobody joined through 30 days
   after they stopped being active; an Invite with any use is
   kept while its Server exists. No scheduled job does this (ADR-0034).
@@ -371,7 +373,7 @@ queries across endpoints.
 - Server names are trimmed to 2–64 characters, persisted before publication,
   and updated only by an active member holding Manage server, as are the AFK
   timeout and the Welcome notice (`requirePermittedServer`). Deleting the
-  Server, the Invite trail and access links stay the Server owner's for good
+  Server and access links stay the Server owner's for good
   (ADR-0038). Record the rename in the audit log and emit the typed update only to
   the renamed server room.
 - Invite links identify an invite, not a cached server name. Preview a valid,
@@ -396,8 +398,9 @@ queries across endpoints.
   below the actor, never an owner.
 - Every action on a person runs on its Permission and rank (ADR-0038):
   Manage members for kick, ban, unban and another's nickname; Voice moderation
-  for moderator mute and deafen, disconnect and move; each also needs
-  `outranks`, which reads a banned member (to unban) but not one who left.
+  for moderator mute and deafen; each also needs `outranks`, which reads a
+  banned member (to unban) but not one who left. Move members covers disconnect
+  and move over anyone but the actor, with no rank (ADR-0041).
   Manage messages covers pinning, clearing reactions, preview suppression and
   deleting another member's message, with no rank: a message is not a person.
   `GET …/members` (Server settings › Members and › Bans) opens to Manage
@@ -566,8 +569,8 @@ before changing it.
 - Server enforcement stops the indicator, not the sound: media flows peer to
   peer, so the client must also hold the local track closed. Neither half is
   sufficient alone.
-- A Voice moderation holder may move a member below them between voice rooms
-  of their Server. The server
+- A Move members holder may move any other member between voice rooms of
+  their Server. The server
   cannot join for them, so it emits `voice:moveTo` and the target's client uses
   the ordinary join path — which carries the AFK mute and the previous room's
   departure with it. Scope the target room to the server and require the member

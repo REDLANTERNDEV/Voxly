@@ -71,11 +71,10 @@ describe("Server settings (ADR-0038, decisions 14–16 and 20)", () => {
       "invites",
       "bans",
       "auditLog",
-      "inviteTrail",
       "accessLinks",
       "deleteServer"
     ]);
-    // An Admin runs the Server but never the owner's own three.
+    // An Admin runs the Server but never the owner's own two.
     assert.deepEqual(serverSettingsSections(admin), ["overview", "roles", "members", "invites", "bans", "auditLog"]);
     // View audit log alone opens the window on the Audit log (ADR-0039).
     assert.deepEqual(serverSettingsSections({ role: "member", permissions: ["viewAuditLog"] }), ["auditLog"]);
@@ -101,7 +100,7 @@ describe("Server settings (ADR-0038, decisions 14–16 and 20)", () => {
   it("renders the window with its sections and the owner's under their own heading", () => {
     const html = renderWindow(summary(owner));
     assert.match(html, /role="dialog" aria-modal="true" aria-label="Server settings for Basement"/);
-    for (const label of ["Overview", "Roles", "Members", "Invite trail", "Access links", "Delete server"]) {
+    for (const label of ["Overview", "Roles", "Members", "Invites", "Access links", "Delete server"]) {
       assert.match(html, new RegExp(`<span>${label}</span>`));
     }
     assert.match(html, /Owner only/);
@@ -123,7 +122,7 @@ describe("Server settings (ADR-0038, decisions 14–16 and 20)", () => {
       "serverSettings.title",
       "serverSettings.overview",
       "serverSettings.members",
-      "serverSettings.inviteTrail",
+      "serverSettings.invites",
       "serverSettings.accessLinks",
       "serverSettings.deleteServer",
       "serverSettings.ownerHeading",

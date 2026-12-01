@@ -188,18 +188,18 @@ by an owner's access link, or as the Music bot — has none.
 _Avoid_: Referrer, sponsor, parent
 
 **Invite trail**:
-Who created each Invite of a Server, and who joined through it and when. Only
-owners see it: a Server's owners for that Server, the Installation owner
-across all of them (ADR-0034).
+Who created each Invite of a Server, and who joined through it and when. A
+Server's is read in its Audit log; the Installation owner also sees it across
+all Servers, from an Account's details (ADR-0034, ADR-0042).
 _Avoid_: Referral tree, invite log, Audit log (that is a different record)
 
 **Audit log**:
 A Server's record of who changed what in it — channels, categories, Roles,
-members, voice moderation, a moderator's message deletes and pins, Invites —
-newest first, for anyone holding View audit log. Every line is written about
+members, voice moderation, a moderator's message deletes and pins, Invites and
+who joined through them — newest first, for anyone holding View audit log. Every line is written about
 running the Server and kept; an Account's own business (sign-ins, Devices,
 recovery, access links) is never in it. It never names a channel the reader
-cannot see, and only the owner sees who created an Invite (ADR-0039).
+cannot see, and never an Invite's usable code (ADR-0039, ADR-0042).
 _Avoid_: Activity feed, history, server log, Set log (that is the Music bot's)
 
 ### Presence
@@ -270,8 +270,8 @@ _Avoid_: Moderator, operator, owner
 
 **Permission**:
 One named right inside a Server — Create invites, Manage channels, Manage
-server, Manage roles, Manage members, Voice moderation, Manage messages, Manage
-invites, View audit log, or Administrator. The list is closed; the server checks
+server, Manage roles, Manage members, Voice moderation (mute and deafen), Move
+members (shown as "Move and disconnect members"), Manage messages, Manage invites, View audit log, or Administrator. The list is closed; the server checks
 it on every action.
 _Avoid_: Grant (that was the old per-member invite switch), privilege, access
 

@@ -1,6 +1,6 @@
 # ADR-0039 — A Server's Audit log is narrowed when read, not when written
 
-- **Status:** accepted
+- **Status:** accepted; who sees an Inviter superseded by [ADR-0042](0042-inviters-are-shown-to-permission-holders.md)
 - **Date:** 2026-11-13
 - **Context:** extends [ADR-0038](0038-roles-add-up-and-rank-only-decides-who-manages-whom.md)'s
   closed list of Permissions; respects [ADR-0034](0034-the-invite-trail-is-owner-only-and-never-cut.md)

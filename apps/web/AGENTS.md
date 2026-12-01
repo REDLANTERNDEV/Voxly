@@ -165,7 +165,8 @@ requirement.
   an accessible name. Offline is the absence of a presence entry, so a status
   update may only modify a member already listed. Invisible is never one of
   them: the server reports an invisible member as offline, and only their own
-  row and dock avatar show Invisible.
+  row and dock avatar say Invisible. Their own row sits under Offline, where
+  everyone else sees it.
 - The Status picker lives in the dock's account card as one row naming the
   current Status, which opens a flyout: Online directly, and Idle, Do Not
   Disturb and Invisible each through a duration submenu (15 minutes, 1, 8 and
@@ -245,7 +246,7 @@ requirement.
   top. Its sections come from `serverSettingsSections`: Overview on Manage
   server; Roles on Manage roles; Members on Manage members, Voice moderation or
   Manage roles; Invites on Manage invites; Bans on Manage members; and, under
-  an "Owner only" heading, Invite trail, Access links and Delete server. It recomputes
+  an "Owner only" heading, Access links and Delete server. It recomputes
   them from the live `ServerSummary`, so a lost Permission closes its section
   and an empty list closes the window. Escape closes it unless a dialog or menu
   inside it is open. Under 900px it is two steps: the section list, then one
@@ -266,16 +267,14 @@ requirement.
   acknowledgement by changing only the summary's name, and apply scoped
   realtime name updates to the matching server summary without disturbing
   other memberships.
-- Server settings › Invites (Manage invites) lists every invite with Revoke and
-  no trail; › Invite trail is the owner's same list with who made each and who
-  joined. The invite composer offers "Never" only with Manage invites.
-- The Invite trail, access links, membership actions, and history operate on
+- Server settings › Invites (Manage invites) lists active invites only, with
+  Revoke: the Inviter by nickname in that Server and Mention code, the label and
+  short reference, uses, and a countdown to expiry that drops the row at zero.
+  The ticking digits are hidden from assistive technology, which reads the date.
+  Who joined with an invite is in the Audit log (ADR-0042). The invite composer
+  offers "Never" only with Manage invites.
+- Invites, access links, membership actions, and history operate on
   the Server whose settings are open; do not reintroduce a target selector.
-- Each Invite row names its Inviter by nickname in that Server and Mention
-  code, and opens its Invite trail in place: who joined, when, and their state
-  (Active, Kicked, Banned, Deleted), each its own. Past invites (expired, used
-  up, revoked) sit in a collapsed group with a count; an unused one shows how
-  many days remain before the server removes it (ADR-0034).
 - Invite expiry and maximum uses are independent selects. Show used/limit and
   remaining capacity from server counts; a partially used active invite remains
   revocable, while expired, exhausted, or revoked links are inactive.
@@ -439,9 +438,16 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   message surfaces retain the permission-filtered custom menu and ellipsis.
 - Because that menu replaces the browser's, its first item is Copy: "Copy
   selection" when the right-click came with a selection touching the message
-  (read when the menu opens, and copied whole across messages, as the browser
-  would), otherwise "Copy text", the body as it reads on screen. Welcome
+  (read when the menu opens, and copied whole across messages), otherwise "Copy
+  text", the body as it reads on screen. Welcome
   notices have no body and no Copy.
+- Copying from the message list, by key or by menu, takes only what people
+  wrote (`copiedMessages`): the selected part of each body, and each author's
+  name once per run when several messages are selected. Times, the edited and
+  pinned marks, reactions, reply quotes and previews are left out; a mark drawn
+  inside a body carries `data-copy-skip`.
+- Editing opens at the row's full width and its text's height, with the caret at
+  the end, and grows to half the visible screen before scrolling inside.
 
 - Enter sends a non-empty draft; Shift+Enter inserts a newline; IME composition
   never sends. The send button uses the same guarded submission path.
@@ -592,10 +598,11 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   listeners; renaming someone else takes Manage members and rank, and both restore focus after the
   dialog closes when an ellipsis opened the menu.
 - Every action on a person is offered from the viewer's Permissions and rank
-  through `canVoiceModerate` (mute, deafen, disconnect, Bots included),
-  `canMovePerson`, `canModeratePerson` (kick, ban) and `canRenameMember`, which
-  mirror the server's `outranks`: nobody acts on an owner, on themselves, or on
-  someone at or above their rank. Server settings › Members lists active
+  through `canVoiceModerate` (mute, deafen, Bots included),
+  `canModeratePerson` (kick, ban) and `canRenameMember`, which mirror the
+  server's `outranks`: nobody acts on an owner, on themselves, or on someone at
+  or above their rank. `canDisconnectMember` and `canMovePerson` ask Move members
+  and no rank (ADR-0041). Server settings › Members lists active
   members with a Roles column and the same actions plus Roles ›; › Bans (Manage
   members) lists the banned with Unban.
 - Disconnect, kick, and ban actions use this same shared menu from both
@@ -676,6 +683,9 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   headset. Keep accessible localized names while remaining visually icon-only.
 - Owner voice moderation is available for ordinary members in Server settings › Members
   regardless of presence and in participant menus while they are in voice.
+- Move to and Disconnect follow Move members and not rank, so they are offered
+  over anyone else in voice, the owner included; a Bot is offered Disconnect
+  only (ADR-0041).
 - Keep the left channel rail visually quiet: text/voice section headings do not
   show room totals, and voice-channel rows do not show participant totals.
   Actual voice participants and text-room unread badges remain visible.

@@ -1,3 +1,4 @@
+import type { ClipboardEvent } from "react";
 import type { ChatMessage, MessageMentionInput, MessageReactionState, PresenceUser } from "@voxly/shared";
 
 /** Keep ranges through one textarea edit; editing a label makes it ordinary text. */
@@ -93,16 +94,95 @@ export function mentionCandidates(members: PresenceUser[], onlineIds: Set<string
     );
 }
 
+/** A message as copied: who wrote it, and the part of its body that was selected. */
+export interface CopiedMessage {
+  /** Two people may share a nickname, so a run is told by account. */
+  authorId: string;
+  author: string;
+  text: string;
+}
+
+/**
+ * Selected messages as plain text: one message is exactly what was selected of
+ * it; several are named once per run of the same author.
+ */
+export function copiedMessagesText(messages: CopiedMessage[]) {
+  if (messages.length < 2) return messages[0]?.text ?? "";
+  return messages
+    .map((message, index) => {
+      const continues = messages[index - 1]?.authorId === message.authorId;
+      return continues ? message.text : `${index > 0 ? "\n" : ""}${message.author}\n${message.text}`;
+    })
+    .join("\n");
+}
+
+/** A message body as written: without the "edited" and "pinned" marks drawn beside it. */
+export function messageBodyText(body: Node) {
+  const copy = body.cloneNode(true) as Element;
+  copy.querySelectorAll("[data-copy-skip]").forEach((mark) => mark.remove());
+  return copy.textContent ?? "";
+}
+
+function selectedBodyText(body: Element, range: Range) {
+  const part = document.createRange();
+  part.selectNodeContents(body);
+  if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
+    part.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+  const holder = document.createElement("div");
+  holder.append(part.cloneContents());
+  return messageBodyText(holder);
+}
+
+/**
+ * The selection inside a message list, reduced to what people wrote. Times,
+ * marks, reactions, previews and buttons sit between the bodies and are left
+ * out. "" when the selection touches no message body.
+ */
+export function copiedMessages(list: ParentNode, selection: Selection | null) {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return "";
+  // Firefox splits one drag into several ranges around unselectable text.
+  const ranges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
+  const messages: CopiedMessage[] = [];
+  for (const body of Array.from(list.querySelectorAll("[data-message-author] .message-body"))) {
+    const text = ranges
+      .filter((range) => range.intersectsNode(body))
+      .map((range) => selectedBodyText(body, range))
+      .filter((part) => part.trim())
+      .join("\n");
+    const row = body.closest("[data-message-author]");
+    if (!text || !row) continue;
+    messages.push({
+      authorId: row.getAttribute("data-message-author-id") ?? "",
+      author: row.getAttribute("data-message-author") ?? "",
+      text
+    });
+  }
+  return copiedMessagesText(messages);
+}
+
+/** A message list's Copy: only what people wrote. A field being edited copies its own text. */
+export function copySelectedMessages(event: ClipboardEvent<HTMLElement>) {
+  if (event.target instanceof Element && event.target.closest("textarea, input")) return;
+  const text = copiedMessages(event.currentTarget, window.getSelection());
+  if (!text) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", text);
+}
+
 /**
  * The text a member selected that touches this message, or "" when nothing is
  * selected there. A selection running across several messages is copied whole,
- * as the browser's own Copy would have, since our menu replaces that one.
+ * since our menu replaces the browser's Copy; in a message list it reads as
+ * Ctrl+C there would.
  */
-export function selectedTextIn(node: Node, selection: Selection | null) {
+export function selectedTextIn(node: Node, selection: Selection | null, list?: ParentNode | null) {
   if (!selection || selection.isCollapsed) return "";
   for (let index = 0; index < selection.rangeCount; index += 1) {
-    if (selection.getRangeAt(index).intersectsNode(node))
-      return selection.toString().trim() ? selection.toString() : "";
+    if (selection.getRangeAt(index).intersectsNode(node)) {
+      const text = (list && copiedMessages(list, selection)) || selection.toString();
+      return text.trim() ? text : "";
+    }
   }
   return "";
 }

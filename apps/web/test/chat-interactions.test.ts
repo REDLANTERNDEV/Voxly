@@ -7,6 +7,7 @@ import {
   mentionCandidates,
   mergeReactionState,
   isMentioned,
+  copiedMessagesText,
   selectedTextIn
 } from "../src/lib/chatInteractions.js";
 import { rebaseMentionSelection } from "../src/lib/chatInteractions.js";
@@ -275,6 +276,21 @@ describe("copying from the message menu", () => {
     assert.equal(selectedTextIn(message, selection("hello there", [message])), "hello there");
     // Across several messages, the whole selection, as the browser would.
     assert.equal(selectedTextIn(message, selection("first\nsecond", [elsewhere, message])), "first\nsecond");
+  });
+
+  it("copies one message as selected, and several under their authors' names", () => {
+    const from = (author: string, text: string) => ({ authorId: author, author, text });
+    assert.equal(copiedMessagesText([]), "");
+    assert.equal(copiedMessagesText([from("Ada", "just this 👍")]), "just this 👍");
+    assert.equal(
+      copiedMessagesText([from("Ada", "one"), from("Ada", "two"), from("Bo", "three")]),
+      "Ada\none\ntwo\n\nBo\nthree"
+    );
+    // Two people with one nickname are still two people.
+    assert.equal(
+      copiedMessagesText([from("Ali", "one"), { authorId: "other", author: "Ali", text: "two" }]),
+      "Ali\none\n\nAli\ntwo"
+    );
   });
 
   it("falls back to the whole message when nothing there is selected", () => {

@@ -98,6 +98,95 @@ describe("roles (ADR-0038)", () => {
       upgraded.close();
     });
 
+    it("gives Move members to every Role that held Voice moderation, once (ADR-0041)", async () => {
+      directory = await mkdtemp(joinPath(tmpdir(), "voxly-roles-"));
+      const path = joinPath(directory, "voxly.sqlite");
+      const setRole = (sqlite: VoxlyApp["sqlite"], permissions: string[]) =>
+        run(sqlite, "update roles set permissions = ? where server_id = ? and seed = 'recruiter'", [
+          JSON.stringify(permissions),
+          defaultServerId
+        ]);
+      const held = (sqlite: VoxlyApp["sqlite"], seed: string) =>
+        JSON.parse(
+          one<{ permissions: string }>(sqlite, "select permissions from roles where server_id = ? and seed = ?", [
+            defaultServerId,
+            seed
+          ])!.permissions
+        ) as string[];
+
+      const legacy = await openDatabase(path);
+      setRole(legacy.sqlite, ["voiceModeration"]);
+      run(legacy.sqlite, "update servers set move_members_split_at = null");
+      legacy.close();
+
+      const upgraded = await openDatabase(path);
+      assert.deepEqual(held(upgraded.sqlite, "recruiter"), ["voiceModeration", "moveMembers"]);
+      assert.deepEqual(held(upgraded.sqlite, "everyone"), []);
+      // Switched off since, it stays off.
+      setRole(upgraded.sqlite, ["voiceModeration"]);
+      upgraded.close();
+
+      const restarted = await openDatabase(path);
+      assert.deepEqual(held(restarted.sqlite, "recruiter"), ["voiceModeration"]);
+      restarted.close();
+    });
+
+    it("leaves a Server made after the split alone on the next start", async () => {
+      const database = await openDatabase(":memory:");
+      assert.notEqual(
+        one<{ at: string | null }>(database.sqlite, "select move_members_split_at as at from servers", [])!.at,
+        null
+      );
+      run(database.sqlite, "insert into servers (id, name, created_at) values ('new', 'New', '2026-12-01')");
+      seedServerRoles(database.sqlite, "new", "2026-12-01T00:00:00.000Z");
+      assert.equal(
+        one<{ at: string | null }>(
+          database.sqlite,
+          "select move_members_split_at as at from servers where id = 'new'",
+          []
+        )!.at,
+        "2026-12-01T00:00:00.000Z"
+      );
+      database.close();
+    });
+
+    it("logs the joins made before joins were logged, once and at their own time (ADR-0042)", async () => {
+      directory = await mkdtemp(joinPath(tmpdir(), "voxly-joins-"));
+      const path = joinPath(directory, "voxly.sqlite");
+      const legacy = await openDatabase(path);
+      for (const id of ["ada", "bo"])
+        run(legacy.sqlite, "insert into users (id, nickname, role) values (?, ?, 'member')", [id, id]);
+      run(
+        legacy.sqlite,
+        `insert into invites (id, server_id, label, token_hash, created_by_user_id, created_at)
+         values ('invite-1', ?, 'Friends', 'hash', 'ada', '2026-01-01')`,
+        [defaultServerId]
+      );
+      run(
+        legacy.sqlite,
+        "insert into invite_uses (invite_id, user_id, used_at) values ('invite-1', 'bo', '2026-02-01')"
+      );
+      legacy.close();
+
+      for (let start = 0; start < 2; start += 1) {
+        const database = await openDatabase(path);
+        const lines = all<Record<string, string>>(
+          database.sqlite,
+          "select actor_user_id, target_user_id, created_at, details from audit_events where action = 'invite.used'"
+        );
+        assert.deepEqual(
+          lines.map((line) => [
+            line.actor_user_id,
+            line.target_user_id,
+            line.created_at,
+            JSON.parse(line.details!) as unknown
+          ]),
+          [["bo", "ada", "2026-02-01", { name: "Friends", inviteId: "invite-1" }]]
+        );
+        database.close();
+      }
+    });
+
     it("does not seed a Server twice even when its Davetçi was deleted", async () => {
       const database = await openDatabase(":memory:");
       run(database.sqlite, "delete from roles where server_id = ? and seed = 'recruiter'", [defaultServerId]);

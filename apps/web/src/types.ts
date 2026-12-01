@@ -117,25 +117,15 @@ export interface InviteUse extends InviteTrailPerson {
   joinedAt: string;
 }
 
+/** An active Invite as Server settings › Invites lists it, for a Manage invites holder (ADR-0042). */
 export interface OwnerInvite {
   id: string;
-  serverId: string;
   label: string;
-  /** Null for anyone but the owner, like `createdBy`: it would name who made the link. */
-  createdByUserId: string | null;
-  usedByUserId: string | null;
-  usedAt: string | null;
   expiresAt: string | null;
-  revokedAt: string | null;
   maxUses: InviteMaxUses;
   usedCount: number;
   createdAt: string;
-  /** Null for anyone but the owner: who made it is part of the Invite trail (ADR-0034). */
-  createdBy: InviteTrailPerson | null;
-  /** Everyone who joined through it, newest first. */
-  uses: InviteUse[];
-  /** When it stopped admitting anyone; null while it still does. */
-  inactiveSince: string | null;
+  createdBy: InviteTrailPerson;
 }
 
 export interface OwnerSession {

@@ -42,8 +42,24 @@ describe("message reply affordances", () => {
     );
     assert.match(
       messageItem,
-      /const\s+text\s+=\s+menuSelection\s+\|\|\s+bodyRef\.current\?\.innerText\s+\|\|\s+message\.body;/
+      /const\s+text\s+=\s+menuSelection\s+\|\|\s+\(bodyRef\.current\s+\?\s+messageBodyText\(bodyRef\.current\)\s+:\s+message\.body\);/
     );
+  });
+
+  it("leaves the edited and pinned marks out of what is copied", () => {
+    assert.match(messageItem, /className="message-inline-meta"\s+aria-hidden="true"\s+data-copy-skip=""/);
+    assert.match(messageItem, /data-message-author=\{displayNickname\}/);
+    assert.match(readFileSync("src/features/chat/TextRoomScreen.tsx", "utf8"), /onCopy=\{copySelectedMessages\}/);
+    const styles = readFileSync("src/styles.css", "utf8");
+    assert.match(styles, /\.message-time,[^{}]*\.message-reactions,[^{}]*\{\s*user-select:\s+none;/);
+  });
+
+  it("opens an edit at its text's height and the row's width, with the caret at the end", () => {
+    assert.match(messageItem, /useAutoHeight\(editRef,\s+draft,\s+\{\s*active:\s+isEditing/);
+    assert.match(messageItem, /field\.setSelectionRange\(field\.value\.length,\s+field\.value\.length\)/);
+    const styles = readFileSync("src/styles.css", "utf8");
+    assert.match(styles, /\.message-edit\s+\{[^}]*width:\s+100%;/);
+    assert.match(styles, /\.message\.is-editing\s+\.message-content\s+\{\s*width:\s+100%;/);
   });
 
   it("reacts from the toolbar and the menu, so touch and keyboard can react too", () => {

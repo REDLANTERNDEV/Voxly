@@ -1,6 +1,7 @@
 # ADR-0038 — Roles add up, and rank only decides who manages whom
 
-- **Status:** accepted
+- **Status:** accepted; disconnect and move amended by [ADR-0041](0041-move-members-does-not-ask-for-rank.md),
+  and the Invite trail by [ADR-0042](0042-inviters-are-shown-to-permission-holders.md)
 - **Date:** 2026-11-06
 - **Context:** replaces the per-Membership invite grant; extends
   [ADR-0037](0037-private-channels-are-checked-on-read.md); leaves room for the

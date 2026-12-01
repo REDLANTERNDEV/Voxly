@@ -283,6 +283,7 @@ export const serverPermissions = [
   "manageRoles",
   "manageMembers",
   "voiceModeration",
+  "moveMembers",
   "manageMessages",
   "manageInvites",
   "viewAuditLog",
@@ -337,6 +338,7 @@ export const auditLogActions = [
   "message.pinned",
   "message.unpinned",
   "invite.created",
+  "invite.used",
   "invite.revoked",
   "bot.created"
 ] as const;
@@ -373,6 +375,8 @@ export interface AuditLogDetails {
   removed?: Permission[];
   maxUses?: number | null;
   expiresAt?: string | null;
+  /** The Invite the line is about, shown as its short reference and never as a usable code. */
+  inviteId?: string;
 }
 
 /** Someone in an audit line. A Deleted account has no nickname (ADR-0017). */
@@ -386,7 +390,7 @@ export interface AuditLogEntry {
   id: string;
   action: AuditLogAction;
   createdAt: string;
-  /** Null when the server itself acted, or for an Invite line a non-owner reads (ADR-0034). */
+  /** Null when the server itself acted. */
   actor: AuditLogPerson | null;
   /** The member acted on, when the action has one. */
   target: AuditLogPerson | null;

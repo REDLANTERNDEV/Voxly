@@ -236,6 +236,7 @@ export const servers = sqliteTable("servers", {
   createdAt: text("created_at").notNull(),
   uncategorizedPosition: integer("uncategorized_position").notNull().default(0),
   rolesSeededAt: text("roles_seeded_at"),
+  moveMembersSplitAt: text("move_members_split_at"),
   welcomeNotices: integer("welcome_notices", { mode: "boolean" }).notNull().default(true),
   welcomeRoomId: text("welcome_room_id")
 });

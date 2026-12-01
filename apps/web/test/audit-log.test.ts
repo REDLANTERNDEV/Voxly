@@ -29,6 +29,16 @@ describe("Audit log lines (ADR-0039)", () => {
     }
   });
 
+  it("says who joined with whose invite, by label and reference and never by code", () => {
+    const details = { name: "Friends", inviteId: "1a2b3c4d-0000-4000-8000-000000000000" };
+    assert.equal(text(entry("invite.used", details)), "Ada joined with Bo's invite Friends · Ref 1a2b3c4d");
+    assert.equal(
+      text(entry("invite.used", details), "tr"),
+      "Ada, Bo tarafından oluşturulan Friends · Ref 1a2b3c4d davetiyle katıldı"
+    );
+    assert.equal(text(entry("invite.revoked", {})), "Ada revoked the invite Unlabeled invite");
+  });
+
   it("draws names in bold and the words between them plain", () => {
     const parts = auditSentence(entry("room.created", { room: "news", roomKind: "text" }), (key, values) =>
       translate("en", key, values)

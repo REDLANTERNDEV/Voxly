@@ -19,7 +19,7 @@ export function outranksMember(actor: ModerationActor, roles: readonly RoleSumma
   return memberRank(roles, target) < actor.rank;
 }
 
-/** Mute, deafen and disconnect: Voice moderation over someone below, a Bot included (ADR-0009). */
+/** Mute and deafen: Voice moderation over someone below, a Bot included (ADR-0009). */
 export function canVoiceModerate(
   actor: ModerationActor | undefined,
   roles: readonly RoleSummary[],
@@ -29,18 +29,22 @@ export function canVoiceModerate(
 }
 
 /**
+ * Disconnect: Move members, over anyone but yourself — rank does not apply, the
+ * owner included (ADR-0041) — and over a Bot as well (ADR-0009).
+ */
+export function canDisconnectMember(actor: ModerationActor | undefined, target: ModerationTarget) {
+  return Boolean(actor && holdsPermission(actor, "moveMembers") && target.userId !== actor.userId);
+}
+
+/**
  * A move, which presupposes a *person*: a move says "go there", and the Music
  * bot is only ever sent for. Arriving would put it in a room nobody there
  * summoned it into, and leaving would destroy that room's Queue from a control
  * that never mentioned one. The server refuses it as well; this is
  * presentation, never the enforcement. ADR-0010.
  */
-export function canMovePerson(
-  actor: ModerationActor | undefined,
-  roles: readonly RoleSummary[],
-  target: ModerationTarget
-) {
-  return canVoiceModerate(actor, roles, target) && !target.isBot;
+export function canMovePerson(actor: ModerationActor | undefined, target: ModerationTarget) {
+  return canDisconnectMember(actor, target) && !target.isBot;
 }
 
 /**
@@ -89,13 +93,16 @@ export function currentServerPresence(currentUser: PublicUser, directory: Presen
 export function groupDirectoryMembers(
   directory: PresenceUser[],
   onlineUsers: PresenceUser[],
-  currentUser: PresenceUser
+  currentUser: PresenceUser,
+  /** Your own row sits where everyone else sees it, so Invisible puts it under Offline. */
+  selfInvisible = false
 ) {
   const members = new Map(directory.map((user) => [user.userId, user]));
   for (const user of onlineUsers) members.set(user.userId, user);
   members.set(currentUser.userId, currentUser);
 
   const onlineIds = new Set([...onlineUsers.map((user) => user.userId), currentUser.userId]);
+  if (selfInvisible) onlineIds.delete(currentUser.userId);
   const byNickname = (left: PresenceUser, right: PresenceUser) => left.nickname.localeCompare(right.nickname);
   const allMembers = [...members.values()];
 

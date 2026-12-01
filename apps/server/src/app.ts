@@ -699,7 +699,7 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
   });
 
   server.post("/api/servers/:serverId/voice/:roomId/members/:userId/disconnect", async (request, reply) => {
-    const scope = requirePermittedServer(context, request, reply, "voiceModeration", {
+    const scope = requirePermittedServer(context, request, reply, "moveMembers", {
       roomId: roomIdParam,
       userId: userIdParam
     });
@@ -708,7 +708,9 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
     const room = roomById(database.sqlite, roomId);
     if (!room || room.serverId !== serverId || room.kind !== "voice")
       return reply.code(404).send({ error: "room_not_found" });
-    if (!outranks(database.sqlite, serverId, actor.id, userId)) return reply.code(403).send({ error: "forbidden" });
+    // Moving and disconnecting ask for the Permission and not for rank, so the
+    // owner and other Admins are included (ADR-0041). Leaving is your own.
+    if (userId === actor.id) return reply.code(403).send({ error: "forbidden" });
     if (!realtime.disconnectVoice(serverId, roomId, userId))
       return reply.code(409).send({ error: "member_not_in_voice" });
     audit(database, actor.id, "voice.disconnected", userId, serverId, null, auditRoom(room));
@@ -717,7 +719,7 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
   });
 
   server.post("/api/servers/:serverId/voice/members/:userId/move", async (request, reply) => {
-    const scope = requirePermittedServer(context, request, reply, "voiceModeration", { userId: userIdParam });
+    const scope = requirePermittedServer(context, request, reply, "moveMembers", { userId: userIdParam });
     if (!scope) return;
     const { user: actor, serverId, userId } = scope;
     const { roomId } = z.object({ roomId: roomIdParam }).parse(request.body);
@@ -734,7 +736,7 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
     // room summoned it into, and leaving would destroy a Queue from a control
     // that says nothing about destroying one. ADR-0010.
     if (rejectBotTarget(database, userId, reply)) return;
-    if (!outranks(database.sqlite, serverId, actor.id, userId)) return reply.code(403).send({ error: "forbidden" });
+    if (userId === actor.id) return reply.code(403).send({ error: "forbidden" });
     // A move is a join the member's own client performs, so it obeys the same
     // rule a join does: no placing someone in a Private channel they cannot
     // enter (ADR-0037).

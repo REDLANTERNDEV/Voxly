@@ -35,6 +35,18 @@ describe("member directory presence", () => {
     );
   });
 
+  it("lists your own row under Offline while you are Invisible, as everyone else sees it", () => {
+    const grouped = groupDirectoryMembers([owner, ada], [owner, ada], owner, true);
+    assert.deepEqual(
+      grouped.online.map((user) => user.userId),
+      ["ada"]
+    );
+    assert.deepEqual(
+      grouped.offline.map((user) => user.userId),
+      ["owner"]
+    );
+  });
+
   it("keeps live and current users visible while the directory is loading", () => {
     const grouped = groupDirectoryMembers([], [ece], owner);
 
@@ -64,7 +76,7 @@ describe("member directory presence", () => {
 
     assert.match(panel, /const hasRemoteActions = user\.userId !== currentUser\.id;/);
     assert.match(panel, /hasVolume: user\.userId !== currentUser\.id,/);
-    assert.match(panel, /canDisconnect: Boolean\(voiceRoom && canModerateRemote\)/);
+    assert.match(panel, /canDisconnect: Boolean\(voiceRoom && canDisconnect\)/);
   });
 
   it("shows a picture and a name per row, with the crown and Bot tag beside it", () => {

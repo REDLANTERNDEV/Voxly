@@ -42,6 +42,12 @@ describe("what Roles look like (ADR-0038, decisions 11–13)", () => {
     assert.equal(memberColor(roles, user("c", [])), null);
   });
 
+  it("puts a Role's colour on its own name, not only on its dot", () => {
+    const html = renderToStaticMarkup(<RoleLabels roles={[roles[2]!, roles[1]!]} t={t} />);
+    assert.match(html, /class="role-tinted" style="--role-color:#2f9e5b">helpers/);
+    assert.match(html, /<span>mods<\/span>/);
+  });
+
   it("groups online members under their highest separate Role, once, and leaves the rest under Online", () => {
     const online = [user("a", ["fans", "mods"]), user("b", ["fans"]), user("c", ["helpers"]), user("d", [])];
     const grouped = groupOnlineByRole(roles, online);

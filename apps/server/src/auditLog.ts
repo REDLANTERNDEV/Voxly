@@ -9,9 +9,10 @@
  *
  * - a private channel's name, from anyone that channel is Hidden from
  *   (ADR-0037), and a deleted private channel's from all but owners and
- *   Administrator holders;
- * - who created an Invite, from anyone but the Server's owner, because that is
- *   the Invite trail (ADR-0034).
+ *   Administrator holders.
+ *
+ * Who created an Invite and who joined with it is shown to every reader
+ * (ADR-0042).
  */
 
 import {
@@ -118,12 +119,11 @@ export function auditLogPage(
     const visible: AuditLogDetails = mayNameRoom(details)
       ? shown
       : { ...shown, room: undefined, previousRoom: undefined, roomHidden: true };
-    const hideActor = row.action === "invite.created" && !isOwner;
     return {
       id: row.id,
       action: row.action,
       createdAt: row.created_at,
-      actor: hideActor || !row.actor_user_id ? null : (people.get(row.actor_user_id) ?? null),
+      actor: !row.actor_user_id ? null : (people.get(row.actor_user_id) ?? null),
       target:
         targetIsNotAPerson.has(row.action) || !row.target_user_id ? null : (people.get(row.target_user_id) ?? null),
       details: visible
