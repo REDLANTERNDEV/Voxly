@@ -109,8 +109,8 @@ Artifacts include installer, `.sig`, `latest.json`, `SHA256SUMS`, and
 `provenance.json` (commit, target, run, public-key fingerprint, certificate
 thumbprint). The ephemeral signing certificate is removed after the job. No
 private material is included in uploaded artifacts. The production installer
-is machine-wide and bundles WebView2's offline installer; it is larger than the
-feasibility bootstrapper build. Rust/npm lockfiles and the pinned toolchain are
+is machine-wide and embeds WebView2's small bootstrapper (not the ~200 MiB+ offline installer, which outgrew the updater's 256 MiB download limit in 0.1.8), so it stays well under that
+limit. Rust/npm lockfiles and the pinned toolchain are
 preserved. This does not promise byte-identical signed builds.
 
 ## Release and installed acceptance
@@ -137,7 +137,7 @@ marked passed based on macOS compilation or unit tests.
   version, saved addresses, language, shortcuts and isolated WebView2 sessions.
 - Installation content cannot invoke update commands or updater plugin commands.
 - Check artifact checksums, publisher, silent `/S` install, machine-wide scope and
-  offline WebView2 setup on a machine without WebView2.
+  WebView2 bootstrapper setup on a machine without WebView2 (needs internet there).
 
 Verified downloads are held only in memory and discarded on cancellation or
 app exit. Downloads are limited to 256 MiB and three minutes; checks have a

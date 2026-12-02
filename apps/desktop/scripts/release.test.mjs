@@ -22,7 +22,7 @@ test("production config requires fixed HTTPS trust, signing identity and matchin
   const config = releaseConfig(env, ["0.1.0", "0.1.0", "0.1.0"]);
   assert.equal(config.bundle.createUpdaterArtifacts, true);
   assert.equal(config.plugins.updater.pubkey, key);
-  assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "offlineInstaller" });
+  assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "embedBootstrapper" });
   for (const field of Object.keys(env)) {
     assert.throws(() => releaseConfig({ ...env, [field]: "" }, ["0.1.0", "0.1.0", "0.1.0"]), field);
   }
@@ -62,7 +62,7 @@ test("certificate-free releases still require updater trust and matching version
   const config = releaseConfig(unsigned, ["0.1.0", "0.1.0", "0.1.0"]);
   assert.equal(config.bundle.createUpdaterArtifacts, true);
   assert.equal(config.plugins.updater.pubkey, key);
-  assert.deepEqual(config.bundle.windows, { webviewInstallMode: { type: "offlineInstaller" } });
+  assert.deepEqual(config.bundle.windows, { webviewInstallMode: { type: "embedBootstrapper" } });
   for (const field of [
     "VOXLY_DESKTOP_UPDATER_PUBLIC_KEY",
     "VOXLY_DESKTOP_UPDATE_ENDPOINT",

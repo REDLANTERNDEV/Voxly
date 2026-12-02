@@ -60,7 +60,7 @@ export function releaseConfig(env, versions) {
   const publisher = env.VOXLY_DESKTOP_PUBLISHER?.trim();
   if (!publisher || publisher.length > 100 || (signing === "authenticode" && publisher.toLowerCase() === "voxly"))
     throw new Error("Set the distributor publisher name");
-  const windows = { webviewInstallMode: { type: "offlineInstaller" } };
+  const windows = { webviewInstallMode: { type: "embedBootstrapper" } };
   if (signing === "authenticode") {
     const thumbprint = env.VOXLY_DESKTOP_CERTIFICATE_THUMBPRINT;
     if (!/^[0-9a-f]{40}$/i.test(thumbprint ?? "")) throw new Error("A Windows Authenticode certificate is required");
@@ -93,6 +93,10 @@ function run() {
     if (installers.length !== 1) throw new Error("Expected exactly one fresh NSIS installer");
     const name = installers[0];
     const installer = readFileSync(resolve(bundle, name));
+    // Installed clients refuse installers over 256 MiB (MAX_INSTALLER in updates.rs) and
+    // cannot be fixed remotely, so fail well before that limit is approached.
+    if (installer.length > 128 * 1024 * 1024)
+      throw new Error("Installer exceeds 128 MiB; installed updaters reject downloads over 256 MiB");
     const signature = readFileSync(resolve(bundle, `${name}.sig`), "utf8").trim();
     verifyArtifact(installer, signature, env.VOXLY_DESKTOP_UPDATER_PUBLIC_KEY);
     const base = https(env.VOXLY_DESKTOP_RELEASE_BASE_URL);
