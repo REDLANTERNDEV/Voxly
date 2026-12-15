@@ -426,25 +426,9 @@ describe("voice snapshot reconciliation", () => {
 
     assert.match(source, /const\s+iceServersRef\s+=\s+useRef\(\s*iceServers\s*\)/);
     assert.match(source, /new\s+RTCPeerConnection\(\s*\{\s+iceServers:\s+iceServersRef\.current\s+\}\s*\)/);
-    assert.match(source, /peer\.setConfiguration\(\s*\{\s+iceServers\s+\}\s*\)/);
+    // Applying refreshed servers to live connections is exercised in
+    // voice-quality-recovery-lifecycle.test.ts ("TURN credential renewal").
     assert.match(source, /peer\.restartIce\(\s*\)/);
-  });
-
-  it("refreshes only relayed routes when TURN credentials renew", () => {
-    const source = readSource("src/lib/useVoiceMedia.ts");
-    const effect =
-      source.match(
-        /useEffect\(\(\)\s+=>\s+\{\s*\/\/ Only a real refresh counts[\s\S]*?\}, \[iceServers, requestPeerRecovery, setError\]\);/
-      )?.[0] ?? "";
-
-    assert.notEqual(effect, "");
-    assert.match(effect, /if\s+\(\s*appliedIceServersRef\.current\s+===\s+iceServers\s*\)\s+return/);
-    const relayIndex = effect.indexOf("peerUsesRelay(peer)");
-    const recoveryIndex = effect.indexOf("requestPeerRecovery(peerUserId, peer)");
-    assert.notEqual(relayIndex, -1);
-    assert.ok(recoveryIndex > relayIndex, "a direct route is never asked to rebuild on a credential refresh");
-    assert.match(effect, /if\s+\(\s*!relay\s+\|\|/);
-    assert.match(source, /readVoiceTransport\(\s*report\s*\)\.candidateType\s+===\s+"relay"/);
   });
 
   it("recovers disconnected ICE peers before rebuilding them", () => {

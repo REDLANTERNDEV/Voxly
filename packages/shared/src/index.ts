@@ -589,22 +589,22 @@ export interface RtcIceRestartRequest {
   type: "ice-restart-request";
 }
 
-export function isRtcRecoveryRequest(signal: unknown): signal is RtcRecoveryRequest {
+/** A signal that is the bare request `type` and nothing else. */
+function isBareSignal(signal: unknown, type: string) {
   return (
     typeof signal === "object" &&
     signal !== null &&
-    (signal as { type?: unknown }).type === "recovery-request" &&
+    (signal as { type?: unknown }).type === type &&
     Object.keys(signal).length === 1
   );
 }
 
+export function isRtcRecoveryRequest(signal: unknown): signal is RtcRecoveryRequest {
+  return isBareSignal(signal, "recovery-request");
+}
+
 export function isRtcIceRestartRequest(signal: unknown): signal is RtcIceRestartRequest {
-  return (
-    typeof signal === "object" &&
-    signal !== null &&
-    (signal as { type?: unknown }).type === "ice-restart-request" &&
-    Object.keys(signal).length === 1
-  );
+  return isBareSignal(signal, "ice-restart-request");
 }
 
 export type RtcSignalAck =

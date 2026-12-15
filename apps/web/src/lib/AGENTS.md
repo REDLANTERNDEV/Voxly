@@ -108,15 +108,27 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   `voiceSignalingGraceMs`, kept inside the server's 15-second seat hold. Only an
   outage that outlasts it closes peers and stops camera and screen. A socket the
   server or client closed on purpose gets no grace.
-- A TURN credential refresh applies the new servers to every peer but refreshes
-  only routes that run through a relay. A direct route never uses the
-  credentials; asking it to recover rebuilds the pair for nothing.
+- An offer or recovery request made during that outage is kept, not emitted:
+  socket.io would flush it on reconnect before the rejoin, and the server
+  refuses a signal from a socket not yet back in the voice room. After a
+  successful rejoin each peer's kept signal goes once, only to the same
+  connection, and an offer only while it still waits for its answer.
+- A TURN credential refresh applies the new servers to every peer but restarts
+  only routes that may run through a relay: a relayed route, and one whose
+  statistics cannot be read, since a relay left on expiring credentials drops
+  while a needless restart is silent. A route known to be direct never uses
+  the credentials. The restart goes through `recoverPeer`, so it has the same
+  deadline and escalation as any lost route; it counts as settled only once the
+  ICE username has changed, because the route never stopped being connected.
 - Diagnostics keep every non-periodic event (socket, peer, recovery, RTC
   configuration) in their own bounded list, so hours of samples cannot evict
   the cause of a failure.
-- Camera and local screen publishing stay off after interruption until the user
-  explicitly restarts them. Restore microphone/deafen state from effective
-  live-track state and the stored microphone preference.
+- Camera and local screen publishing stay off after an interruption — a
+  signaling outage that outlasted `voiceSignalingGraceMs`, or a reload that
+  resumes the call — until the user explicitly restarts them. A blip inside
+  the grace is not an interruption and leaves them running. Restore
+  microphone/deafen state from effective live-track state and the stored
+  microphone preference.
 
 ## Deafen and Microphone State
 

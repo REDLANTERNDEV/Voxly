@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import ts from "typescript";
 import { nextCallStart } from "../src/lib/callLength.js";
 import { VoiceQualityController } from "../src/lib/voiceQualityController.js";
+import { iceUsername } from "../src/lib/voiceRecovery.js";
 import {
   advancePeerRecovery,
   initialPeerRecoveryState,
@@ -39,7 +40,11 @@ function callback(name: string, dependencies: Record<string, unknown>) {
 }
 
 function harness() {
-  const peer = { connectionState: "connected", iceConnectionState: "connected" };
+  const peer = {
+    connectionState: "connected",
+    iceConnectionState: "connected",
+    currentLocalDescription: { sdp: "v=0\r\na=ice-ufrag:before\r\n" }
+  };
   const peersRef = { current: new Map<string, unknown>([["member", peer]]) };
   const peerRecoveryStatesRef = { current: new Map<string, PeerRecoveryState>() };
   const peerConnectionTimeoutsRef = { current: new Map<string, number>() };
@@ -50,6 +55,7 @@ function harness() {
   const mediaRequests: string[] = [];
   const dependencies = {
     voiceDiagnostics: { record: () => undefined },
+    iceUsername,
     peersRef,
     peerRecoveryStatesRef,
     peerConnectionTimeoutsRef,
@@ -106,12 +112,90 @@ function harness() {
   };
 }
 
+describe("TURN credential renewal", () => {
+  function refresh(route: () => Promise<"relay" | "direct" | "unknown">) {
+    const recovered: unknown[][] = [];
+    const configured: unknown[] = [];
+    const peer = {
+      connectionState: "connected",
+      setConfiguration: (configuration: unknown) => configured.push(configuration)
+    };
+    const run = callback("refreshIceServers", {
+      appliedIceServersRef: { current: [] },
+      roomRef: { current: "room" },
+      peersRef: { current: new Map([["member", peer]]) },
+      voiceDiagnostics: { record: () => undefined },
+      setError: () => assert.fail("the configuration applies"),
+      peerRouteKind: route,
+      recoverPeer: (...args: unknown[]) => recovered.push(args)
+    });
+    return { peer, run, recovered, configured };
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  for (const [label, route, expected] of [
+    ["restarts a relayed route", "relay", 1],
+    ["leaves a direct route alone", "direct", 0],
+    ["restarts a route it cannot classify", "unknown", 1]
+  ] as const) {
+    it(label, async () => {
+      const h = refresh(async () => route);
+      h.run([{ urls: "turn:new" }]);
+      await settle();
+      assert.equal(h.configured.length, 1, "every connection takes the new servers");
+      assert.equal(h.recovered.length, expected);
+      if (expected) assert.deepEqual(h.recovered[0], ["member", undefined, "credentials"]);
+    });
+  }
+
+  it("does nothing when only the callback is new", async () => {
+    const servers = [{ urls: "turn:same" }];
+    const h = refresh(async () => "relay");
+    h.run(servers);
+    await settle();
+    h.run(servers);
+    await settle();
+    assert.equal(h.configured.length, 1);
+    assert.equal(h.recovered.length, 1);
+  });
+
+  it("leaves a connection that is still negotiating to the new servers", async () => {
+    const h = refresh(async () => "unknown");
+    h.peer.connectionState = "connecting";
+    h.run([{ urls: "turn:new" }]);
+    await settle();
+    assert.equal(h.recovered.length, 0);
+  });
+
+  it("rebuilds when the restart for new credentials never happens", () => {
+    const h = harness();
+    h.recover("member", undefined, "credentials");
+    h.expire();
+    assert.equal(h.rebuilds, 1, "a connected route on the old ICE session still holds the old credentials");
+  });
+
+  it("settles once the restart has replaced the ICE session", () => {
+    const h = harness();
+    h.recover("member", undefined, "credentials");
+    h.peer.currentLocalDescription = { sdp: "v=0\r\na=ice-ufrag:after\r\n" };
+    h.expire();
+    assert.equal(h.rebuilds, 0);
+  });
+
+  it("settles a connected transport recovery without asking for a new session", () => {
+    const h = harness();
+    h.recover("member");
+    h.expire();
+    assert.equal(h.rebuilds, 0);
+  });
+});
+
 describe("connected peer audio recovery", () => {
   it("asks the remote sender to rebuild when an offerer's inbound audio stalls", () => {
     const peer = { restartIce: () => assert.fail("ICE restart cannot restore a stalled remote sender") };
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
-      socket: { emit: (_event: string, payload: unknown) => signals.push(payload) },
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "a" },
       peerGenerationsRef: { current: new Map([["b", 1]]) },
@@ -127,7 +211,7 @@ describe("connected peer audio recovery", () => {
   it("asks the offerer for an ICE restart, not a rebuild, when an answerer loses its route", () => {
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
-      socket: { emit: (_event: string, payload: unknown) => signals.push(payload) },
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "b" },
       peerGenerationsRef: { current: new Map([["a", 1]]) },
@@ -152,7 +236,7 @@ describe("connected peer audio recovery", () => {
     let offers = 0;
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
-      socket: { emit: (_event: string, payload: unknown) => signals.push(payload) },
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "a" },
       peerGenerationsRef: { current: new Map([["b", 1]]) },
@@ -451,5 +535,118 @@ describe("initial negotiation and media instance lifecycle", () => {
       ensurePeer: () => assert.fail("stale signal must not touch the replacement")
     });
     await handle({ fromUserId: "member", mediaInstanceId: "old", signal: { type: "offer", sdp: "stale" } });
+  });
+});
+
+// socket.io flushes what was emitted offline on reconnect, before the rejoin,
+// and the server refuses a signal from a socket not yet back in the voice room.
+// So a restart started during an outage reached nobody, and its pair waited for
+// the restart deadline to rebuild.
+describe("recovery signals during a signaling outage", () => {
+  function offline() {
+    const signals: unknown[] = [];
+    const socket = { connected: false, emit: (_event: string, payload: unknown) => signals.push(payload) };
+    const unsentSignalsRef = { current: new Map<string, { peer: unknown; type: string }>() };
+    return { signals, socket, unsentSignalsRef };
+  }
+
+  it("keeps a restart request for the rejoin instead of sending it into the outage", () => {
+    const { signals, socket, unsentSignalsRef } = offline();
+    const request = callback("requestPeerRecovery", {
+      socket,
+      unsentSignalsRef,
+      roomRef: { current: "room" },
+      userIdRef: { current: "b" },
+      peerGenerationsRef: { current: new Map([["a", 1]]) },
+      isCurrentPeer: () => true,
+      shouldInitiatePeerConnection: () => false,
+      sendOffer: () => assert.fail("an answerer never offers"),
+      schedulePeerRecoveryRef: { current: () => undefined }
+    });
+    const peer = {};
+    request("a", peer, "restart");
+    assert.deepEqual(signals, []);
+    assert.deepEqual([...unsentSignalsRef.current], [["a", { peer, type: "ice-restart-request" }]]);
+  });
+
+  it("keeps an offer for the rejoin instead of sending it into the outage", async () => {
+    const { signals, socket, unsentSignalsRef } = offline();
+    const peer = {
+      signalingState: "stable" as string,
+      localDescription: null as null | { type: string; sdp: string },
+      createOffer: async () => ({ type: "offer", sdp: "restart-offer" }),
+      setLocalDescription: async (description: { type: string; sdp: string }) => {
+        peer.localDescription = description;
+        peer.signalingState = "have-local-offer";
+      }
+    };
+    const sendOffer = callback("sendOffer", {
+      socket,
+      unsentSignalsRef,
+      roomRef: { current: "room" },
+      peerGenerationsRef: { current: new Map([["a", 1]]) },
+      isCurrentPeer: () => true,
+      makingOfferPeersRef: { current: new Set() },
+      pendingOfferPeersRef: { current: new Set() },
+      offerGenerationsRef: { current: new Map() },
+      offeredPeersRef: { current: new Set() },
+      ensureOfferableAudioSection: () => undefined,
+      localStreamDescriptors: () => []
+    }) as unknown as (id: string, peer: unknown) => Promise<void>;
+    await sendOffer("a", peer);
+    assert.equal(peer.signalingState, "have-local-offer");
+    assert.deepEqual(signals, []);
+    assert.deepEqual([...unsentSignalsRef.current], [["a", { peer, type: "offer" }]]);
+  });
+
+  it("sends what the outage kept once the rejoin lands, only to the same connection", () => {
+    const signals: unknown[] = [];
+    const waiting = { signalingState: "have-local-offer", localDescription: { type: "offer", sdp: "restart-offer" } };
+    const answered = { signalingState: "stable", localDescription: { type: "offer", sdp: "old" } };
+    const asking = {};
+    const replaced = {};
+    const peersRef = {
+      current: new Map<string, unknown>([
+        ["waiting", waiting],
+        ["answered", answered],
+        ["asking", asking],
+        ["replaced", {}]
+      ])
+    };
+    const unsentSignalsRef = {
+      current: new Map<string, { peer: unknown; type: string }>([
+        ["waiting", { peer: waiting, type: "offer" }],
+        ["answered", { peer: answered, type: "offer" }],
+        ["asking", { peer: asking, type: "ice-restart-request" }],
+        ["replaced", { peer: replaced, type: "recovery-request" }]
+      ])
+    };
+    const resend = callback("resendUnsentSignals", {
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+      roomRef: { current: "room" },
+      peersRef,
+      unsentSignalsRef,
+      localStreamDescriptors: () => []
+    });
+    resend();
+    assert.deepEqual(signals, [
+      { roomId: "room", toUserId: "waiting", signal: { type: "offer", sdp: "restart-offer", streams: [] } },
+      { roomId: "room", toUserId: "asking", signal: { type: "ice-restart-request" } }
+    ]);
+    assert.equal(unsentSignalsRef.current.size, 0);
+    resend();
+    assert.equal(signals.length, 2, "each kept signal goes once");
+  });
+
+  it("sends them only after the rejoin and its subscriptions succeed", () => {
+    const source = readFileSync("src/lib/useVoiceMedia.ts", "utf8");
+    const recovery =
+      /const\s+attemptRecovery\s*=\s*async\s*\(\s*\)\s*=>\s*\{([\s\S]*?)\n\s*\}\s*;\s*const\s+onConnect/.exec(
+        source
+      )?.[1] ?? "";
+    const subscribed = recovery.indexOf("restoreStream");
+    const resent = recovery.indexOf("resendUnsentSignalsRef.current()");
+    assert.notEqual(resent, -1, "a successful rejoin sends what the outage kept");
+    assert.ok(subscribed < resent);
   });
 });

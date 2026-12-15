@@ -113,6 +113,14 @@ type-check and build, then fail at server start with `ERR_MODULE_NOT_FOUND`.
   restart would not. Whoever sends `ice-restart-request` owns the escalation to
   `recovery-request` when the restart does not settle, because a peer that does
   not know the newer request ignores it.
+- The Music bot is the one exception, and it only ever errs toward the
+  rebuild: it answers `ice-restart-request` with a rebuild, and rebuilds rather
+  than answer an offer that restarts ICE (a new `a=ice-ufrag` on a negotiated
+  connection), because an ICE restart in its WebRTC library left the route
+  connected and the audio stopped. A browser therefore cannot count on a
+  restart toward the bot; the escalation above covers it. The rule and its
+  evidence live in `apps/bot/AGENTS.md` — Voice and Playback, and the library
+  choice in ADR-0002; the bot is otherwise an ordinary peer (ADR-0001).
 
 ## Music Contracts
 

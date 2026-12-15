@@ -45,13 +45,14 @@ import {
 import { requestVoiceJoin } from "./voiceJoin.js";
 import {
   diagnosticDisconnectReason,
+  iceUsername,
   requestVisualSubscriptions,
   signalingGraceFor,
+  peerRouteKind,
   voiceRecoveryRetryDelayMs
 } from "./voiceRecovery.js";
 import { DEFAULT_NOISE_SUPPRESSION, microphoneCaptureChange, openMicrophoneCapture } from "./noiseSuppression.js";
 import { voiceDiagnostics } from "./voiceDiagnostics.js";
-import { readVoiceTransport } from "./voiceQuality.js";
 import { releaseUnusedSharedAudioOutput, voiceOutputDiagnostics } from "./audioOutput.js";
 import {
   shouldIgnoreIncomingOffer,
@@ -119,6 +120,7 @@ type PeerSignal =
   | { type: "ice-restart-request" };
 
 type PeerRecoveryMode = "restart" | "rebuild" | "media";
+type UnsentSignalType = "offer" | "ice-restart-request" | "recovery-request";
 
 type LocalStreamKind = "mic" | "camera" | "screen";
 
@@ -209,6 +211,14 @@ export function useVoiceMedia({
   const microphoneSwitchQueueRef = useRef<Promise<void>>(Promise.resolve());
   const ignoredOfferPeersRef = useRef<Set<string>>(new Set());
   const recoverPeerRef = useRef<(peerUserId: string) => void>(() => undefined);
+  /**
+   * The last offer or recovery request each peer could not send while the
+   * socket was down, for the rejoin to send. socket.io would flush it on
+   * reconnect before the rejoin, and the server refuses a signal from a socket
+   * not yet back in the voice room.
+   */
+  const unsentSignalsRef = useRef(new Map<string, { peer: RTCPeerConnection; type: UnsentSignalType }>());
+  const resendUnsentSignalsRef = useRef<() => void>(() => undefined);
   const schedulePeerRecoveryRef = useRef<
     (peerUserId: string, peer?: RTCPeerConnection, event?: PeerRecoveryEvent) => boolean
   >(() => false);
@@ -672,6 +682,10 @@ export function useVoiceMedia({
         )
           return;
         offeredPeersRef.current.add(peer);
+        if (!socket.connected) {
+          unsentSignalsRef.current.set(peerUserId, { peer, type: "offer" });
+          return;
+        }
         socket.emit("rtc:signal", {
           roomId: roomRef.current,
           toUserId: peerUserId,
@@ -710,15 +724,45 @@ export function useVoiceMedia({
       }
       // The offerer restarts a lost route itself; this side can only ask. Asking
       // for a rebuild here replaced healthy connections on every network blip.
-      socket.emit("rtc:signal", {
-        roomId: roomRef.current,
-        toUserId: peerUserId,
-        signal: { type: mode === "restart" ? "ice-restart-request" : "recovery-request" }
-      });
+      const type = mode === "restart" ? "ice-restart-request" : "recovery-request";
+      if (!socket.connected) {
+        unsentSignalsRef.current.set(peerUserId, { peer, type });
+        return true;
+      }
+      socket.emit("rtc:signal", { roomId: roomRef.current, toUserId: peerUserId, signal: { type } });
       return true;
     },
     [isCurrentPeer, sendOffer, socket]
   );
+
+  /**
+   * Sends what the outage kept, once the rejoin has put this socket back in the
+   * room. Only to the connection it was meant for, and an offer only while it
+   * still waits for its answer; the restart deadline still bounds each attempt.
+   */
+  const resendUnsentSignals = useCallback(() => {
+    const roomId = roomRef.current;
+    if (!socket?.connected || !roomId) return;
+    const unsent = [...unsentSignalsRef.current];
+    unsentSignalsRef.current.clear();
+    for (const [peerUserId, { peer, type }] of unsent) {
+      if (peersRef.current.get(peerUserId) !== peer) continue;
+      if (type !== "offer") {
+        socket.emit("rtc:signal", { roomId, toUserId: peerUserId, signal: { type } });
+        continue;
+      }
+      if (peer.signalingState !== "have-local-offer" || peer.localDescription?.type !== "offer") continue;
+      socket.emit("rtc:signal", {
+        roomId,
+        toUserId: peerUserId,
+        signal: { type: "offer", sdp: peer.localDescription.sdp ?? "", streams: localStreamDescriptors(peerUserId) }
+      });
+    }
+  }, [localStreamDescriptors, socket]);
+
+  useEffect(() => {
+    resendUnsentSignalsRef.current = resendUnsentSignals;
+  }, [resendUnsentSignals]);
 
   const ensurePeer = useCallback(
     (peerUserId: string) => {
@@ -909,7 +953,7 @@ export function useVoiceMedia({
   );
 
   const recoverPeer = useCallback(
-    (peerUserId: string, expectedPeer?: RTCPeerConnection) => {
+    (peerUserId: string, expectedPeer?: RTCPeerConnection, cause: "transport" | "credentials" = "transport") => {
       const peer = peersRef.current.get(peerUserId);
       // Quality observations belong to the exact connection that was measured.
       // A late sample must not create or recover a replacement connection.
@@ -923,8 +967,12 @@ export function useVoiceMedia({
       );
       peerRecoveryStatesRef.current.set(peerUserId, transition.state);
       if (transition.action !== "restart_ice") return;
-      voiceDiagnostics.record("recovery", { reason: expectedPeer ? "quality" : "transport" }, peer);
+      voiceDiagnostics.record("recovery", { reason: expectedPeer ? "quality" : cause }, peer);
       setPeerConnectionStates((current) => ({ ...current, [peerUserId]: "reconnecting" }));
+      // Renewed credentials reach a route only through a restart, and a route
+      // that never lost connectivity proves nothing. The restart's new ICE
+      // username on the negotiated description does.
+      const usernameBefore = iceUsername(peer.currentLocalDescription?.sdp);
       try {
         requestPeerRecovery(peerUserId, peer, expectedPeer ? "media" : "restart");
       } catch {
@@ -941,7 +989,11 @@ export function useVoiceMedia({
         if (state?.phase !== "restarting") return;
         // The remote member owns its audio verdict. For a transport-only
         // request, settle a connected restart even if ICE emitted no new event.
-        if (state.reason === "transport" && peer.connectionState === "connected") {
+        const restarted =
+          cause !== "credentials" ||
+          usernameBefore === null ||
+          iceUsername(peer.currentLocalDescription?.sdp) !== usernameBefore;
+        if (state.reason === "transport" && peer.connectionState === "connected" && restarted) {
           peerRecoveryStatesRef.current.set(
             peerUserId,
             advancePeerRecovery(state, { type: "connected" }, Date.now()).state
@@ -1003,33 +1055,40 @@ export function useVoiceMedia({
     };
   }, [ensurePeer, requestPeerRecovery]);
 
-  useEffect(() => {
-    // Only a real refresh counts; a re-render with a new callback is not one.
-    if (appliedIceServersRef.current === iceServers) return;
-    appliedIceServersRef.current = iceServers;
-    if (!roomRef.current) return;
-    voiceDiagnostics.record("rtc-config", { peers: peersRef.current.size });
-    for (const [peerUserId, peer] of peersRef.current) {
-      try {
-        peer.setConfiguration({ iceServers });
-      } catch {
-        setError("voiceError.rtcConfig");
-        continue;
-      }
-      // Fresh TURN credentials matter only to a route through a relay. A direct
-      // route never uses them, and refreshing it anyway asked the far side to
-      // rebuild the connection: an audible gap for every pair, every hour.
-      void peerUsesRelay(peer).then((relay) => {
-        if (!relay || peersRef.current.get(peerUserId) !== peer) return;
-        voiceDiagnostics.record("recovery", { reason: "credentials" }, peer);
+  const refreshIceServers = useCallback(
+    (nextIceServers: RTCIceServer[]) => {
+      // Only a real refresh counts; a re-render with a new callback is not one.
+      if (appliedIceServersRef.current === nextIceServers) return;
+      appliedIceServersRef.current = nextIceServers;
+      if (!roomRef.current) return;
+      voiceDiagnostics.record("rtc-config", { peers: peersRef.current.size });
+      for (const [peerUserId, peer] of peersRef.current) {
         try {
-          requestPeerRecovery(peerUserId, peer);
+          peer.setConfiguration({ iceServers: nextIceServers });
         } catch {
           setError("voiceError.rtcConfig");
+          continue;
         }
-      });
-    }
-  }, [iceServers, requestPeerRecovery, setError]);
+        // Fresh TURN credentials matter only to a route through a relay. A direct
+        // route never uses them, and refreshing it anyway asked the far side to
+        // rebuild the connection: an audible gap for every pair, every hour.
+        // A route this side cannot classify is refreshed: a relay left on
+        // expiring credentials drops, while a needless restart is silent.
+        void peerRouteKind(peer).then((route) => {
+          if (route === "direct" || peersRef.current.get(peerUserId) !== peer) return;
+          // A connection still negotiating, or already recovering, gathers or
+          // rebuilds with the servers just applied.
+          if (peer.connectionState !== "connected") return;
+          recoverPeer(peerUserId, undefined, "credentials");
+        });
+      }
+    },
+    [recoverPeer, setError]
+  );
+
+  useEffect(() => {
+    refreshIceServers(iceServers);
+  }, [iceServers, refreshIceServers]);
 
   /**
    * The live peer connections, for the quality sampler. Exposed as an accessor
@@ -2305,6 +2364,7 @@ export function useVoiceMedia({
           retry = true;
           return;
         }
+        resendUnsentSignalsRef.current();
 
         setError("");
         recoveryInProgressRef.current = false;
@@ -2591,17 +2651,6 @@ export function useVoiceMedia({
     voiceModeration,
     toggleControl
   };
-}
-
-/** Whether the selected route runs through a TURN relay; unreadable stats say no. */
-async function peerUsesRelay(peer: RTCPeerConnection) {
-  try {
-    const report: Record<string, unknown>[] = [];
-    (await peer.getStats()).forEach((value) => report.push(value as Record<string, unknown>));
-    return readVoiceTransport(report).candidateType === "relay";
-  } catch {
-    return false;
-  }
 }
 
 function voiceResumeStorage() {

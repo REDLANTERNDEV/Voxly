@@ -25,6 +25,9 @@ struct Report {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Call {
     started_at: String,
+    /// Version 2 only. The shell outlives the web client it loads from each
+    /// server, so a server still on version 1 must keep exporting.
+    incidents: Option<Vec<Measurement>>,
     samples: Vec<Measurement>,
 }
 #[derive(Deserialize)]
@@ -74,6 +77,32 @@ fn safe_data(value: &Value, depth: usize) -> bool {
                 | "media-source"
                 | "quality"
                 | "transport"
+                // Screen sharing direction, sender profile and limitation.
+                | "send"
+                | "receive"
+                | "low"
+                | "startup"
+                | "high"
+                | "none"
+                | "cpu"
+                | "bandwidth"
+                | "other"
+                // Signaling, peer lifecycle and recovery causes.
+                | "created"
+                | "closed_all"
+                | "grace_elapsed"
+                | "credentials"
+                | "remote_request"
+                | "remote_restart_request"
+                | "restart_failed"
+                | "quality_degraded"
+                | "recovery_requested"
+                | "io server disconnect"
+                | "io client disconnect"
+                | "ping timeout"
+                | "transport close"
+                | "transport error"
+                | "parse error"
         ),
         Value::Array(items) => {
             items.len() <= 100 && items.iter().all(|item| safe_data(item, depth + 1))
@@ -130,6 +159,30 @@ fn safe_data(value: &Value, depth: usize) -> bool {
                             | "totalAudioEnergy"
                             | "totalSamplesDuration"
                             | "roundTripTime"
+                            | "direction"
+                            | "profile"
+                            | "capture"
+                            | "width"
+                            | "height"
+                            | "frameRate"
+                            | "video"
+                            | "sample"
+                            | "loss"
+                            | "availableBitrate"
+                            | "bandwidthLimited"
+                            | "frameWidth"
+                            | "frameHeight"
+                            | "framesPerSecond"
+                            | "framesEncoded"
+                            | "framesDecoded"
+                            | "fractionLost"
+                            | "timestamp"
+                            | "qualityLimitationReason"
+                            | "state"
+                            | "peers"
+                            | "count"
+                            | "recovering"
+                            | "rebuild"
                     ) && safe_data(value, depth + 1)
                 })
         }
@@ -141,26 +194,39 @@ fn validate_report(report: &str) -> Result<(), &'static str> {
         return Err("invalid_report");
     }
     let parsed: Report = serde_json::from_str(report).map_err(|_| "invalid_report")?;
-    if parsed.version != 1 || parsed.calls.len() > 3 {
+    if !matches!(parsed.version, 1 | 2) || parsed.calls.len() > 3 {
         return Err("invalid_report");
     }
     for call in parsed.calls {
+        let incidents = match (parsed.version, call.incidents) {
+            (1, None) => Vec::new(),
+            (2, Some(incidents)) => incidents,
+            _ => return Err("invalid_report"),
+        };
         if call.started_at.len() != 24
             || !call
                 .started_at
                 .bytes()
                 .all(|c| c.is_ascii_digit() || b"-T:.Z".contains(&c))
             || call.samples.len() > 500
+            || incidents.len() > 500
         {
             return Err("invalid_report");
         }
-        for sample in call.samples {
+        for sample in call.samples.into_iter().chain(incidents) {
             if !sample.at_ms.is_finite()
                 || sample.at_ms < 0.0
                 || sample.peer == Some(0)
                 || !matches!(
                     sample.event.as_str(),
-                    "sample" | "input-output" | "recovery" | "leave"
+                    "sample"
+                        | "input-output"
+                        | "recovery"
+                        | "leave"
+                        | "screen"
+                        | "socket"
+                        | "peer"
+                        | "rtc-config"
                 )
                 || !safe_data(&sample.data, 0)
             {
@@ -232,11 +298,13 @@ mod tests {
     use super::*;
     #[test]
     fn only_bounded_anonymous_measurements_are_exportable() {
-        let report = serde_json::json!({"version": 1, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "samples": [{"atMs": 1, "event": "input-output", "data": {"microphone": {"contextState": "running", "inputRms": 0}, "output": {"blockedCount": 0}}}]}]});
+        let report = serde_json::json!({"version": 2, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "incidents": [], "samples": [{"atMs": 1, "event": "input-output", "data": {"microphone": {"contextState": "running", "inputRms": 0}, "output": {"blockedCount": 0}}}]}]});
         assert!(validate_report(&report.to_string()).is_ok());
         for bad in [
-            serde_json::json!({"version": 2, "calls": []}),
-            serde_json::json!({"version": 1, "calls": [], "path": "/tmp/file"}),
+            serde_json::json!({"version": 3, "calls": []}),
+            serde_json::json!({"version": 1, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "incidents": [], "samples": []}]}),
+            serde_json::json!({"version": 2, "calls": [], "path": "/tmp/file"}),
+            serde_json::json!({"version": 2, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "samples": []}]}),
         ] {
             assert!(validate_report(&bad.to_string()).is_err());
         }
@@ -250,5 +318,71 @@ mod tests {
             assert!(validate_report(&bad.to_string()).is_err());
         }
         assert!(validate_report(&" ".repeat(8 * 1024 * 1024 + 1)).is_err());
+    }
+
+    #[test]
+    fn a_server_still_on_the_first_report_version_keeps_exporting() {
+        let report = serde_json::json!({"version": 1, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "samples": [{"atMs": 1, "event": "recovery", "peer": 2, "data": {"reason": "transport"}}]}]});
+        assert!(validate_report(&report.to_string()).is_ok());
+    }
+
+    fn with_incident(incident: Value) -> String {
+        serde_json::json!({"version": 2, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "incidents": [incident], "samples": []}]}).to_string()
+    }
+
+    #[test]
+    fn the_web_reports_incidents_are_exportable() {
+        for incident in [
+            serde_json::json!({"atMs": 5, "event": "socket", "data": {"state": "disconnected", "reason": "ping timeout"}}),
+            serde_json::json!({"atMs": 6, "event": "socket", "data": {"state": "grace_elapsed"}}),
+            serde_json::json!({"atMs": 7, "event": "socket", "data": {"state": "connected", "peers": 2}}),
+            serde_json::json!({"atMs": 8, "event": "peer", "peer": 3, "data": {"state": "created", "recovering": true}}),
+            serde_json::json!({"atMs": 9, "event": "peer", "data": {"state": "closed_all", "count": 2}}),
+            serde_json::json!({"atMs": 10, "event": "rtc-config", "data": {"peers": 2}}),
+            serde_json::json!({"atMs": 11, "event": "recovery", "peer": 3, "data": {"reason": "restart_failed", "rebuild": true}}),
+            serde_json::json!({"atMs": 12, "event": "recovery", "peer": 3, "data": {"reason": "remote_restart_request"}}),
+            serde_json::json!({"atMs": 13, "event": "recovery", "peer": 3, "data": {"reason": "credentials"}}),
+            serde_json::json!({"atMs": 14, "event": "leave", "data": null}),
+        ] {
+            assert!(
+                validate_report(&with_incident(incident.clone())).is_ok(),
+                "{incident}"
+            );
+        }
+        for incident in [
+            serde_json::json!({"atMs": 5, "event": "socket", "data": {"state": "disconnected", "reason": "kicked by alice"}}),
+            serde_json::json!({"atMs": 5, "event": "socket", "data": {"url": "wss://example.test"}}),
+            serde_json::json!({"atMs": 5, "event": "signal", "data": null}),
+            serde_json::json!({"atMs": 5, "event": "peer", "peer": 0, "data": null}),
+        ] {
+            assert!(
+                validate_report(&with_incident(incident.clone())).is_err(),
+                "{incident}"
+            );
+        }
+        let too_many: Vec<Value> = (0..501)
+            .map(|at| serde_json::json!({"atMs": at, "event": "leave", "data": null}))
+            .collect();
+        let report = serde_json::json!({"version": 2, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "incidents": too_many, "samples": []}]});
+        assert!(validate_report(&report.to_string()).is_err());
+    }
+
+    #[test]
+    fn screen_measurements_are_exportable() {
+        let send = serde_json::json!({"atMs": 1, "event": "screen", "peer": 1, "data": {
+            "direction": "send", "profile": "startup",
+            "capture": {"width": 1280, "height": 720, "frameRate": 30},
+            "video": [{"type": "outbound-rtp", "frameWidth": 1280, "frameHeight": 720, "framesPerSecond": 30, "framesEncoded": 9, "bytesSent": 1, "packetsSent": 1, "timestamp": 1, "qualityLimitationReason": "bandwidth"}],
+            "sample": {"loss": 0, "rttMs": 80, "availableBitrate": 2000000, "bandwidthLimited": false}
+        }});
+        let receive = serde_json::json!({"atMs": 2, "event": "screen", "peer": 1, "data": {
+            "direction": "receive",
+            "video": [{"type": "inbound-rtp", "framesDecoded": 9, "packetsLost": 0, "fractionLost": 0}],
+            "loss": null, "rttMs": null
+        }});
+        for sample in [send, receive] {
+            let report = serde_json::json!({"version": 2, "calls": [{"startedAt": "2026-10-03T00:00:00.000Z", "incidents": [], "samples": [sample]}]});
+            assert!(validate_report(&report.to_string()).is_ok());
+        }
     }
 }

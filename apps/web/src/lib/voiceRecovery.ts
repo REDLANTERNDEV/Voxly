@@ -1,5 +1,6 @@
 import type { VisualTarget, VoiceSetVisualSubscriptionsAck } from "@voxly/shared";
 import type { VoxlySocket } from "../socket.js";
+import { readVoiceTransport } from "./voiceQuality.js";
 
 export const voiceRecoveryRetryDelayMs = 2_000;
 export const visualSubscriptionTimeoutMs = 5_000;
@@ -59,4 +60,27 @@ export function requestVisualSubscriptions(
     const timeout = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
     socket.emit("voice:setVisualSubscriptions", request, (response) => finish(response));
   });
+}
+
+/** A route's kind as far as TURN credentials are concerned; only `direct` may skip them. */
+export function voiceRouteKind(candidateType: string | null | undefined): "relay" | "direct" | "unknown" {
+  if (candidateType === "relay") return "relay";
+  if (candidateType === "host" || candidateType === "srflx" || candidateType === "prflx") return "direct";
+  return "unknown";
+}
+
+/** Reads the connection's selected route; a report that cannot be read is `unknown`. */
+export async function peerRouteKind(peer: Pick<RTCPeerConnection, "getStats">) {
+  try {
+    const report: Record<string, unknown>[] = [];
+    (await peer.getStats()).forEach((value) => report.push(value as Record<string, unknown>));
+    return voiceRouteKind(readVoiceTransport(report).candidateType);
+  } catch {
+    return "unknown" as const;
+  }
+}
+
+/** The session's ICE username fragment; an ICE restart is the only thing that changes it. */
+export function iceUsername(sdp: string | null | undefined) {
+  return (sdp && /^a=ice-ufrag:(\S+)/m.exec(sdp)?.[1]) || null;
 }

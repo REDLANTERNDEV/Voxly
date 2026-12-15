@@ -3,9 +3,12 @@ import { describe, it } from "node:test";
 import type { VisualTarget, VoiceSetVisualSubscriptionsAck } from "@voxly/shared";
 import {
   diagnosticDisconnectReason,
+  iceUsername,
+  peerRouteKind,
   requestVisualSubscriptions,
   signalingGraceFor,
   voiceRecoveryRetryDelayMs,
+  voiceRouteKind,
   voiceSignalingGraceMs
 } from "../src/lib/voiceRecovery.js";
 import type { VoxlySocket } from "../src/socket.js";
@@ -55,5 +58,37 @@ describe("voice recovery requests", () => {
     assert.equal(signalingGraceFor("io client disconnect"), 0);
     assert.equal(signalingGraceFor("ping timeout"), voiceSignalingGraceMs);
     assert.equal(signalingGraceFor("transport close"), voiceSignalingGraceMs);
+  });
+});
+
+describe("which routes renewed TURN credentials reach", () => {
+  const stats = (...entries: Record<string, unknown>[]) => ({
+    getStats: async () => new Map(entries.map((entry, index) => [String(index), entry])) as unknown as RTCStatsReport
+  });
+  const route = (local: string, remote: string) =>
+    stats(
+      { id: "t", type: "transport", selectedCandidatePairId: "p" },
+      { id: "p", type: "candidate-pair", state: "succeeded", localCandidateId: "l", remoteCandidateId: "r" },
+      { id: "l", type: "local-candidate", candidateType: local },
+      { id: "r", type: "remote-candidate", candidateType: remote }
+    );
+
+  it("tells a relayed route from a direct one", async () => {
+    assert.equal(await peerRouteKind(route("relay", "srflx")), "relay");
+    assert.equal(await peerRouteKind(route("srflx", "relay")), "relay");
+    assert.equal(await peerRouteKind(route("host", "srflx")), "direct");
+  });
+
+  it("does not take a route it cannot read for a direct one", async () => {
+    assert.equal(await peerRouteKind({ getStats: () => Promise.reject(new Error("closed")) }), "unknown");
+    assert.equal(await peerRouteKind(stats()), "unknown");
+    assert.equal(voiceRouteKind(undefined), "unknown");
+    assert.equal(voiceRouteKind("mystery"), "unknown");
+  });
+
+  it("reads the ICE username a restart replaces", () => {
+    assert.equal(iceUsername("v=0\r\na=ice-ufrag:abcd\r\na=ice-pwd:x\r\n"), "abcd");
+    assert.equal(iceUsername("v=0\r\n"), null);
+    assert.equal(iceUsername(undefined), null);
   });
 });
