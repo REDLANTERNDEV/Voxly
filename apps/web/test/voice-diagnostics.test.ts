@@ -25,7 +25,7 @@ describe("voice diagnostics", () => {
         }
       });
       await downloadVoiceDiagnostics();
-      assert.equal(JSON.parse(received).version, 1);
+      assert.equal(JSON.parse(received).version, 2);
     }
     Object.defineProperty(globalThis, "window", {
       configurable: true,
@@ -147,7 +147,7 @@ describe("voice diagnostics", () => {
       recorder.record("sample", { shouldNotAppear: true });
     }
     assert.equal(recorder.report().calls.length, 3);
-    assert.ok(recorder.report().calls.every((call) => call.samples.length === 2));
+    assert.ok(recorder.report().calls.every((call) => call.samples.length === 1 && call.incidents.length === 1));
     recorder.clear();
     assert.equal(recorder.report().calls.length, 0);
   });
@@ -155,8 +155,35 @@ describe("voice diagnostics", () => {
   it("caps the startup buffer even with many peers and repeated events", () => {
     const recorder = new VoiceDiagnostics(() => 0);
     recorder.begin();
-    for (let i = 0; i < 5000; i++) recorder.record("recovery", { reason: "quality" });
+    for (let i = 0; i < 5000; i++) recorder.record("sample", { packetsReceived: i });
     assert.equal(recorder.report().calls[0].samples.length, 500);
+    for (let i = 0; i < 5000; i++) recorder.record("recovery", { reason: "quality" });
+    assert.equal(recorder.report().calls[0].incidents.length, 500);
+  });
+
+  it("keeps rare incidents through hours of periodic samples", () => {
+    let now = 0;
+    const recorder = new VoiceDiagnostics(() => now);
+    const peer = {};
+    recorder.begin();
+    now = 120_000;
+    recorder.record("socket", { state: "disconnected", reason: "ping timeout" });
+    recorder.record("recovery", { reason: "failed", rebuild: true }, peer);
+    for (let tick = 0; tick < 5000; tick++) {
+      now += 4000;
+      recorder.record("sample", { packetsReceived: tick }, peer);
+      recorder.record("input-output", {});
+    }
+    const [call] = recorder.report().calls;
+    assert.equal(call.samples.length, 300);
+    assert.deepEqual(
+      call.incidents.map((incident) => [incident.atMs, incident.event]),
+      [
+        [120_000, "socket"],
+        [120_000, "recovery"]
+      ]
+    );
+    assert.equal(call.incidents[1].peer, call.samples.filter((sample) => sample.event === "sample").at(-1)?.peer);
   });
 
   it("offers an accessible local download without uploading or persisting the report", () => {

@@ -105,6 +105,14 @@ type-check and build, then fail at server start with `ERR_MODULE_NOT_FOUND`.
   `RTCSignalingState`, which a peer outside a browser cannot produce. "Every
   peer" includes the Music bot: it is a peer in the mesh, not a special case
   (ADR-0001).
+- Recovery has two requests, and a peer must not substitute one for the other.
+  `ice-restart-request` asks the offerer to restart ICE on the existing
+  connection, for a lost route; `recovery-request` asks the receiver to replace
+  the connection, for media that stopped on a working route or a peer already
+  replaced. A route blip answered with a rebuild costs seconds of silence the
+  restart would not. Whoever sends `ice-restart-request` owns the escalation to
+  `recovery-request` when the restart does not settle, because a peer that does
+  not know the newer request ignores it.
 
 ## Music Contracts
 

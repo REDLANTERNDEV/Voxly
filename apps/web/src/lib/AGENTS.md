@@ -96,6 +96,24 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   at most once per second plus live-track teardown. Never overwrite it from a
   muted or ended track. Unwatch, share termination, departure, room changes and
   cleanup release it. Keep screen audio on its existing independent owner.
+- A lost route is repaired in place: the offerer restarts ICE, and the answerer
+  sends `ice-restart-request` rather than `recovery-request`, which would replace
+  a connection the offerer is already restarting. Keep the rebuild for a stall
+  on a working route, for a peer this side has already replaced, and as the
+  escalation when the restart does not settle (`requestPeerRecovery` modes
+  `media`, `rebuild` and `restart`). The Music bot answers a restart request
+  with a rebuild; see `apps/bot/AGENTS.md`.
+- A Socket.IO outage is not by itself an interruption. Peer media does not
+  travel through the socket, so live peers, camera and screen keep running for
+  `voiceSignalingGraceMs`, kept inside the server's 15-second seat hold. Only an
+  outage that outlasts it closes peers and stops camera and screen. A socket the
+  server or client closed on purpose gets no grace.
+- A TURN credential refresh applies the new servers to every peer but refreshes
+  only routes that run through a relay. A direct route never uses the
+  credentials; asking it to recover rebuilds the pair for nothing.
+- Diagnostics keep every non-periodic event (socket, peer, recovery, RTC
+  configuration) in their own bounded list, so hours of samples cannot evict
+  the cause of a failure.
 - Camera and local screen publishing stay off after interruption until the user
   explicitly restarts them. Restore microphone/deafen state from effective
   live-track state and the stored microphone preference.

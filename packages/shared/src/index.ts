@@ -567,9 +567,26 @@ export type VoiceSetVisualSubscriptionsAck =
 
 export type RtcSignal = Record<string, unknown>;
 
-/** A request for the deterministic offerer to refresh this peer's ICE path. */
+/**
+ * A request to replace the connection: the receiver drops its peer and
+ * negotiates a fresh one. For media that stopped while ICE stayed connected,
+ * and for a peer the sender has already replaced on its own side.
+ */
 export interface RtcRecoveryRequest {
   type: "recovery-request";
+}
+
+/**
+ * A request for the deterministic offerer to restart ICE on the existing
+ * connection. Media sections, tracks and encryption stay as they are, so audio
+ * resumes the moment a route is found again instead of after a full rebuild.
+ * Only the side that does not offer sends it; an offerer restarts on its own.
+ * A receiver that is not the offerer ignores it, and so does a peer too old to
+ * know it, which is why the sender escalates to `RtcRecoveryRequest` when the
+ * restart does not settle in time.
+ */
+export interface RtcIceRestartRequest {
+  type: "ice-restart-request";
 }
 
 export function isRtcRecoveryRequest(signal: unknown): signal is RtcRecoveryRequest {
@@ -577,6 +594,15 @@ export function isRtcRecoveryRequest(signal: unknown): signal is RtcRecoveryRequ
     typeof signal === "object" &&
     signal !== null &&
     (signal as { type?: unknown }).type === "recovery-request" &&
+    Object.keys(signal).length === 1
+  );
+}
+
+export function isRtcIceRestartRequest(signal: unknown): signal is RtcIceRestartRequest {
+  return (
+    typeof signal === "object" &&
+    signal !== null &&
+    (signal as { type?: unknown }).type === "ice-restart-request" &&
     Object.keys(signal).length === 1
   );
 }

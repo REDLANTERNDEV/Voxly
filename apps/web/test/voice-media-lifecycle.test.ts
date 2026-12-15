@@ -197,12 +197,25 @@ describe("voice snapshot reconciliation", () => {
     );
   });
 
-  it("closes stale media peers when signaling disconnects", () => {
+  it("closes stale media peers only when a signaling outage outlasts the grace", () => {
     const source = readSource("src/lib/useVoiceMedia.ts");
 
-    const disconnect = source.match(/const\s+onDisconnect\s+=\s+\(\s*\)\s+=>\s+\{\s*[\s\S]*?\n\s+\}\s*;/)?.[0] ?? "";
-    assert.match(disconnect, /closePeers\(\s*\)/);
+    const disconnect =
+      source.match(/const\s+onDisconnect\s+=\s+\(\s*reason:\s+unknown\s*\)\s+=>\s+\{\s*[\s\S]*?\n\s+\}\s*;/)?.[0] ?? "";
     assert.match(disconnect, /desktopMicrophone\.suspend\(\s*\)/);
+    const graceIndex = disconnect.indexOf("signalingGraceFor(reason)");
+    const timerIndex = disconnect.indexOf("peerGraceTimerRef.current = window.setTimeout(");
+    assert.notEqual(timerIndex, -1);
+    assert.ok(graceIndex > timerIndex, "the outage grace sets the teardown deadline");
+    // Peer media and a live share survive a short outage: nothing is torn down
+    // before the grace timer fires, and everything is torn down after it.
+    const beforeTimer = disconnect.slice(0, timerIndex);
+    const timer = disconnect.slice(timerIndex, graceIndex);
+    assert.doesNotMatch(beforeTimer, /closePeers\(|stopStream\(/);
+    assert.match(timer, /if\s+\(\s*socket\.connected\s*\)\s+return/);
+    assert.match(timer, /closePeers\(\s*\)/);
+    assert.match(timer, /stopStream\(\s*"camera"\s*\)/);
+    assert.match(timer, /stopStream\(\s*"screen"\s*\)/);
   });
 
   it("cancels failed-peer recovery after an authoritative member leave", () => {
@@ -415,6 +428,23 @@ describe("voice snapshot reconciliation", () => {
     assert.match(source, /new\s+RTCPeerConnection\(\s*\{\s+iceServers:\s+iceServersRef\.current\s+\}\s*\)/);
     assert.match(source, /peer\.setConfiguration\(\s*\{\s+iceServers\s+\}\s*\)/);
     assert.match(source, /peer\.restartIce\(\s*\)/);
+  });
+
+  it("refreshes only relayed routes when TURN credentials renew", () => {
+    const source = readSource("src/lib/useVoiceMedia.ts");
+    const effect =
+      source.match(
+        /useEffect\(\(\)\s+=>\s+\{\s*\/\/ Only a real refresh counts[\s\S]*?\}, \[iceServers, requestPeerRecovery, setError\]\);/
+      )?.[0] ?? "";
+
+    assert.notEqual(effect, "");
+    assert.match(effect, /if\s+\(\s*appliedIceServersRef\.current\s+===\s+iceServers\s*\)\s+return/);
+    const relayIndex = effect.indexOf("peerUsesRelay(peer)");
+    const recoveryIndex = effect.indexOf("requestPeerRecovery(peerUserId, peer)");
+    assert.notEqual(relayIndex, -1);
+    assert.ok(recoveryIndex > relayIndex, "a direct route is never asked to rebuild on a credential refresh");
+    assert.match(effect, /if\s+\(\s*!relay\s+\|\|/);
+    assert.match(source, /readVoiceTransport\(\s*report\s*\)\.candidateType\s+===\s+"relay"/);
   });
 
   it("recovers disconnected ICE peers before rebuilding them", () => {

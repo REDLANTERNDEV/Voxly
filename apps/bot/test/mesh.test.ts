@@ -299,6 +299,34 @@ describe("more than one Listener", () => {
   });
 });
 
+describe("a restart request reaches a peer that does not restart", () => {
+  for (const [label, botId] of [
+    ["an offerer", botBelow],
+    ["an answerer", botAbove]
+  ] as const) {
+    it(`rebuilds as ${label} and the Listener keeps hearing`, async () => {
+      const bot = startBot(botId);
+      const listener = new FakeListener({ relay: bot.relay, userId: listenerMiddle, peerUserId: botId });
+      bot.listeners.push(listener);
+
+      try {
+        bot.mesh.applySnapshot(snapshotOf(botId, listenerMiddle));
+        await listener.announce();
+        bot.player.start();
+        await until(() => listener.received.length > 20, "audio before the request");
+        bot.relay.endpointFor(listenerMiddle).emit({
+          roomId,
+          toUserId: botId,
+          signal: { type: "ice-restart-request" }
+        });
+        await until(() => bot.removed.includes(listenerMiddle), "the rebuild a recovery request also gets");
+      } finally {
+        await bot.close();
+      }
+    });
+  }
+});
+
 describe("the mesh's own bookkeeping", () => {
   it("ignores a room it is not playing into", async () => {
     const bot = startBot(botBelow);

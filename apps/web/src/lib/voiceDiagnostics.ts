@@ -22,7 +22,23 @@ const audioFields = [
 ] as const;
 
 type Measurement = { atMs: number; event: string; peer?: number; data: unknown };
-type Call = { startedAt: string; start: number; startup: Measurement[]; recent: Measurement[] };
+type Call = {
+  startedAt: string;
+  start: number;
+  startup: Measurement[];
+  recent: Measurement[];
+  incidents: Measurement[];
+};
+type DiagnosticEvent = "sample" | "input-output" | "recovery" | "leave" | "screen" | "socket" | "peer" | "rtc-config";
+
+/**
+ * Periodic observations arrive every few seconds and would push a rare event
+ * out of the recent window within minutes, which is how a five-hour report
+ * once showed ten peer replacements and not one of their causes. Everything
+ * that is not a periodic sample is kept in its own bounded list instead.
+ */
+const periodicEvents = new Set<DiagnosticEvent>(["sample", "input-output", "screen"]);
+const incidentLimit = 500;
 
 export function safeAudioStats(entries: readonly Record<string, unknown>[]) {
   const audioTypes = new Set(["inbound-rtp", "outbound-rtp", "remote-inbound-rtp", "media-source"]);
@@ -49,7 +65,7 @@ export class VoiceDiagnostics {
 
   begin() {
     const start = this.now();
-    this.active = { startedAt: new Date(start).toISOString(), start, startup: [], recent: [] };
+    this.active = { startedAt: new Date(start).toISOString(), start, startup: [], recent: [], incidents: [] };
     this.calls.push(this.active);
     if (this.calls.length > 3) this.calls.shift();
   }
@@ -66,7 +82,7 @@ export class VoiceDiagnostics {
     this.sequence = 0;
   }
 
-  record(event: "sample" | "input-output" | "recovery" | "leave" | "screen", data: unknown, peer?: object) {
+  record(event: DiagnosticEvent, data: unknown, peer?: object) {
     if (!this.active) return;
     let peerNumber: number | undefined;
     if (peer) {
@@ -74,6 +90,11 @@ export class VoiceDiagnostics {
       peerNumber = this.peers.get(peer);
     }
     const sample = { atMs: this.now() - this.active.start, event, peer: peerNumber, data };
+    if (!periodicEvents.has(event)) {
+      this.active.incidents.push(sample);
+      if (this.active.incidents.length > incidentLimit) this.active.incidents.shift();
+      return;
+    }
     // Preserve the initial minute even after hours of talking. Also retain the
     // latest bounded window so a later failure can be compared with startup.
     if (sample.atMs < 60_000 && this.active.startup.length < 200) this.active.startup.push(sample);
@@ -85,8 +106,12 @@ export class VoiceDiagnostics {
 
   report() {
     return {
-      version: 1,
-      calls: this.calls.map((call) => ({ startedAt: call.startedAt, samples: [...call.startup, ...call.recent] }))
+      version: 2,
+      calls: this.calls.map((call) => ({
+        startedAt: call.startedAt,
+        incidents: [...call.incidents],
+        samples: [...call.startup, ...call.recent]
+      }))
     };
   }
 }

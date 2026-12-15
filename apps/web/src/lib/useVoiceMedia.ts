@@ -5,7 +5,7 @@ import { nextCallStart } from "./callLength.js";
 import { MicrophoneOwner } from "./microphoneOwner.js";
 import { stepMicrophoneHealth, type MicrophoneHealthState } from "./microphoneHealth.js";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { isRtcRecoveryRequest } from "@voxly/shared";
+import { isRtcIceRestartRequest, isRtcRecoveryRequest } from "@voxly/shared";
 import type {
   PublicUser,
   RtcSignal,
@@ -43,9 +43,15 @@ import {
   watchMicrophoneStreamEnd
 } from "./voiceMedia.js";
 import { requestVoiceJoin } from "./voiceJoin.js";
-import { requestVisualSubscriptions, voiceRecoveryRetryDelayMs } from "./voiceRecovery.js";
+import {
+  diagnosticDisconnectReason,
+  requestVisualSubscriptions,
+  signalingGraceFor,
+  voiceRecoveryRetryDelayMs
+} from "./voiceRecovery.js";
 import { DEFAULT_NOISE_SUPPRESSION, microphoneCaptureChange, openMicrophoneCapture } from "./noiseSuppression.js";
 import { voiceDiagnostics } from "./voiceDiagnostics.js";
+import { readVoiceTransport } from "./voiceQuality.js";
 import { releaseUnusedSharedAudioOutput, voiceOutputDiagnostics } from "./audioOutput.js";
 import {
   shouldIgnoreIncomingOffer,
@@ -109,7 +115,10 @@ type PeerSignal =
   | { type: "offer"; sdp: string; streams?: SignalStreamDescriptor[] }
   | { type: "answer"; sdp: string; streams?: SignalStreamDescriptor[] }
   | { type: "candidate"; candidate: RTCIceCandidateInit }
-  | { type: "recovery-request" };
+  | { type: "recovery-request" }
+  | { type: "ice-restart-request" };
+
+type PeerRecoveryMode = "restart" | "rebuild" | "media";
 
 type LocalStreamKind = "mic" | "camera" | "screen";
 
@@ -169,6 +178,7 @@ export function useVoiceMedia({
   const [screenQualityOwner] = useState(() => new ScreenQualityOwner());
   const [peerOwner] = useState(() => new VoicePeerOwner());
   const iceServersRef = useRef(iceServers);
+  const appliedIceServersRef = useRef(iceServers);
   const microphoneDeviceIdRef = useRef(microphoneDeviceId);
   const microphoneVolumeRef = useRef(microphoneVolume);
   const noiseSuppressionRef = useRef(noiseSuppression);
@@ -458,6 +468,7 @@ export function useVoiceMedia({
   );
 
   const closePeers = useCallback(() => {
+    if (peersRef.current.size) voiceDiagnostics.record("peer", { state: "closed_all", count: peersRef.current.size });
     screenQualityOwner.clear();
     peerOwner.clear();
     mediaInstanceIdRef.current = null;
@@ -534,6 +545,7 @@ export function useVoiceMedia({
         Date.now()
       );
       peerRecoveryStatesRef.current.set(peerUserId, transition.state);
+      voiceDiagnostics.record("recovery", { reason: event.type, rebuild: true }, peer);
       if (
         !removePeer(peerUserId, {
           expectedPeer: peer,
@@ -674,13 +686,18 @@ export function useVoiceMedia({
     [isCurrentPeer, localStreamDescriptors, socket]
   );
 
+  /**
+   * `restart` repairs a lost route on the existing connection; `rebuild` follows
+   * a peer this side has already replaced, so the far side must replace its own;
+   * `media` is a stall on a working route, which only the sender's rebuild fixes.
+   */
   const requestPeerRecovery = useCallback(
-    (peerUserId: string, peer: RTCPeerConnection, recoverMedia = false) => {
+    (peerUserId: string, peer: RTCPeerConnection, mode: PeerRecoveryMode = "restart") => {
       if (!socket || !roomRef.current || !userIdRef.current) return false;
       if (!isCurrentPeer(peerUserId, peer, peerGenerationsRef.current.get(peerUserId) ?? -1)) return false;
       // A connected ICE route can still carry no audio. In that case the remote
       // sender must rebuild; restarting only this listener's ICE cannot do it.
-      if (shouldInitiatePeerConnection(userIdRef.current, peerUserId) && !recoverMedia) {
+      if (shouldInitiatePeerConnection(userIdRef.current, peerUserId) && mode !== "media") {
         try {
           peer.restartIce();
           void sendOffer(peerUserId, peer).catch(() =>
@@ -691,10 +708,12 @@ export function useVoiceMedia({
         }
         return true;
       }
+      // The offerer restarts a lost route itself; this side can only ask. Asking
+      // for a rebuild here replaced healthy connections on every network blip.
       socket.emit("rtc:signal", {
         roomId: roomRef.current,
         toUserId: peerUserId,
-        signal: { type: "recovery-request" }
+        signal: { type: mode === "restart" ? "ice-restart-request" : "recovery-request" }
       });
       return true;
     },
@@ -723,6 +742,7 @@ export function useVoiceMedia({
       const recovering = peerRecoveryStatesRef.current.get(peerUserId)?.phase === "rebuilding";
       const peer = new RTCPeerConnection({ iceServers: iceServersRef.current });
       peersRef.current.set(peerUserId, peer);
+      voiceDiagnostics.record("peer", { state: "created", recovering }, peer);
       setPeerConnectionStates((current) => ({ ...current, [peerUserId]: recovering ? "reconnecting" : "connecting" }));
       syncLocalTracks(peer, peerUserId);
       peer.onicecandidate = (event) => {
@@ -906,7 +926,7 @@ export function useVoiceMedia({
       voiceDiagnostics.record("recovery", { reason: expectedPeer ? "quality" : "transport" }, peer);
       setPeerConnectionStates((current) => ({ ...current, [peerUserId]: "reconnecting" }));
       try {
-        requestPeerRecovery(peerUserId, peer, Boolean(expectedPeer));
+        requestPeerRecovery(peerUserId, peer, expectedPeer ? "media" : "restart");
       } catch {
         schedulePeerRecovery(peerUserId, peer, { type: "restart_failed" });
         return;
@@ -975,7 +995,8 @@ export function useVoiceMedia({
   useEffect(() => {
     recoverPeerRef.current = (peerUserId) => {
       const peer = ensurePeer(peerUserId);
-      if (peer) requestPeerRecovery(peerUserId, peer);
+      // This side has just replaced its connection; the far side's is stale.
+      if (peer) requestPeerRecovery(peerUserId, peer, "rebuild");
     };
     return () => {
       recoverPeerRef.current = () => undefined;
@@ -983,14 +1004,30 @@ export function useVoiceMedia({
   }, [ensurePeer, requestPeerRecovery]);
 
   useEffect(() => {
+    // Only a real refresh counts; a re-render with a new callback is not one.
+    if (appliedIceServersRef.current === iceServers) return;
+    appliedIceServersRef.current = iceServers;
     if (!roomRef.current) return;
+    voiceDiagnostics.record("rtc-config", { peers: peersRef.current.size });
     for (const [peerUserId, peer] of peersRef.current) {
       try {
         peer.setConfiguration({ iceServers });
-        requestPeerRecovery(peerUserId, peer);
       } catch {
         setError("voiceError.rtcConfig");
+        continue;
       }
+      // Fresh TURN credentials matter only to a route through a relay. A direct
+      // route never uses them, and refreshing it anyway asked the far side to
+      // rebuild the connection: an audible gap for every pair, every hour.
+      void peerUsesRelay(peer).then((relay) => {
+        if (!relay || peersRef.current.get(peerUserId) !== peer) return;
+        voiceDiagnostics.record("recovery", { reason: "credentials" }, peer);
+        try {
+          requestPeerRecovery(peerUserId, peer);
+        } catch {
+          setError("voiceError.rtcConfig");
+        }
+      });
     }
   }, [iceServers, requestPeerRecovery, setError]);
 
@@ -1179,7 +1216,7 @@ export function useVoiceMedia({
       const state = peerRecoveryStatesRef.current.get(publisherId);
       if (state?.phase === "restarting" || state?.phase === "rebuilding") return;
       // A media fault requires the remote sender to rebuild, even with healthy ICE.
-      requestPeerRecovery(publisherId, expectedPeer, true);
+      requestPeerRecovery(publisherId, expectedPeer, "media");
     }, setScreenPlaybackStates);
     screenRecoveryRef.current = owner;
     const sample = () => {
@@ -2091,7 +2128,16 @@ export function useVoiceMedia({
         // The remote decoder requested media recovery. ICE may still look
         // connected while the RTP pipeline is stalled, so replace this peer
         // instead of restarting the same transport in place.
+        voiceDiagnostics.record("recovery", { reason: "remote_request" }, peer);
         schedulePeerRecovery(payload.fromUserId, peer, { type: "failed" });
+        return;
+      }
+      if (isRtcIceRestartRequest(signal)) {
+        // Only the offerer can restart, and one already restarting (or still in
+        // its disconnect grace) carries on with that attempt.
+        if (!shouldInitiatePeerConnection(userIdRef.current ?? "", payload.fromUserId)) return;
+        voiceDiagnostics.record("recovery", { reason: "remote_restart_request" }, peer);
+        recoverPeer(payload.fromUserId);
         return;
       }
       if (signal.type === "offer") {
@@ -2170,6 +2216,7 @@ export function useVoiceMedia({
       flushPendingCandidates,
       isCurrentPeer,
       localStreamDescriptors,
+      recoverPeer,
       rememberRemoteStreamKinds,
       schedulePeerRecovery,
       sendOffer,
@@ -2274,6 +2321,7 @@ export function useVoiceMedia({
     const onConnect = () => {
       const activeRoomId = roomRef.current;
       if (activeRoomId) {
+        voiceDiagnostics.record("socket", { state: "connected", peers: peersRef.current.size });
         if (recoveryInProgressRef.current && resumeDeadlineRef.current && Date.now() >= resumeDeadlineRef.current) {
           leave();
           return;
@@ -2310,7 +2358,9 @@ export function useVoiceMedia({
         resumeAttemptRef.current = false;
       });
     };
-    const onDisconnect = () => {
+    const onDisconnect = (reason: unknown) => {
+      if (roomRef.current)
+        voiceDiagnostics.record("socket", { state: "disconnected", reason: diagnosticDisconnectReason(reason) });
       desktopMicrophone.resetHolds();
       desktopMicrophoneTransitionRef.current += 1;
       // A disconnected hold must stop publication before any recovery work.
@@ -2330,17 +2380,22 @@ export function useVoiceMedia({
         if (!socket.connected && roomRef.current) leave();
       }, delay);
       if (peerGraceTimerRef.current) window.clearTimeout(peerGraceTimerRef.current);
+      // Peer media does not travel through the socket. Leave it, and any share,
+      // running through a short outage; only one that outlasts the grace is an
+      // interruption, and that one stops camera and screen as before.
       peerGraceTimerRef.current = window.setTimeout(() => {
         peerGraceTimerRef.current = null;
-        if (!socket.connected) closePeers();
-      }, 5_000);
-      stopStream("camera");
-      stopStream("screen");
-      setControls((current) => ({
-        ...current,
-        camera: { ...current.camera, on: false },
-        screenShare: { ...current.screenShare, on: false }
-      }));
+        if (socket.connected) return;
+        voiceDiagnostics.record("socket", { state: "grace_elapsed" });
+        closePeers();
+        stopStream("camera");
+        stopStream("screen");
+        setControls((current) => ({
+          ...current,
+          camera: { ...current.camera, on: false },
+          screenShare: { ...current.screenShare, on: false }
+        }));
+      }, signalingGraceFor(reason));
     };
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
@@ -2536,6 +2591,17 @@ export function useVoiceMedia({
     voiceModeration,
     toggleControl
   };
+}
+
+/** Whether the selected route runs through a TURN relay; unreadable stats say no. */
+async function peerUsesRelay(peer: RTCPeerConnection) {
+  try {
+    const report: Record<string, unknown>[] = [];
+    (await peer.getStats()).forEach((value) => report.push(value as Record<string, unknown>));
+    return readVoiceTransport(report).candidateType === "relay";
+  } catch {
+    return false;
+  }
 }
 
 function voiceResumeStorage() {

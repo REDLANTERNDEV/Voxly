@@ -16,6 +16,7 @@
  */
 
 import {
+  isRtcIceRestartRequest,
   isRtcRecoveryRequest,
   shouldIgnoreIncomingOffer,
   shouldInitiatePeerConnection,
@@ -56,7 +57,8 @@ type PeerSignal =
   | { type: "offer"; sdp: string; streams?: StreamDescriptor[] }
   | { type: "answer"; sdp: string; streams?: StreamDescriptor[] }
   | { type: "candidate"; candidate: RTCIceCandidateInit }
-  | { type: "recovery-request" };
+  | { type: "recovery-request" }
+  | { type: "ice-restart-request" };
 
 interface StreamDescriptor {
   id: string;
@@ -375,7 +377,11 @@ export class VoiceMesh {
     const peer = this.ensurePeer(fromUserId);
     const { connection } = peer;
 
-    if (isRtcRecoveryRequest(signal)) {
+    // A restart request is answered with a rebuild too: an ICE restart between
+    // two werift peers was seen to leave the route connected and the audio
+    // stopped, so this peer never relies on one. To a Listener the result is
+    // what it got before restart requests existed.
+    if (isRtcRecoveryRequest(signal) || isRtcIceRestartRequest(signal)) {
       // A Listener sends this after its decoder has stopped receiving useful
       // media. ICE may still be connected in that situation, so an ICE restart
       // alone can leave the same sender/receiver pipeline stuck forever. Drop

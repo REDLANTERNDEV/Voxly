@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  isRtcIceRestartRequest,
   isRtcRecoveryRequest,
   shouldIgnoreIncomingOffer,
   shouldInitiatePeerConnection,
+  type RtcIceRestartRequest,
   type RtcRecoveryRequest
 } from "../src/index.js";
 
@@ -71,5 +73,13 @@ describe("recovery signalling", () => {
     assert.equal(isRtcRecoveryRequest(request), true);
     assert.equal(isRtcRecoveryRequest({ type: "offer", sdp: "" }), false);
     assert.equal(isRtcRecoveryRequest({ type: "recovery-request", extra: true }), false);
+  });
+
+  it("keeps an ICE restart request distinct from a rebuild request", () => {
+    const request: RtcIceRestartRequest = { type: "ice-restart-request" };
+    assert.equal(isRtcIceRestartRequest(request), true);
+    assert.equal(isRtcRecoveryRequest(request), false);
+    assert.equal(isRtcIceRestartRequest({ type: "recovery-request" }), false);
+    assert.equal(isRtcIceRestartRequest({ type: "ice-restart-request", extra: true }), false);
   });
 });

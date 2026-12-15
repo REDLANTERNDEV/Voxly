@@ -165,6 +165,13 @@ for a library feature.
   membership the server has dropped leaves peer connections open and makes the
   next Summon play into nothing.
 
+- The bot never relies on an ICE restart. Between two werift peers a restart
+  left the route connected and the audio stopped, in both roles. So an
+  `ice-restart-request` is answered exactly like a `recovery-request`, with a
+  rebuild, and the bot keeps asking for a rebuild when its own route is lost.
+  Browsers restart between themselves; the bot's Listeners get what they got
+  before restart requests existed.
+
 ## The Queue
 
 `src/playback.ts` is the design's primary test seam and the reason ticket 08's

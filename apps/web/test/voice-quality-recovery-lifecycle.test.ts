@@ -47,7 +47,7 @@ function harness() {
   let sequence = 0;
   let requests = 0;
   let rebuilds = 0;
-  const mediaRequests: boolean[] = [];
+  const mediaRequests: string[] = [];
   const dependencies = {
     voiceDiagnostics: { record: () => undefined },
     peersRef,
@@ -65,9 +65,9 @@ function harness() {
     peerGenerationsRef: { current: new Map([["member", 1]]) },
     isCurrentPeer: (id: string, expected: unknown) => peersRef.current.get(id) === expected,
     setPeerConnectionStates: () => undefined,
-    requestPeerRecovery: (_id: string, _peer: unknown, recoverMedia = false) => {
+    requestPeerRecovery: (_id: string, _peer: unknown, mode = "restart") => {
       requests += 1;
-      mediaRequests.push(recoverMedia);
+      mediaRequests.push(mode);
       return true;
     },
     schedulePeerRecovery: () => {
@@ -120,8 +120,58 @@ describe("connected peer audio recovery", () => {
       sendOffer: () => assert.fail("an ICE-only offer leaves the remote sender untouched"),
       schedulePeerRecoveryRef: { current: () => undefined }
     });
-    request("b", peer, true);
+    request("b", peer, "media");
     assert.deepEqual(signals, [{ roomId: "room", toUserId: "b", signal: { type: "recovery-request" } }]);
+  });
+
+  it("asks the offerer for an ICE restart, not a rebuild, when an answerer loses its route", () => {
+    const signals: unknown[] = [];
+    const request = callback("requestPeerRecovery", {
+      socket: { emit: (_event: string, payload: unknown) => signals.push(payload) },
+      roomRef: { current: "room" },
+      userIdRef: { current: "b" },
+      peerGenerationsRef: { current: new Map([["a", 1]]) },
+      isCurrentPeer: () => true,
+      shouldInitiatePeerConnection: () => false,
+      sendOffer: () => assert.fail("an answerer never offers"),
+      schedulePeerRecoveryRef: { current: () => undefined }
+    });
+    const peer = { restartIce: () => assert.fail("an answerer cannot restart on its own") };
+    request("a", peer, "restart");
+    request("a", peer, "rebuild");
+    request("a", peer, "media");
+    assert.deepEqual(
+      signals.map((payload) => (payload as { signal: { type: string } }).signal.type),
+      ["ice-restart-request", "recovery-request", "recovery-request"],
+      "a replaced or stalled connection still asks for a rebuild"
+    );
+  });
+
+  it("restarts ICE in place when an offerer loses its route", async () => {
+    let restarts = 0;
+    let offers = 0;
+    const signals: unknown[] = [];
+    const request = callback("requestPeerRecovery", {
+      socket: { emit: (_event: string, payload: unknown) => signals.push(payload) },
+      roomRef: { current: "room" },
+      userIdRef: { current: "a" },
+      peerGenerationsRef: { current: new Map([["b", 1]]) },
+      isCurrentPeer: () => true,
+      shouldInitiatePeerConnection: () => true,
+      sendOffer: async () => {
+        offers += 1;
+      },
+      schedulePeerRecoveryRef: { current: () => undefined }
+    });
+    request("b", {
+      restartIce: () => {
+        restarts += 1;
+      }
+    });
+    await Promise.resolve();
+    assert.equal(restarts, 1);
+    assert.equal(offers, 1);
+    assert.deepEqual(signals, []);
   });
 
   it("does not treat ICE connectivity as a completed media connection", () => {
@@ -134,7 +184,7 @@ describe("connected peer audio recovery", () => {
     h.recover("member", h.peer);
     h.recover("member", h.peer);
     assert.equal(h.requests, 1, "recovery remains single-flight");
-    assert.deepEqual(h.mediaRequests, [true], "quality recovery requests fresh remote media");
+    assert.deepEqual(h.mediaRequests, ["media"], "quality recovery requests fresh remote media");
     h.expire();
     assert.equal(h.rebuilds, 1, "connected transport is not proof of recovered audio");
   });
@@ -238,7 +288,7 @@ describe("recovery event ordering", () => {
   it("settles a connected remote transport request without waiting for local audio", () => {
     const h = harness();
     h.recover("member");
-    assert.deepEqual(h.mediaRequests, [false], "transport recovery keeps the ICE path");
+    assert.deepEqual(h.mediaRequests, ["restart"], "transport recovery keeps the ICE path");
     callback("confirmPeerAudioRecovered", h.dependencies)("member", h.peer);
     assert.equal(h.peerRecoveryStatesRef.current.get("member")?.phase, "restarting");
     h.expire();
@@ -282,6 +332,7 @@ describe("initial negotiation and media instance lifecycle", () => {
     const peer = {};
     let rebuilds = 0;
     const handle = callback("handleSignal", {
+      voiceDiagnostics: { record: () => undefined },
       remoteMediaInstancesRef: { current: new Map() },
       ensurePeer: () => peer,
       peerGenerationsRef: { current: new Map([["a", 1]]) },
@@ -296,6 +347,31 @@ describe("initial negotiation and media instance lifecycle", () => {
     await handle({ fromUserId: "a", signal: { type: "recovery-request" } });
     assert.equal(rebuilds, 1);
   });
+
+  for (const [label, selfId, expected] of [
+    ["restarts the route as the offerer", "a", 1],
+    ["leaves the route to the offerer as the answerer", "c", 0]
+  ] as const) {
+    it(`${label} when asked for an ICE restart`, async () => {
+      const peer = {};
+      const recovered: string[] = [];
+      const handle = callback("handleSignal", {
+        voiceDiagnostics: { record: () => undefined },
+        remoteMediaInstancesRef: { current: new Map() },
+        ensurePeer: () => peer,
+        peerGenerationsRef: { current: new Map([["b", 1]]) },
+        isCurrentPeer: () => true,
+        isRtcRecoveryRequest: (signal: { type: string }) => signal.type === "recovery-request",
+        isRtcIceRestartRequest: (signal: { type: string }) => signal.type === "ice-restart-request",
+        userIdRef: { current: selfId },
+        shouldInitiatePeerConnection: (a: string, b: string) => a < b,
+        schedulePeerRecovery: () => assert.fail("a restart request never rebuilds"),
+        recoverPeer: (id: string) => recovered.push(id)
+      });
+      await handle({ fromUserId: "b", signal: { type: "ice-restart-request" } });
+      assert.equal(recovered.length, expected);
+    });
+  }
 
   it("offers a peer created by an early candidate exactly once", () => {
     const peer = {};
