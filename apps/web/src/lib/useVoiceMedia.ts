@@ -748,6 +748,30 @@ export function useVoiceMedia({
   );
 
   /**
+   * Sends this side's offer again while it still waits for its answer, or keeps
+   * it while signals are held. False when there is no such offer. The same SDP
+   * is safe to repeat, and it already carries the candidates gathered so far.
+   */
+  const resendLocalOffer = useCallback(
+    (peerUserId: string, peer: RTCPeerConnection) => {
+      const roomId = roomRef.current;
+      if (!socket || !roomId) return false;
+      if (peer.signalingState !== "have-local-offer" || peer.localDescription?.type !== "offer") return false;
+      if (!socket.connected || signalsHeldRef.current) {
+        unsentSignalsRef.current.set(peerUserId, { peer, type: "offer" });
+        return true;
+      }
+      socket.emit("rtc:signal", {
+        roomId,
+        toUserId: peerUserId,
+        signal: { type: "offer", sdp: peer.localDescription.sdp ?? "", streams: localStreamDescriptors(peerUserId) }
+      });
+      return true;
+    },
+    [localStreamDescriptors, socket]
+  );
+
+  /**
    * Sends what the outage kept, once the rejoin has put this socket back in the
    * room. Only to the connection it was meant for, and an offer only while it
    * still waits for its answer; the restart deadline still bounds each attempt.
@@ -760,18 +784,10 @@ export function useVoiceMedia({
     unsentSignalsRef.current.clear();
     for (const [peerUserId, { peer, type }] of unsent) {
       if (peersRef.current.get(peerUserId) !== peer) continue;
-      if (type !== "offer") {
-        socket.emit("rtc:signal", { roomId, toUserId: peerUserId, signal: { type } });
-        continue;
-      }
-      if (peer.signalingState !== "have-local-offer" || peer.localDescription?.type !== "offer") continue;
-      socket.emit("rtc:signal", {
-        roomId,
-        toUserId: peerUserId,
-        signal: { type: "offer", sdp: peer.localDescription.sdp ?? "", streams: localStreamDescriptors(peerUserId) }
-      });
+      if (type === "offer") resendLocalOffer(peerUserId, peer);
+      else socket.emit("rtc:signal", { roomId, toUserId: peerUserId, signal: { type } });
     }
-  }, [localStreamDescriptors, socket]);
+  }, [resendLocalOffer, socket]);
 
   useEffect(() => {
     resendUnsentSignalsRef.current = resendUnsentSignals;
@@ -2221,6 +2237,10 @@ export function useVoiceMedia({
         // its disconnect grace) carries on with that attempt.
         if (!shouldInitiatePeerConnection(userIdRef.current ?? "", payload.fromUserId)) return;
         voiceDiagnostics.record("recovery", { reason: "remote_restart_request" }, peer);
+        // An unanswered offer here was most likely sent while the asking side
+        // was off the server, which acknowledged it and delivered it nowhere.
+        // Send it again rather than wait out the restart deadline.
+        if (resendLocalOffer(payload.fromUserId, peer)) return;
         recoverPeer(payload.fromUserId);
         return;
       }
@@ -2302,6 +2322,7 @@ export function useVoiceMedia({
       localStreamDescriptors,
       recoverPeer,
       rememberRemoteStreamKinds,
+      resendLocalOffer,
       schedulePeerRecovery,
       sendOffer,
       setError,

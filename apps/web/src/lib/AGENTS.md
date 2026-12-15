@@ -116,6 +116,11 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   lasts until that rejoin, not until the socket reconnects: the socket is back
   first, and the server refuses its signals until the rejoin lands. A leave, or
   a join of its own, lifts the hold and drops what it kept.
+- The hold covers only what the dropped side sends. An offer sent to it while
+  the server holds its seat is acknowledged and delivered nowhere, so an
+  offerer that receives an ICE restart request while its offer still waits for
+  an answer sends that offer again instead of ignoring the request or waiting
+  out the restart deadline (`resendLocalOffer`).
 - A TURN credential refresh applies the new servers to every peer but restarts
   only routes that may run through a relay: a relayed route, and one whose
   statistics cannot be read, since a relay left on expiring credentials drops

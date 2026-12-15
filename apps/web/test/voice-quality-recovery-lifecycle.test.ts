@@ -40,6 +40,11 @@ function callback(name: string, dependencies: Record<string, unknown>, match: "f
   ) as (...args: unknown[]) => void;
 }
 
+// resendUnsentSignals sends kept offers through the real resendLocalOffer.
+function withResendLocalOffer(dependencies: Record<string, unknown>) {
+  return { ...dependencies, resendLocalOffer: callback("resendLocalOffer", dependencies) };
+}
+
 function harness() {
   const peer = {
     connectionState: "connected",
@@ -478,10 +483,65 @@ describe("initial negotiation and media instance lifecycle", () => {
         userIdRef: { current: selfId },
         shouldInitiatePeerConnection: (a: string, b: string) => a < b,
         schedulePeerRecovery: () => assert.fail("a restart request never rebuilds"),
-        recoverPeer: (id: string) => recovered.push(id)
+        recoverPeer: (id: string) => recovered.push(id),
+        resendLocalOffer: () => false
       });
       await handle({ fromUserId: "b", signal: { type: "ice-restart-request" } });
       assert.equal(recovered.length, expected);
+    });
+  }
+
+  // The server keeps a dropped member's seat, so an offer sent to it during the
+  // outage is acknowledged and delivered nowhere. Its restart request on return
+  // is then the only sign the offer was lost.
+  it("resends an unanswered restart offer when asked for an ICE restart", async () => {
+    const peer = { signalingState: "have-local-offer", localDescription: { type: "offer", sdp: "restart-offer" } };
+    const resent: unknown[] = [];
+    const handle = callback("handleSignal", {
+      voiceDiagnostics: { record: () => undefined },
+      remoteMediaInstancesRef: { current: new Map() },
+      ensurePeer: () => peer,
+      peerGenerationsRef: { current: new Map([["b", 1]]) },
+      isCurrentPeer: () => true,
+      isRtcRecoveryRequest: (signal: { type: string }) => signal.type === "recovery-request",
+      isRtcIceRestartRequest: (signal: { type: string }) => signal.type === "ice-restart-request",
+      userIdRef: { current: "a" },
+      shouldInitiatePeerConnection: (a: string, b: string) => a < b,
+      schedulePeerRecovery: () => assert.fail("a restart request never rebuilds"),
+      recoverPeer: () => assert.fail("an offer already in flight is resent, not restarted again"),
+      resendLocalOffer: (id: string, connection: typeof peer) => {
+        resent.push(id);
+        return connection.signalingState === "have-local-offer";
+      }
+    });
+    await handle({ fromUserId: "b", signal: { type: "ice-restart-request" } });
+    assert.deepEqual(resent, ["b"]);
+  });
+
+  for (const [label, signalingState, held, expected] of [
+    ["sends an unanswered offer again", "have-local-offer", false, "sent"],
+    ["keeps an unanswered offer while signals are held", "have-local-offer", true, "kept"],
+    ["leaves an answered offer alone", "stable", false, "none"]
+  ] as const) {
+    it(`${label}`, () => {
+      const peer = { signalingState, localDescription: { type: "offer", sdp: "restart-offer" } };
+      const signals: unknown[] = [];
+      const unsentSignalsRef = { current: new Map<string, unknown>() };
+      const resend = callback("resendLocalOffer", {
+        socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+        signalsHeldRef: { current: held },
+        unsentSignalsRef,
+        roomRef: { current: "room" },
+        localStreamDescriptors: () => []
+      }) as unknown as (id: string, connection: unknown) => boolean;
+      assert.equal(resend("b", peer), expected !== "none");
+      assert.deepEqual(
+        signals,
+        expected === "sent"
+          ? [{ roomId: "room", toUserId: "b", signal: { type: "offer", sdp: "restart-offer", streams: [] } }]
+          : []
+      );
+      assert.equal(unsentSignalsRef.current.size, expected === "kept" ? 1 : 0);
     });
   }
 
@@ -651,14 +711,17 @@ describe("recovery signals during a signaling outage", () => {
         ["replaced", { peer: replaced, type: "recovery-request" }]
       ])
     };
-    const resend = callback("resendUnsentSignals", {
-      signalsHeldRef: { current: false },
-      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
-      roomRef: { current: "room" },
-      peersRef,
-      unsentSignalsRef,
-      localStreamDescriptors: () => []
-    });
+    const resend = callback(
+      "resendUnsentSignals",
+      withResendLocalOffer({
+        signalsHeldRef: { current: false },
+        socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+        roomRef: { current: "room" },
+        peersRef,
+        unsentSignalsRef,
+        localStreamDescriptors: () => []
+      })
+    );
     resend();
     assert.deepEqual(signals, [
       { roomId: "room", toUserId: "waiting", signal: { type: "offer", sdp: "restart-offer", streams: [] } },
@@ -785,14 +848,17 @@ describe("recovery signals between reconnect and rejoin", () => {
     const signals: unknown[] = [];
     const asking = {};
     const signalsHeldRef = { current: true };
-    callback("resendUnsentSignals", {
-      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
-      signalsHeldRef,
-      roomRef: { current: "room" },
-      peersRef: { current: new Map([["asking", asking]]) },
-      unsentSignalsRef: { current: new Map([["asking", { peer: asking, type: "ice-restart-request" }]]) },
-      localStreamDescriptors: () => []
-    })();
+    callback(
+      "resendUnsentSignals",
+      withResendLocalOffer({
+        socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+        signalsHeldRef,
+        roomRef: { current: "room" },
+        peersRef: { current: new Map([["asking", asking]]) },
+        unsentSignalsRef: { current: new Map([["asking", { peer: asking, type: "ice-restart-request" }]]) },
+        localStreamDescriptors: () => []
+      })
+    )();
     assert.equal(signalsHeldRef.current, false);
     assert.equal(signals.length, 1);
   });
