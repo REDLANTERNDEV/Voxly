@@ -35,3 +35,20 @@ export function AppShellSkeleton({ t }: { t: Translate }) {
     </main>
   );
 }
+
+/**
+ * Placeholder rows for a message list whose history has not arrived. Shown in
+ * place of the empty-room copy, which would otherwise claim a busy channel has
+ * no messages for as long as the request takes.
+ */
+export function MessageListSkeleton({ label }: { label: string }) {
+  return (
+    <div className="skeleton-content message-list-skeleton" role="status" aria-label={label} aria-busy="true">
+      <span className="skeleton-line skeleton-title" aria-hidden="true" />
+      <span className="skeleton-line" aria-hidden="true" />
+      <span className="skeleton-line skeleton-short" aria-hidden="true" />
+      <span className="skeleton-line skeleton-title" aria-hidden="true" />
+      <span className="skeleton-line" aria-hidden="true" />
+    </div>
+  );
+}

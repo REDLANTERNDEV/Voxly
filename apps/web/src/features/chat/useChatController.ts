@@ -44,10 +44,34 @@ import {
   type OutboxEntry
 } from "../../lib/messageOutbox.js";
 
+/**
+ * A channel's recent history merged over what is already held for it: the
+ * answer wins up to its read-through sequence, and anything that arrived over
+ * realtime after that is kept.
+ */
+function withLoadedHistory(
+  current: Record<string, ChatMessage[]>,
+  roomId: string,
+  response: Awaited<ReturnType<typeof fetchMessages>>,
+  deleted: ReadonlySet<string>,
+  decorate: (message: ChatMessage) => ChatMessage
+) {
+  return {
+    ...current,
+    [roomId]: (current[roomId] ?? [])
+      .filter((message) => message.sequence > response.readThroughSequence)
+      .reduce(upsertMessage, response.messages.filter((message) => !deleted.has(message.id)).map(decorate))
+  };
+}
+
+/** Long enough that the viewed channel's own history is asked for first. */
+const historyPreloadDelayMs = 1500;
+
 export function useChatController({
   user,
   route,
   currentRoom,
+  landingRoomIds,
   roomServerIds,
   roomHistory,
   setRoomHistory,
@@ -57,6 +81,8 @@ export function useChatController({
   user: PublicUser | null;
   route: Route;
   currentRoom: RoomSummary | undefined;
+  /** Comma-separated: the channel each other Server would open on, fetched ahead of a switch. */
+  landingRoomIds: string;
   roomServerIds: RefObject<Record<string, string>>;
   roomHistory: ReturnType<typeof readRoomHistory>;
   setRoomHistory: Dispatch<SetStateAction<ReturnType<typeof readRoomHistory>>>;
@@ -71,6 +97,7 @@ export function useChatController({
   const [pinRevisions, setPinRevisions] = useState<Record<string, number>>({});
   const identityChangesRef = useRef<Record<string, MemberIdentityChanges>>({});
   const [identityChangesByServer, setIdentityChangesByServer] = useState<Record<string, MemberIdentityChanges>>({});
+  const accountId = user?.id;
   const currentAccountRef = useRef(user?.id);
   currentAccountRef.current = user?.id;
   const [outboxByRoom, setOutboxByRoom] = useState<Record<string, OutboxEntry[]>>({});
@@ -98,8 +125,13 @@ export function useChatController({
     });
   }, [route, setRoomHistory]);
 
+  // Keyed by the room's identity, not the summary object: a background refresh
+  // of the channel list hands over new objects for the same rooms, and that is
+  // no reason to load the history again.
+  const currentRoomId = currentRoom?.id;
+  const currentRoomKind = currentRoom?.kind;
   useEffect(() => {
-    if (!user || route.name !== "text" || currentRoom?.kind !== "text") return;
+    if (!user || route.name !== "text" || currentRoomKind !== "text" || currentRoomId !== route.roomId) return;
     let mounted = true;
     loadedAccountsRef.current.delete(route.roomId);
     setLoadedWatermarks((current) => {
@@ -111,15 +143,9 @@ export function useChatController({
       .then((response) => {
         if (mounted) {
           loadedAccountsRef.current.set(route.roomId, user.id);
-          setMessagesByRoom((current) => ({
-            ...current,
-            [route.roomId]: (current[route.roomId] ?? [])
-              .filter((message) => message.sequence > response.readThroughSequence)
-              .reduce(
-                upsertMessage,
-                response.messages.filter((message) => !deletedIds.current.has(message.id)).map(withReactions)
-              )
-          }));
+          setMessagesByRoom((current) =>
+            withLoadedHistory(current, route.roomId, response, deletedIds.current, withReactions)
+          );
           setLoadedWatermarks((current) => ({
             ...current,
             [route.roomId]: Math.max(response.readThroughSequence, latestDeliveredRef.current[route.roomId] ?? 0)
@@ -132,9 +158,38 @@ export function useChatController({
     return () => {
       mounted = false;
     };
-  }, [currentRoom, route, user]);
+  }, [currentRoomId, currentRoomKind, route, user]);
+
+  // Each other Server's opening channel is read once in the background, so a
+  // switch shows its messages at once while the visit's own load refreshes
+  // them. Nothing here marks a channel read: only the visit's load sets the
+  // watermark that `markRead` waits for.
+  const preloadedRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!accountId || !landingRoomIds) return;
+    const account = accountId;
+    const timer = window.setTimeout(() => {
+      for (const roomId of landingRoomIds.split(",")) {
+        if (preloadedRef.current.has(roomId)) continue;
+        preloadedRef.current.add(roomId);
+        void fetchMessages(roomId)
+          .then((response) => {
+            if (currentAccountRef.current !== account) return;
+            setMessagesByRoom((current) =>
+              // A visit that already loaded this channel is newer than this answer.
+              loadedAccountsRef.current.get(roomId) === account
+                ? current
+                : withLoadedHistory(current, roomId, response, deletedIds.current, withReactions)
+            );
+          })
+          .catch(() => preloadedRef.current.delete(roomId));
+      }
+    }, historyPreloadDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [accountId, landingRoomIds]);
 
   useEffect(() => {
+    preloadedRef.current.clear();
     setMessagesByRoom({});
     setLoadedWatermarks({});
     readCursorsRef.current = {};
@@ -401,15 +456,9 @@ export function useChatController({
           const generation = ++contextGeneration.current;
           const response = await fetchMessages(roomId);
           if (generation !== contextGeneration.current || currentAccountRef.current !== user?.id) return;
-          setMessagesByRoom((current) => ({
-            ...current,
-            [roomId]: (current[roomId] ?? [])
-              .filter((message) => message.sequence > response.readThroughSequence)
-              .reduce(
-                upsertMessage,
-                response.messages.filter((message) => !deletedIds.current.has(message.id)).map(withReactions)
-              )
-          }));
+          setMessagesByRoom((current) =>
+            withLoadedHistory(current, roomId, response, deletedIds.current, withReactions)
+          );
           loadedAccountsRef.current.set(roomId, user!.id);
           setLoadedWatermarks((current) => ({
             ...current,

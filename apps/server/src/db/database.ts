@@ -1,5 +1,5 @@
 import { afkRoomName } from "@voxly/shared";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { seedMissingServerRoles, splitMoveMembers } from "../roleSeeds.js";
 
 type DbParam = string | number | bigint | Uint8Array | null;
@@ -44,11 +44,34 @@ export function one<T extends Record<string, unknown>>(sqlite: DatabaseSync, sql
 }
 
 export function all<T extends Record<string, unknown>>(sqlite: DatabaseSync, sql: string, params: DbParam[] = []) {
-  return sqlite.prepare(sql).all(...params) as T[];
+  return statement(sqlite, sql).all(...params) as T[];
 }
 
 export function run(sqlite: DatabaseSync, sql: string, params: DbParam[] = []) {
-  sqlite.prepare(sql).run(...params);
+  statement(sqlite, sql).run(...params);
+}
+
+/**
+ * Compiled statements, kept per connection and keyed by their SQL text. The
+ * same few dozen statements run on every request, and compiling one costs more
+ * than running it. SQLite recompiles a cached statement by itself after a
+ * schema change, and `all`/`run` always read a statement to the end, so reuse
+ * never meets one half-read. The bound is only a backstop: `in (?, ?, …)` lists
+ * make one statement per list length, which is still a small, finite set.
+ */
+const statementCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
+const maxCachedStatements = 500;
+
+function statement(sqlite: DatabaseSync, sql: string) {
+  let cache = statementCache.get(sqlite);
+  if (!cache) statementCache.set(sqlite, (cache = new Map()));
+  let prepared = cache.get(sql);
+  if (!prepared) {
+    if (cache.size >= maxCachedStatements) cache.clear();
+    prepared = sqlite.prepare(sql);
+    cache.set(sql, prepared);
+  }
+  return prepared;
 }
 
 /** Persist once per Membership; retry collisions rather than deriving mutable prefixes. */

@@ -1,7 +1,6 @@
 import type {
   AfkTimeoutMinutes,
   ServerWelcomeSettings,
-  CategorySummary,
   PresenceStatus,
   PresenceUser,
   PublicUser,
@@ -46,6 +45,7 @@ import { resolveRememberedRoom, roomsForServer, type RoomHistory } from "../lib/
 import { currentServerPresence } from "../lib/memberDirectory.js";
 import { replacePresenceUser, replaceServerPresenceUserIfPresent } from "../lib/memberIdentity.js";
 import { indexAfkRoom } from "../lib/idleActivity.js";
+import { withRoleChanged, withRoleHeld } from "../lib/roles.js";
 import { latestRequests } from "../lib/latestRequest.js";
 import { defaultServerId, firstServerRoomPath } from "../lib/navigation.js";
 import type { ServerSummary } from "../types.js";
@@ -53,8 +53,17 @@ import { serverPath } from "./navigation.js";
 import { includeCurrentPresence, presenceFromUser, upsertPresence } from "./presentation.js";
 import type { Route } from "./types.js";
 import { desktopNotificationPath, type DesktopNotificationTarget } from "../lib/desktopNotifications.js";
+import {
+  forgetChannels,
+  noChannels,
+  storeChannels,
+  updateChannels,
+  type ChannelsByServer,
+  type ServerChannels
+} from "../lib/serverChannels.js";
 
 const noRoles: RoleSummary[] = [];
+const freshChannelsMs = 10_000;
 
 export function useWorkspaceController({
   user,
@@ -77,17 +86,21 @@ export function useWorkspaceController({
 
   const [serverListReady, setServerListReady] = useState(false);
   const [serverListError, setServerListError] = useState(false);
-  const [roomsLoad, setRoomsLoad] = useState<{ serverId: string; state: "loading" | "ready" | "error" }>({
-    serverId: "",
-    state: "loading"
+  // Only a Server that has never loaded can fail to show; one already in
+  // `channelsByServer` keeps its last list when a refresh fails.
+  const [roomsError, setRoomsError] = useState("");
+  const [channelsByServer, setChannelsByServer] = useState<ChannelsByServer>({});
+  // Read by handlers and by the background fetches, which must not restart
+  // whenever any Server's list changes.
+  const channelsByServerRef = useRef(channelsByServer);
+  const accountIdRef = useRef(accountId);
+  useEffect(() => {
+    channelsByServerRef.current = channelsByServer;
+    accountIdRef.current = accountId;
   });
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [uncategorizedPosition, setUncategorizedPosition] = useState(0);
   const [onlineUsersByServer, setOnlineUsersByServer] = useState<Record<string, PresenceUser[]>>({});
   const [serverMembersByServer, setServerMembersByServer] = useState<Record<string, PresenceUser[]>>({});
-  // Accumulates across servers, unlike `rooms`, which only ever holds the active
-  // one. Voice outlives navigation, so anything keyed off the room a member is
+  // Accumulates across servers, like `channelsByServer`. Voice outlives navigation, so anything keyed off the room a member is
   // connected to has to survive them browsing elsewhere.
   const afkRoomIdsByServerRef = useRef<Record<string, string>>({});
   // Rebuilt from the server list, which every member receives, so the idle
@@ -118,6 +131,8 @@ export function useWorkspaceController({
   const serverMembers = serverMembersByServer[activeServerId] ?? [];
   const serverRoles = rolesByServer[activeServerId] ?? noRoles;
   const onlineUsers = onlineUsersByServer[activeServerId] ?? (user ? [currentServerPresence(user, serverMembers)] : []);
+  const activeChannels: ServerChannels | undefined = channelsByServer[activeServerId];
+  const { rooms, categories, uncategorizedPosition } = activeChannels ?? noChannels;
   const activeRooms = useMemo(() => roomsForServer(rooms, activeServerId), [activeServerId, rooms]);
   const currentRoom = activeRooms.find(
     (room) =>
@@ -131,6 +146,22 @@ export function useWorkspaceController({
     [activeRooms]
   );
   const voiceRoomIds = useMemo(() => roomGroups.voice.map((room) => room.id), [roomGroups.voice]);
+  // The text channel a switch to each other Server would open, the same choice
+  // `selectServer` makes, so its history can be fetched before the click.
+  const landingRoomIds = useMemo(
+    () =>
+      Object.entries(channelsByServer)
+        .filter(([serverId]) => serverId !== activeServerId)
+        .map(([serverId, channels]) => {
+          const text = channels.rooms.filter((room) => room.kind === "text");
+          return resolveRememberedRoom(text, roomHistory[serverId]?.text) ?? text[0];
+        })
+        .filter((room) => room !== undefined)
+        .map((room) => room.id)
+        .sort()
+        .join(","),
+    [channelsByServer, activeServerId, roomHistory]
+  );
 
   const refreshServerDirectory = useCallback(
     (serverId: string) =>
@@ -158,25 +189,40 @@ export function useWorkspaceController({
     []
   );
 
+  // When each Server's list last arrived. Realtime `server:roomsChanged` keeps a
+  // stored list current, so one that has just arrived is not fetched again.
+  const channelsFetchedAt = useRef<Record<string, number>>({});
+  const storeServerChannels = useCallback(
+    (serverId: string, channels: ServerChannels) => {
+      channelsFetchedAt.current[serverId] = Date.now();
+      indexRooms(channels.rooms);
+      setChannelsByServer((current) => storeChannels(current, serverId, channels));
+    },
+    [indexRooms]
+  );
+
   // Each `server:roomsChanged` starts a fetch, and quick changes overlap: only
   // the newest fetch for a Server may apply, or an older answer arriving last
   // puts stale Channel access back on screen.
   const roomRefreshes = useRef(latestRequests<string>());
+  const roomsInFlight = useRef(new Set<string>());
   const refreshRooms = useCallback(
     async (serverId: string, deletedRoomId?: string) => {
       const isNewest = roomRefreshes.current.begin(serverId);
-      const response = await fetchServerRooms(serverId);
-      if (!isNewest()) return;
+      const account = accountIdRef.current;
+      roomsInFlight.current.add(serverId);
+      const response = await fetchServerRooms(serverId).finally(() => roomsInFlight.current.delete(serverId));
+      // An answer for an Account that has since signed out is not kept.
+      if (!isNewest() || accountIdRef.current !== account) return response;
+      // Every Server's list is kept, so a change to one not being viewed is
+      // already in place when the member switches to it.
+      storeServerChannels(serverId, response);
       const currentRoute = routeRef.current;
       if (
         (currentRoute.name !== "text" && currentRoute.name !== "voice" && currentRoute.name !== "owner") ||
         currentRoute.serverId !== serverId
       )
-        return;
-      indexRooms(response.rooms);
-      setRooms(response.rooms);
-      setCategories(response.categories);
-      setUncategorizedPosition(response.uncategorizedPosition);
+        return response;
       // A deleted channel and a Hidden channel the member just lost access to
       // look the same from here: the viewed channel is no longer in their list.
       if (
@@ -186,49 +232,48 @@ export function useWorkspaceController({
         const target = response.rooms.find((room) => room.kind === currentRoute.name) ?? response.rooms[0];
         if (target) navigate(serverPath(serverId, target.kind, target.id));
       }
+      return response;
     },
-    [indexRooms, navigate, routeRef]
+    [storeServerChannels, navigate, routeRef]
   );
 
   const refreshServersAfterDeletion = useCallback(
     async (deletedServerId: string) => {
       const response = await fetchServers();
       setServers(response.servers);
+      // Forgotten only as the view leaves it, so the shell is not emptied while
+      // the next Server's list is on its way.
+      const forget = () => setChannelsByServer((current) => forgetChannels(current, deletedServerId));
       const currentRoute = routeRef.current;
       if (
         (currentRoute.name !== "text" && currentRoute.name !== "voice" && currentRoute.name !== "owner") ||
         currentRoute.serverId !== deletedServerId
-      )
+      ) {
+        forget();
         return;
+      }
       const targetServer = response.servers[0];
       if (!targetServer) {
-        setRooms([]);
-        setCategories([]);
-        setUncategorizedPosition(0);
+        forget();
         navigate("/invite");
         return;
       }
-      const roomResponse = await fetchServerRooms(targetServer.id);
-      indexRooms(roomResponse.rooms);
-      setRooms(roomResponse.rooms);
-      setCategories(roomResponse.categories);
-      setUncategorizedPosition(roomResponse.uncategorizedPosition);
+      const roomResponse = channelsByServerRef.current[targetServer.id] ?? (await fetchServerRooms(targetServer.id));
+      storeServerChannels(targetServer.id, roomResponse);
+      forget();
       navigate(firstServerRoomPath(targetServer.id, roomResponse.rooms));
     },
-    [indexRooms, navigate, routeRef]
+    [storeServerChannels, navigate, routeRef]
   );
 
   const loadAcceptedServer = useCallback(
     async (serverId: string) => {
       const [serverResponse, roomResponse] = await Promise.all([fetchServers(), fetchServerRooms(serverId)]);
       setServers(serverResponse.servers);
-      indexRooms(roomResponse.rooms);
-      setRooms(roomResponse.rooms);
-      setCategories(roomResponse.categories);
-      setUncategorizedPosition(roomResponse.uncategorizedPosition);
+      storeServerChannels(serverId, roomResponse);
       navigate(firstServerRoomPath(serverId, roomResponse.rooms));
     },
-    [indexRooms, navigate]
+    [storeServerChannels, navigate]
   );
 
   // One index rebuilt from the whole list, rather than patched at each write
@@ -240,6 +285,10 @@ export function useWorkspaceController({
   }, [servers]);
 
   useEffect(() => {
+    // Another Account's channels, Hidden ones included, never carry over.
+    setChannelsByServer({});
+    channelsFetchedAt.current = {};
+    setRoomsError("");
     if (!accountId) {
       setServerListReady(false);
       setOnlineUsersByServer({});
@@ -273,24 +322,17 @@ export function useWorkspaceController({
   useEffect(() => {
     if (!accountId || !serverListReady || serverListError || !hasActiveMembership) return;
     let mounted = true;
-    setRoomsLoad({ serverId: activeServerId, state: "loading" });
-    fetchServerRooms(activeServerId)
-      .then((response) => {
-        if (mounted) {
-          indexRooms(response.rooms);
-          setRooms(response.rooms);
-          setCategories(response.categories);
-          setUncategorizedPosition(response.uncategorizedPosition);
-          setRoomsLoad({ serverId: activeServerId, state: "ready" });
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          setRooms([]);
-          setCategories([]);
-          setUncategorizedPosition(0);
-          setRoomsLoad({ serverId: activeServerId, state: "error" });
-        }
+    setRoomsError("");
+    // A Server already in memory draws at once; this only brings its list up to
+    // date behind it, and leaves the view on the channel it moved off if that
+    // channel has gone. A list that has only just arrived, from the click
+    // that switched here or the background fetch, is not asked for twice.
+    const fresh =
+      channelsByServerRef.current[activeServerId] &&
+      Date.now() - (channelsFetchedAt.current[activeServerId] ?? 0) < freshChannelsMs;
+    if (!fresh)
+      refreshRooms(activeServerId).catch(() => {
+        if (mounted && !channelsByServerRef.current[activeServerId]) setRoomsError(activeServerId);
       });
     fetchServerDirectory(activeServerId)
       .then((response) => {
@@ -305,7 +347,7 @@ export function useWorkspaceController({
     };
   }, [
     activeServerId,
-    indexRooms,
+    refreshRooms,
     hasActiveMembership,
     serverListReady,
     serverListError,
@@ -314,16 +356,26 @@ export function useWorkspaceController({
   ]);
 
   useEffect(() => {
-    if (
-      accountId &&
-      route.name === "landing" &&
-      serverListReady &&
-      roomsLoad.serverId === activeServerId &&
-      roomsLoad.state === "ready"
-    ) {
+    if (accountId && route.name === "landing" && serverListReady && activeChannels) {
       navigate(activeRooms.length ? firstServerRoomPath(activeServerId, activeRooms) : "/invite");
     }
-  }, [accountId, route.name, serverListReady, roomsLoad, activeServerId, activeRooms, navigate]);
+  }, [accountId, route.name, serverListReady, activeChannels, activeServerId, activeRooms, navigate]);
+
+  // Every other Server's list is fetched once in the background, so the first
+  // switch to it is as immediate as a switch back. Private groups belong to a
+  // handful of Servers and each list is small.
+  const serverIds = servers.map((server) => server.id).join(",");
+  useEffect(() => {
+    if (!accountId || !serverListReady || serverListError || !serverIds) return;
+    const timer = window.setTimeout(() => {
+      for (const serverId of serverIds.split(",")) {
+        // The viewed Server is already being fetched by the route effect.
+        if (channelsByServerRef.current[serverId] || roomsInFlight.current.has(serverId)) continue;
+        void refreshRooms(serverId).catch(() => undefined);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [accountId, serverListReady, serverListError, serverIds, refreshRooms]);
 
   useEffect(() => {
     if (route.name !== "owner" && route.name !== "text" && route.name !== "voice") return;
@@ -359,9 +411,24 @@ export function useWorkspaceController({
     }));
   }, []);
 
+  const patchMemberRoles = (serverId: string, userId: string, roleId: string, give: boolean) => {
+    const patch = (members: PresenceUser[]) =>
+      members.map((member) =>
+        member.userId === userId ? { ...member, roleIds: withRoleHeld(member.roleIds, roleId, give) } : member
+      );
+    setServerMembersByServer((current) =>
+      current[serverId] ? { ...current, [serverId]: patch(current[serverId]) } : current
+    );
+    setOnlineUsersByServer((current) =>
+      current[serverId] ? { ...current, [serverId]: patch(current[serverId]) } : current
+    );
+  };
+
   const actions = {
     selectServer: async (serverId: string) => {
-      const response = await fetchServerRooms(serverId);
+      // From memory when the Server has loaded before, so the switch draws in
+      // the same frame as the click; only a Server never seen waits for its list.
+      const response = channelsByServerRef.current[serverId] ?? (await refreshRooms(serverId));
       const target =
         resolveRememberedRoom(
           response.rooms.filter((room) => room.kind === "text"),
@@ -372,7 +439,7 @@ export function useWorkspaceController({
     createServer: async (name: string) => {
       const response = await createServer(name);
       setServers((current) => [...current, response.server]);
-      const result = await fetchServerRooms(response.server.id);
+      const result = await refreshRooms(response.server.id);
       const target = result.rooms.find((room) => room.kind === "text") ?? result.rooms[0];
       if (target) navigate(serverPath(response.server.id, target.kind, target.id));
     },
@@ -390,12 +457,16 @@ export function useWorkspaceController({
       categoryId: string | null = null,
       access?: RoomAccessUpdate
     ) => {
-      const response = await createServerRoom(activeServerId, name, kind, categoryId, access);
+      const serverId = activeServerId;
+      const response = await createServerRoom(serverId, name, kind, categoryId, access);
       indexRooms([response.room]);
-      setRooms((current) =>
-        [...current.filter((room) => room.id !== response.room.id), response.room].sort(
-          (a, b) => a.position - b.position
-        )
+      setChannelsByServer((current) =>
+        updateChannels(current, serverId, (channels) => ({
+          ...channels,
+          rooms: [...channels.rooms.filter((room) => room.id !== response.room.id), response.room].sort(
+            (a, b) => a.position - b.position
+          )
+        }))
       );
       navigate(serverPath(activeServerId, response.room.kind, response.room.id));
     },
@@ -409,22 +480,34 @@ export function useWorkspaceController({
     renameRoom: async (roomId: string, name: string) => {
       const serverId = activeServerId;
       const response = await renameServerRoom(serverId, roomId, name);
-      setRooms((current) =>
-        current.map((room) => (room.id === roomId && room.serverId === serverId ? response.room : room))
+      setChannelsByServer((current) =>
+        updateChannels(current, serverId, (channels) => ({
+          ...channels,
+          rooms: channels.rooms.map((room) => (room.id === roomId ? response.room : room))
+        }))
       );
     },
     createCategory: async (name: string) => {
-      const response = await createServerCategory(activeServerId, name);
-      setCategories((current) =>
-        [...current.filter((category) => category.id !== response.category.id), response.category].sort(
-          (a, b) => a.position - b.position
-        )
+      const serverId = activeServerId;
+      const response = await createServerCategory(serverId, name);
+      setChannelsByServer((current) =>
+        updateChannels(current, serverId, (channels) => ({
+          ...channels,
+          categories: [
+            ...channels.categories.filter((category) => category.id !== response.category.id),
+            response.category
+          ].sort((a, b) => a.position - b.position)
+        }))
       );
     },
     renameCategory: async (categoryId: string, name: string) => {
-      const response = await renameServerCategory(activeServerId, categoryId, name);
-      setCategories((current) =>
-        current.map((category) => (category.id === categoryId ? response.category : category))
+      const serverId = activeServerId;
+      const response = await renameServerCategory(serverId, categoryId, name);
+      setChannelsByServer((current) =>
+        updateChannels(current, serverId, (channels) => ({
+          ...channels,
+          categories: channels.categories.map((category) => (category.id === categoryId ? response.category : category))
+        }))
       );
     },
     deleteCategory: async (categoryId: string) => {
@@ -433,10 +516,7 @@ export function useWorkspaceController({
     },
     saveRoomLayout: async (layout: ServerRoomLayout) => {
       const response = await updateServerRoomLayout(activeServerId, layout);
-      indexRooms(response.rooms);
-      setRooms(response.rooms);
-      setCategories(response.categories);
-      setUncategorizedPosition(response.uncategorizedPosition);
+      storeServerChannels(activeServerId, response);
     },
     setAfkTimeout: async (minutes: AfkTimeoutMinutes) => {
       await updateServerAfkTimeout(activeServerId, minutes);
@@ -487,7 +567,24 @@ export function useWorkspaceController({
     },
     updateRole: async (roleId: string, change: RoleChange) => {
       const serverId = activeServerId;
-      const response = await updateServerRole(serverId, roleId, change);
+      // Shown at once, so the editor's unsaved bar clears on Save rather than
+      // after the round trip; a refusal puts the Role back as it was.
+      const previous = rolesByServer[serverId]?.find((role) => role.id === roleId);
+      setRolesByServer((current) => ({
+        ...current,
+        [serverId]: withRoleChanged(current[serverId] ?? [], roleId, change)
+      }));
+      let response: Awaited<ReturnType<typeof updateServerRole>>;
+      try {
+        response = await updateServerRole(serverId, roleId, change);
+      } catch (error) {
+        if (previous)
+          setRolesByServer((current) => ({
+            ...current,
+            [serverId]: (current[serverId] ?? []).map((role) => (role.id === roleId ? previous : role))
+          }));
+        throw error;
+      }
       setRolesByServer((current) => ({
         ...current,
         [serverId]: (current[serverId] ?? []).map((role) => (role.id === roleId ? response.role : role))
@@ -506,9 +603,21 @@ export function useWorkspaceController({
       await refreshServerRoles(serverId);
     },
     setMemberRole: async (userId: string, roleId: string, give: boolean) => {
-      const response = await setServerMemberRole(activeServerId, userId, roleId, give);
-      applyMemberUpdate(activeServerId, response.user);
-      return response.user;
+      const serverId = activeServerId;
+      // The checkbox, the name's colour and the member's heading move on the
+      // press; the server's answer replaces the guess, and a refusal undoes it.
+      // Permissions are never guessed here: they still arrive from the server.
+      const held = serverMembersByServer[serverId]?.find((member) => member.userId === userId)?.roleIds ?? [];
+      const changes = held.includes(roleId) !== give;
+      if (changes) patchMemberRoles(serverId, userId, roleId, give);
+      try {
+        const response = await setServerMemberRole(serverId, userId, roleId, give);
+        applyMemberUpdate(serverId, response.user);
+        return response.user;
+      } catch (error) {
+        if (changes) patchMemberRoles(serverId, userId, roleId, !give);
+        throw error;
+      }
     },
     disconnectMember: (roomId: string, userId: string) => disconnectVoiceMember(activeServerId, roomId, userId),
     // Fire and forget: the move is carried out by the target's own client, so
@@ -523,11 +632,11 @@ export function useWorkspaceController({
       const path = desktopNotificationPath(target, roomServerIdsRef.current, servers);
       if (user && path) navigate(path);
     },
-    workspaceReady: serverListReady && roomsLoad.serverId === activeServerId && roomsLoad.state === "ready",
-    workspaceError: serverListError || (roomsLoad.serverId === activeServerId && roomsLoad.state === "error"),
+    workspaceReady: serverListReady && activeChannels !== undefined,
+    workspaceError: serverListError || (roomsError === activeServerId && activeChannels === undefined),
     servers,
     rooms,
-    categories: categories.filter((category) => category.serverId === activeServerId),
+    categories,
     uncategorizedPosition,
     serverListReady,
     activeServerId,
@@ -538,6 +647,9 @@ export function useWorkspaceController({
     currentRoom,
     roomGroups,
     voiceRoomIds,
+    landingRoomIds,
+    /** Every Server the member belongs to, as one comma-separated key that changes only with the list. */
+    serverIds,
     afkRoomIds,
     afkTimeoutsByServerRef,
     afkRoomIdsByServerRef,
@@ -582,6 +694,10 @@ export function useWorkspaceController({
       // A Role change missed while offline must not leave stale Permissions.
       reconnected: () => {
         void refreshServerRoles(activeServerId).catch(() => undefined);
+        // Channel changes missed while offline: the viewed list is fetched now,
+        // and every other stored list again when it is next switched to.
+        channelsFetchedAt.current = {};
+        void refreshRooms(activeServerId).catch(() => undefined);
       },
       rolesChanged: (serverId: string) => {
         void refreshServerRoles(serverId).catch(() => undefined);
@@ -602,6 +718,7 @@ export function useWorkspaceController({
         )
     },
     revokeAccess: (serverId: string) => {
+      setChannelsByServer((current) => forgetChannels(current, serverId));
       setOnlineUsersByServer((current) => {
         const next = { ...current };
         delete next[serverId];

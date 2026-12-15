@@ -3,7 +3,7 @@
  * previews and deletion share the same authorization and public shape.
  *
  * They are one module because they read the same message row. `messageById`
- * and the history query are the same columns over the same joins, `publicMessage`
+ * and the history query are the same columns over the same joins, `publicMessages`
  * is the only thing that turns either into a `ChatMessage`, and the reply
  * excerpt exists solely so a quote can be carried inside that shape. Splitting
  * the handlers from the helpers would leave the two SQL statements free to
@@ -143,7 +143,7 @@ export function registerMessageRoutes(context: RouteContext) {
       order by messages.pinned_at desc, messages.sequence desc`,
       [roomId]
     );
-    return { messages: rows.map((row) => publicMessage(row, database.sqlite)) };
+    return { messages: publicMessages(database.sqlite, rows) };
   });
 
   fastify.get("/api/rooms/:roomId/messages/:messageId/context", async (request, reply) => {
@@ -168,13 +168,8 @@ export function registerMessageRoutes(context: RouteContext) {
       [roomId, target.sequence]
     );
     // This is an old window, never a watermark for marking the latest history read.
-    return {
-      messages: [
-        ...before.map((row) => publicMessage(row, database.sqlite)),
-        target,
-        ...after.map((row) => publicMessage(row, database.sqlite))
-      ]
-    };
+    const neighbours = publicMessages(database.sqlite, [...before, ...after]);
+    return { messages: [...neighbours.slice(0, before.length), target, ...neighbours.slice(before.length)] };
   });
 
   for (const method of ["PUT", "DELETE"] as const) {
@@ -324,18 +319,19 @@ export function registerMessageRoutes(context: RouteContext) {
       })
       .parse(request.query ?? {});
 
-    const messages = all<MessageRow>(
+    const messages = publicMessages(
       database.sqlite,
-      `select ${messageColumns}
-       ${messageSources}
-       where messages.room_id = ?
-        and messages.deleted_at is null
-       order by messages.created_at desc, messages.rowid desc
-       limit ?`,
-      [roomId, limit]
-    )
-      .reverse()
-      .map((row) => publicMessage(row, database.sqlite));
+      all<MessageRow>(
+        database.sqlite,
+        `select ${messageColumns}
+         ${messageSources}
+         where messages.room_id = ?
+          and messages.deleted_at is null
+         order by messages.created_at desc, messages.rowid desc
+         limit ?`,
+        [roomId, limit]
+      ).reverse()
+    );
 
     return {
       messages,
@@ -798,18 +794,72 @@ export function messageById(sqlite: DatabaseSync, roomId: string, messageId: str
       and messages.deleted_at is null`,
     [roomId, messageId]
   );
-  return row ? publicMessage(row, sqlite) : null;
+  return row ? publicMessages(sqlite, [row])[0] : null;
 }
 
 /**
  * Everything a caller may learn about a message, and deliberately nothing else.
  *
+ * Without a database the stored Mentions and the row's reaction version are
+ * returned as they are, unresolved; every route passes one, through
+ * `publicMessages`.
+ */
+export function publicMessage(row: MessageRow, sqlite?: DatabaseSync): ChatMessage {
+  return sqlite ? publicMessages(sqlite, [row])[0] : messageFromRow(row, null);
+}
+
+/**
+ * A page of rows as messages, with every lookup made once for the whole page:
+ * one read of the page's reactions and one of the people its Mentions and
+ * quoted Mentions name. A history of a hundred messages is two statements
+ * rather than a few per message, and a single message is the same code with a
+ * page of one, so the two can never answer differently.
+ */
+export function publicMessages(sqlite: DatabaseSync, rows: MessageRow[]): ChatMessage[] {
+  if (!rows.length) return [];
+  const reactions = reactionGroups(
+    sqlite,
+    rows.map((row) => row.id)
+  );
+  const parsed = rows.map((row) => ({
+    mentions: storedMentions(row.mentionsJson),
+    replyToMentions: storedMentions(row.replyToMentionsJson)
+  }));
+  const people = new Map<string, Set<string>>();
+  rows.forEach((row, index) => {
+    for (const mention of [...parsed[index].mentions, ...parsed[index].replyToMentions]) {
+      if (mention.kind !== "person") continue;
+      const named = people.get(row.serverId) ?? new Set<string>();
+      named.add(mention.userId);
+      people.set(row.serverId, named);
+    }
+  });
+  const targets = new Map(
+    [...people].map(([serverId, userIds]) => [serverId, mentionTargets(sqlite, serverId, [...userIds])])
+  );
+  return rows.map((row, index) => {
+    const serverTargets = targets.get(row.serverId) ?? new Map<string, MentionTarget>();
+    return messageFromRow(row, {
+      mentions: resolveMentions(parsed[index].mentions, serverTargets),
+      replyToMentions: resolveMentions(parsed[index].replyToMentions, serverTargets),
+      reactions: reactions.get(row.id) ?? []
+    });
+  });
+}
+
+type ResolvedParts = {
+  mentions: MessageMention[];
+  replyToMentions: MessageMention[];
+  reactions: MessageReactionState["reactions"];
+};
+
+/**
  * The stored suppression list is whatever JSON is on the row, so it is parsed
  * defensively: a value that is not an array, or not JSON at all, reads back as
  * an empty list rather than turning every read of that room's history into a
  * 500.
  */
-export function publicMessage(row: MessageRow, sqlite?: DatabaseSync): ChatMessage {
+function messageFromRow(row: MessageRow, resolved: ResolvedParts | null): ChatMessage {
   let suppressedEmbedKeys: string[] = [];
   try {
     const parsed = JSON.parse(row.suppressedEmbedKeysJson ?? "[]") as unknown;
@@ -823,8 +873,9 @@ export function publicMessage(row: MessageRow, sqlite?: DatabaseSync): ChatMessa
   }
   return {
     kind: messageKind(row.kind),
-    ...rewriteMentionLabels(row.body, resolveMentions(sqlite, row.serverId, row.mentionsJson)),
-    reactionState: sqlite ? reactionState(sqlite, row.id) : { version: row.reactionVersion ?? 0, reactions: [] },
+    ...rewriteMentionLabels(row.body, resolved?.mentions ?? storedMentions(row.mentionsJson)),
+    // The row's own `reaction_version`, read in the same statement as the row.
+    reactionState: { version: row.reactionVersion ?? 0, reactions: resolved?.reactions ?? [] },
     pinnedAt: row.pinnedAt ?? null,
     id: row.id,
     roomId: row.roomId,
@@ -847,7 +898,10 @@ export function publicMessage(row: MessageRow, sqlite?: DatabaseSync): ChatMessa
             userId: row.replyToUserId,
             nickname: row.replyToNickname ?? "",
             authorDeleted: Boolean(row.replyToAuthorDeleted),
-            ...quotedContent(row.replyToBody ?? "", resolveMentions(sqlite, row.serverId, row.replyToMentionsJson))
+            ...quotedContent(
+              row.replyToBody ?? "",
+              resolved?.replyToMentions ?? storedMentions(row.replyToMentionsJson)
+            )
           }
         : null
   };
@@ -919,38 +973,42 @@ const messageSources = `from messages
      join users on users.id = messages.user_id
      ${replyJoinClause}`;
 
+const storedMentionsSchema = z
+  .array(
+    z.intersection(
+      mentionSchema,
+      z.object({
+        id: z.string().uuid(),
+        nickname: z.string(),
+        mentionCode: z.string(),
+        authorDeleted: z.boolean(),
+        recipientIds: z.array(z.string())
+      })
+    )
+  )
+  .max(1000);
+
 function storedMentions(json = "[]"): MessageMention[] {
   try {
     const parsed: unknown = JSON.parse(json);
-    const result = z
-      .array(
-        z.intersection(
-          mentionSchema,
-          z.object({
-            id: z.string().uuid(),
-            nickname: z.string(),
-            mentionCode: z.string(),
-            authorDeleted: z.boolean(),
-            recipientIds: z.array(z.string())
-          })
-        )
-      )
-      .max(1000)
-      .safeParse(parsed);
+    const result = storedMentionsSchema.safeParse(parsed);
     return result.success ? result.data : [];
   } catch {
     return [];
   }
 }
 
-function resolveMentions(sqlite: DatabaseSync | undefined, serverId: string, json?: string): MessageMention[] {
-  const mentions = storedMentions(json);
-  // One lookup per message, not per label: history reads every message's
-  // Mentions, and a label repeated many times would otherwise be a query each.
-  const userIds = [...new Set(mentions.flatMap((mention) => (mention.kind === "person" ? [mention.userId] : [])))];
-  const targets = new Map(
-    sqlite && userIds.length
-      ? all<{ userId: string; nickname: string; mentionCode: string; authorDeleted: number }>(
+type MentionTarget = { userId: string; nickname: string; mentionCode: string; authorDeleted: number };
+
+/**
+ * The people a page's Mentions name, in one lookup per Server rather than one
+ * per message or per label: history reads every message's Mentions, and a
+ * label repeated many times would otherwise be a query each.
+ */
+function mentionTargets(sqlite: DatabaseSync, serverId: string, userIds: string[]) {
+  return new Map(
+    userIds.length
+      ? all<MentionTarget>(
           sqlite,
           `select users.id as userId,
             case when users.deleted_at is null then coalesce(server_members.nickname, users.nickname) else '' end as nickname,
@@ -961,8 +1019,12 @@ function resolveMentions(sqlite: DatabaseSync | undefined, serverId: string, jso
         ).map((target) => [target.userId, target])
       : []
   );
+}
+
+/** Names resolve on read, so a rename or a Deleted account is reflected without rewriting the message. */
+function resolveMentions(mentions: MessageMention[], targets: Map<string, MentionTarget>): MessageMention[] {
   return mentions.map((mention) => {
-    if (mention.kind !== "person" || !sqlite) return mention;
+    if (mention.kind !== "person") return mention;
     const target = targets.get(mention.userId);
     return {
       ...mention,
@@ -1048,20 +1110,31 @@ function prepareMentions(
 }
 
 function reactionState(sqlite: DatabaseSync, messageId: string): MessageReactionState {
-  const grouped = new Map<string, string[]>();
-  for (const row of all<{ emoji: string; userId: string }>(
-    sqlite,
-    "select emoji, user_id as userId from message_reactions where message_id = ? order by emoji, user_id",
-    [messageId]
-  )) {
-    grouped.set(row.emoji, [...(grouped.get(row.emoji) ?? []), row.userId]);
-  }
   return {
     version:
       one<{ version: number }>(sqlite, "select reaction_version as version from messages where id = ?", [messageId])
         ?.version ?? 0,
-    reactions: [...grouped].map(([emoji, userIds]) => ({ emoji, userIds }))
+    reactions: reactionGroups(sqlite, [messageId]).get(messageId) ?? []
   };
+}
+
+/** Each message's reactions grouped by emoji, for a whole page in one read. */
+function reactionGroups(sqlite: DatabaseSync, messageIds: string[]) {
+  const grouped = new Map<string, Map<string, string[]>>();
+  for (const row of all<{ messageId: string; emoji: string; userId: string }>(
+    sqlite,
+    `select message_id as messageId, emoji, user_id as userId from message_reactions
+     where message_id in (${messageIds.map(() => "?").join(", ")})
+     order by message_id, emoji, user_id`,
+    messageIds
+  )) {
+    const emojis = grouped.get(row.messageId) ?? new Map<string, string[]>();
+    emojis.set(row.emoji, [...(emojis.get(row.emoji) ?? []), row.userId]);
+    grouped.set(row.messageId, emojis);
+  }
+  return new Map(
+    [...grouped].map(([messageId, emojis]) => [messageId, [...emojis].map(([emoji, userIds]) => ({ emoji, userIds }))])
+  );
 }
 
 /** Rebase ranges through whitespace collapse so reply excerpts keep their identity. */

@@ -3,7 +3,7 @@ import { AuthEntryFrame } from "../features/auth/AuthEntryFrame.js";
 import { OpenInDesktop } from "../components/OpenInDesktop.js";
 import type { ChatMessage, PublicUser } from "@voxly/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AppShellSkeleton } from "../components/AppShellSkeleton.js";
+import { AppShellSkeleton, MessageListSkeleton } from "../components/AppShellSkeleton.js";
 import { AppChrome } from "../components/shell/AppChrome.js";
 import { FatalState } from "../components/ui/Primitives.js";
 import { InviteRequiredScreen, LandingPage } from "../features/auth/AuthScreens.js";
@@ -58,7 +58,8 @@ export function AppRoutes({
   workspaceReady: boolean;
   workspaceError: boolean;
   shellProps: (ShellModel & ShellActions) | null;
-  messages: ChatMessage[];
+  /** Undefined while the text room's history has not arrived. */
+  messages: ChatMessage[] | undefined;
   language: LanguageCode;
   timeFormat: TimeFormatPreference;
   t: Translate;
@@ -77,6 +78,14 @@ export function AppRoutes({
   textRoomActions: ReturnType<ReturnType<typeof useChatController>["actionsForRoom"]> | null;
 }) {
   const reportedReady = useRef(false);
+  // The whole-app skeleton belongs to startup. Once a workspace has been drawn,
+  // switching to a Server whose channels are still on their way keeps the
+  // shell in place and waits inside it, rather than blanking the page.
+  const [workspaceShown, setWorkspaceShown] = useState(false);
+  if (workspaceReady && !workspaceShown) setWorkspaceShown(true);
+  const waitInShell = Boolean(
+    user && shellProps && workspaceShown && !workspaceReady && (route.name === "text" || route.name === "voice")
+  );
   const [pendingLaunch, setPendingLaunch] = useState<string | null>(null);
   useEffect(() => {
     if (window.__VOXLY_DESKTOP_V1__?.version !== 1) return;
@@ -176,6 +185,14 @@ export function AppRoutes({
   if (user && workspaceRoute && workspaceError) return renderSurface(<FatalState t={t} />);
   if (user && !rtcConfigReady && (route.name === "text" || route.name === "voice" || route.name === "owner"))
     return renderSurface(<AppShellSkeleton t={t} />);
+  if (waitInShell && shellProps)
+    return renderSurface(
+      <AppChrome {...shellProps} mobileTitle={t("common.loading")}>
+        <main className="main-panel" id="main-content" aria-busy="true">
+          <MessageListSkeleton label={t("common.loading")} />
+        </main>
+      </AppChrome>
+    );
   if (user && workspaceRoute && !workspaceReady) return renderSurface(<AppShellSkeleton t={t} />);
   if (route.name === "owner-claim") {
     return renderSurface(
@@ -392,7 +409,8 @@ export function AppRoutes({
         roomHistory={shellProps.roomHistory}
         activeServerId={shellProps.activeServerId}
         onNavigate={shellProps.onNavigate}
-        messages={messages}
+        messages={messages ?? []}
+        historyLoading={messages === undefined}
         outbox={textRoomOutbox}
         onSendMessage={textRoomActions.send}
         onRetrySend={textRoomActions.retrySend}

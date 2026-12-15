@@ -9,7 +9,7 @@ import {
   outranksMember,
   type ModerationActor
 } from "../../lib/memberDirectory.js";
-import { holdsPermission, memberRoleRows, roleDisplayName } from "../../lib/roles.js";
+import { holdsPermission, memberRoleRows, roleDisplayName, withRoleHeld } from "../../lib/roles.js";
 import type { ShellActions, Translate } from "../../app/types.js";
 import { ContextMenu } from "../../components/ContextMenu.js";
 import { SidebarMenuTrigger, type SidebarActionMenuController } from "../../components/shell/SidebarMenus.js";
@@ -204,10 +204,23 @@ export function ServerMembersSection(
                             nickname={member.nickname}
                             rows={roleRows}
                             onToggle={(roleId, give) => {
+                              // The row moves on the press and takes the server's
+                              // answer when it lands, without reloading every member.
+                              const setHeld = (roleIds: (current: string[]) => string[]) =>
+                                props.onUsersChange((current) =>
+                                  current.map((item) =>
+                                    item.id === member.id ? { ...item, roleIds: roleIds(item.roleIds) } : item
+                                  )
+                                );
+                              const changes = member.roleIds.includes(roleId) !== give;
+                              if (changes) setHeld((current) => withRoleHeld(current, roleId, give));
                               void props
                                 .onSetMemberRole(member.id, roleId, give)
-                                .then(props.onChanged)
-                                .catch(() => props.onError(t("owner.actionFailed")));
+                                .then((user) => setHeld(() => user.roleIds ?? []))
+                                .catch(() => {
+                                  if (changes) setHeld((current) => withRoleHeld(current, roleId, !give));
+                                  props.onError(t("owner.actionFailed"));
+                                });
                             }}
                             t={t}
                           />

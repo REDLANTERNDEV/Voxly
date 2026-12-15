@@ -5,6 +5,7 @@ import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
 import { ArrowIcon, CloseIcon, ReplyIcon, PushPinIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
+import { MessageListSkeleton } from "../../components/AppShellSkeleton.js";
 import { resolveRememberedRoom } from "../../lib/channelState.js";
 import { continuesGroup, isMessageListNearBottom, messageListUpdateAction, wavedNotices } from "../../lib/messages.js";
 import { composerDrafts } from "../../lib/composerDrafts.js";
@@ -40,6 +41,8 @@ type TextRoomProps = Pick<
 > &
   Pick<ShellActions, "onNavigate"> & {
     messages: ChatMessage[];
+    /** The room's recent history has not arrived yet, so an empty list says nothing. */
+    historyLoading: boolean;
     contextMessages: ChatMessage[] | null;
     pinRevision: number;
     identityChanges: MemberIdentityChanges;
@@ -271,7 +274,11 @@ export function TextRoomScreen(props: TextRoomProps) {
         >
           <div className="message-day">{props.t("room.today")}</div>
           {displayedMessages.length === 0 && props.outbox.length === 0 ? (
-            <EmptyState title={props.t("room.noMessages")} copy={props.t("room.noMessagesCopy")} />
+            props.historyLoading && !props.contextMessages ? (
+              <MessageListSkeleton label={props.t("room.loadingMessages")} />
+            ) : (
+              <EmptyState title={props.t("room.noMessages")} copy={props.t("room.noMessagesCopy")} />
+            )
           ) : (
             displayedMessages.map((message, index) => (
               <MessageItem

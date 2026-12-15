@@ -217,3 +217,23 @@ export function groupOnlineByRole<User extends Pick<PresenceUser, "roleIds">>(
   }
   return { groups: groups.filter((group) => group.members.length > 0), rest };
 }
+
+/**
+ * A member's Roles with one given or taken away, as a toggle shows it before
+ * the server answers. Unchanged when they already hold it as asked, so undoing
+ * a refused toggle can never take away a Role they had all along.
+ */
+export function withRoleHeld(roleIds: readonly string[] | undefined, roleId: string, give: boolean): string[] {
+  const held = roleIds ?? [];
+  if (held.includes(roleId) === give) return [...held];
+  return give ? [...held, roleId] : held.filter((id) => id !== roleId);
+}
+
+/** A Server's Roles with one changed as its editor saved it, before the server answers. */
+export function withRoleChanged(
+  roles: readonly RoleSummary[],
+  roleId: string,
+  change: Partial<Pick<RoleSummary, "name" | "color" | "separate" | "permissions">>
+): RoleSummary[] {
+  return roles.map((role) => (role.id === roleId ? { ...role, ...change } : role));
+}

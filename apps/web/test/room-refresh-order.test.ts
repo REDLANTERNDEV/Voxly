@@ -44,8 +44,9 @@ describe("room list refreshes", () => {
     );
     assert.match(
       refresh,
-      /const\s+isNewest\s*=\s*roomRefreshes\.current\.begin\(\s*serverId\s*\);\s*const\s+response\s*=\s*await\s+fetchServerRooms\(\s*serverId\s*\);/
+      /const\s+isNewest\s*=\s*roomRefreshes\.current\.begin\(\s*serverId\s*\);[\s\S]*?const\s+response\s*=\s*await\s+fetchServerRooms\(\s*serverId\s*\)/
     );
-    assert.ok(refresh.indexOf("if (!isNewest()) return;") < refresh.indexOf("setRooms(response.rooms)"));
+    assert.ok(refresh.indexOf("if (!isNewest()") > 0);
+    assert.ok(refresh.indexOf("if (!isNewest()") < refresh.indexOf("storeServerChannels(serverId, response)"));
   });
 });

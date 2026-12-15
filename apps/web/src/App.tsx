@@ -90,15 +90,13 @@ export function App() {
     },
     [navigate, completeAuthentication, loadAcceptedServer]
   );
-  const serverNotifications = useServerNotifications(
-    session.user,
-    workspace.servers.map((server) => server.id).join("|")
-  );
+  const serverNotifications = useServerNotifications(session.user, workspace.serverIds);
   const chat = useChatController({
     markRead: serverNotifications.markRead,
     user: session.user,
     route,
     currentRoom: workspace.currentRoom,
+    landingRoomIds: workspace.landingRoomIds,
     roomServerIds: roomServerIdsRef,
     roomHistory,
     setRoomHistory
@@ -377,7 +375,7 @@ export function App() {
         workspaceReady={workspace.workspaceReady}
         workspaceError={workspace.workspaceError}
         shellProps={shellProps}
-        messages={route.name === "text" ? (chat.messagesByRoom[route.roomId] ?? []) : []}
+        messages={route.name === "text" ? chat.messagesByRoom[route.roomId] : []}
         language={language}
         timeFormat={timeFormat}
         t={t}
