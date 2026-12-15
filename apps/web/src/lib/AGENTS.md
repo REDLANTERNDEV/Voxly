@@ -147,11 +147,12 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   the grace is not an interruption and leaves them running. Restore
   microphone/deafen state from effective live-track state and the stored
   microphone preference.
-- A camera or screen is published to the room it was started in. Switching to
-  another voice room — by the member, an owner's move, or the idle mover —
-  ends both, as a leave would: the join tells the new room they are off and
-  stops them before its peers are made. A refused switch keeps them in the
-  room the member is still in, and a rejoin of the same room keeps them.
+- A camera or screen is published to the voice channel it was started in.
+  Switching to another voice channel — by the member, an owner's move, or the
+  desktop app parking an idle member — ends both, as a leave would: the join
+  tells the new channel they are off and stops them before the new channel's
+  snapshot makes its peers. A refused switch keeps them in the channel the
+  member is still in, and a rejoin of the same channel keeps them.
 
 ## Deafen and Microphone State
 

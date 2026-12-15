@@ -1025,11 +1025,12 @@ describe("a channel switch", () => {
     };
     const sentMedia: Record<string, boolean>[] = [];
     const stopped: string[] = [];
+    const steps: string[] = [];
     let shownControls: unknown = null;
     const roomRef = { current: "room-a" as string | null };
     const join = callback("join", {
       microphoneRecoveryRef: { current: null },
-      socket: { connected: true, emit: () => undefined },
+      socket: { connected: true, emit: (event: string) => steps.push(event) },
       user: { id: "self" },
       setError: () => undefined,
       pendingJoin: { run: (run: () => unknown) => run() },
@@ -1068,6 +1069,7 @@ describe("a channel switch", () => {
       setActiveRoomId: () => undefined,
       stopStream: (kind: string) => {
         stopped.push(kind);
+        steps.push(`stop ${kind}`);
         delete localStreamsRef.current[kind];
       },
       micLockedByRoom: () => false,
@@ -1080,6 +1082,7 @@ describe("a channel switch", () => {
       join,
       sentMedia,
       stopped,
+      steps,
       localStreamsRef,
       roomRef,
       get shownControls() {
@@ -1096,6 +1099,21 @@ describe("a channel switch", () => {
     assert.deepEqual([...h.stopped].sort(), ["camera", "screen"]);
     assert.equal(h.shownControls?.screenShare.on, false);
     assert.equal(h.shownControls?.camera.on, false);
+  });
+
+  // The new channel's peers are made from its snapshot, offering whatever is
+  // still in the local streams. Stopped after that, the old share would be
+  // offered to them first.
+  it("stops the share before asking for the new channel's snapshot", async () => {
+    const h = inRoom(true);
+    await h.join("room-b");
+    const at = (step: string) => {
+      const index = h.steps.indexOf(step);
+      assert.notEqual(index, -1, step);
+      return index;
+    };
+    assert.ok(at("stop camera") < at("voice:snapshot"));
+    assert.ok(at("stop screen") < at("voice:snapshot"));
   });
 
   it("keeps the share when the switch is refused, since the member stays where it is", async () => {

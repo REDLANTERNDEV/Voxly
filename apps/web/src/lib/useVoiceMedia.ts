@@ -1468,9 +1468,9 @@ export function useVoiceMedia({
             ? false
             : (options.microphoneEnabled ?? true);
           const joinDeafened = options.deafened ?? false;
-          // A camera or screen is published to the room it was started in. A
-          // switch to another room ends it, as a leave would; a rejoin of the
-          // same room keeps it.
+          // A camera or screen is published to the voice channel it was started
+          // in. A switch to another channel ends it, as a leave would; a rejoin
+          // of the same channel keeps it.
           const switchingRoom = roomRef.current !== null && roomRef.current !== roomId;
           let mic = previousMic;
           let acquiredInput: MicrophoneInput | null = null;
@@ -1514,8 +1514,7 @@ export function useVoiceMedia({
           };
           const candidateStreams = {
             ...localStreamsRef.current,
-            mic: microphoneEnabled ? mic : undefined,
-            ...(switchingRoom && { camera: undefined, screen: undefined })
+            mic: microphoneEnabled ? mic : undefined
           };
           const mediaInstanceId = mediaInstanceIdRef.current ?? crypto.randomUUID();
           const response = await requestVoiceJoin(socket, {
@@ -1559,8 +1558,9 @@ export function useVoiceMedia({
             ? microphoneEnabled
             : acceptedControls.mic.on;
           deafenTransitionRef.current += 1;
-          // Stopped before the new room's peers are made, so none of them is
-          // offered the old share. A refused switch keeps it in the old room.
+          // Stopped before the new channel's snapshot makes its peers, so none of
+          // them is offered the old share. A refused switch keeps it in the
+          // channel the member is still in.
           if (switchingRoom) {
             stopStream("camera");
             stopStream("screen");
