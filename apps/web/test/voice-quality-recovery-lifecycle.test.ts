@@ -5,6 +5,8 @@ import ts from "typescript";
 import { nextCallStart } from "../src/lib/callLength.js";
 import { VoiceQualityController } from "../src/lib/voiceQualityController.js";
 import { credentialRestartUnproven, iceUsername } from "../src/lib/voiceRecovery.js";
+import { createInitialVoiceControls } from "../src/lib/voiceControls.js";
+import { effectiveVoiceMediaState } from "../src/lib/voiceMedia.js";
 import {
   advancePeerRecovery,
   initialPeerRecoveryState,
@@ -995,5 +997,118 @@ describe("recovery signals between reconnect and rejoin", () => {
     })();
     assert.equal(unsentSignalsRef.current.size, 0);
     assert.equal(credentialRestartsRef.current.size, 0);
+  });
+});
+
+// `join` is also how a member switches channels: it moves them without a
+// leave. A share is published to the room it was started in, so it must not
+// follow the member into another one.
+describe("a channel switch", () => {
+  function inRoom(joined: boolean) {
+    const track = (kind: string) => ({ kind, enabled: true, readyState: "live" });
+    const stream = (kind: string) => {
+      const tracks = [track(kind)];
+      return {
+        getAudioTracks: () => (kind === "audio" ? tracks : []),
+        getVideoTracks: () => (kind === "video" ? tracks : [])
+      };
+    };
+    const localStreamsRef = {
+      current: { mic: stream("audio"), camera: stream("video"), screen: stream("video") } as Record<string, unknown>
+    };
+    const controlsRef = {
+      current: {
+        ...createInitialVoiceControls(),
+        camera: { on: true, enabled: true },
+        screenShare: { on: true, enabled: true }
+      }
+    };
+    const sentMedia: Record<string, boolean>[] = [];
+    const stopped: string[] = [];
+    let shownControls: unknown = null;
+    const roomRef = { current: "room-a" as string | null };
+    const join = callback("join", {
+      microphoneRecoveryRef: { current: null },
+      socket: { connected: true, emit: () => undefined },
+      user: { id: "self" },
+      setError: () => undefined,
+      pendingJoin: { run: (run: () => unknown) => run() },
+      pendingCaptures: { run: (run: () => unknown) => run() },
+      controlsRef,
+      localStreamsRef,
+      joinAttemptRef: { current: 0 },
+      desktopMicrophone: {
+        resetHolds: () => undefined,
+        apply: () => undefined,
+        acceptedControl: (_m: boolean, on: boolean) => on
+      },
+      desktopMicrophoneTransitionRef: { current: 0 },
+      afkRoomIdsRef: { current: [] },
+      moderationRef: { current: { muted: false, deafened: false } },
+      mediaInstanceIdRef: { current: "instance" },
+      effectiveVoiceMediaState,
+      requestVoiceJoin: async (_socket: unknown, request: { media: Record<string, boolean> }) => {
+        sentMedia.push(request.media);
+        return joined
+          ? { ok: true, state: { media: request.media, moderation: { muted: false, deafened: false } } }
+          : { ok: false };
+      },
+      microphoneOnBeforeModerationMuteRef: { current: true },
+      setVoiceModeration: () => undefined,
+      microphoneEnabledRef: { current: true },
+      microphoneOnBeforeDeafenRef: { current: true },
+      deafenTransitionRef: { current: 0 },
+      voiceDiagnostics: { begin: () => undefined },
+      roomRef,
+      signalsHeldRef: { current: false },
+      unsentSignalsRef: { current: new Map() },
+      setControls: (controls: unknown) => {
+        shownControls = controls;
+      },
+      setActiveRoomId: () => undefined,
+      stopStream: (kind: string) => {
+        stopped.push(kind);
+        delete localStreamsRef.current[kind];
+      },
+      micLockedByRoom: () => false,
+      activateMicrophoneInput: () => undefined,
+      applyVoiceSnapshot: () => undefined,
+      setVisualSubscriptions: async () => ({ ok: true }),
+      persistVoiceResume: () => undefined
+    }) as unknown as (roomId: string) => Promise<boolean>;
+    return {
+      join,
+      sentMedia,
+      stopped,
+      localStreamsRef,
+      roomRef,
+      get shownControls() {
+        return shownControls as { camera: { on: boolean }; screenShare: { on: boolean } } | null;
+      }
+    };
+  }
+
+  it("stops camera and screen when the member moves to another channel", async () => {
+    const h = inRoom(true);
+    assert.equal(await h.join("room-b"), true);
+    assert.equal(h.sentMedia[0].screen, false, "the new room never hears of the old share");
+    assert.equal(h.sentMedia[0].camera, false);
+    assert.deepEqual([...h.stopped].sort(), ["camera", "screen"]);
+    assert.equal(h.shownControls?.screenShare.on, false);
+    assert.equal(h.shownControls?.camera.on, false);
+  });
+
+  it("keeps the share when the switch is refused, since the member stays where it is", async () => {
+    const h = inRoom(false);
+    assert.equal(await h.join("room-b"), false);
+    assert.deepEqual(h.stopped, []);
+    assert.ok(h.localStreamsRef.current.screen);
+  });
+
+  it("keeps the share when joining the room the member is already in", async () => {
+    const h = inRoom(true);
+    assert.equal(await h.join("room-a"), true);
+    assert.equal(h.sentMedia[0].screen, true);
+    assert.deepEqual(h.stopped, []);
   });
 });

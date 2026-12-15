@@ -1468,6 +1468,10 @@ export function useVoiceMedia({
             ? false
             : (options.microphoneEnabled ?? true);
           const joinDeafened = options.deafened ?? false;
+          // A camera or screen is published to the room it was started in. A
+          // switch to another room ends it, as a leave would; a rejoin of the
+          // same room keeps it.
+          const switchingRoom = roomRef.current !== null && roomRef.current !== roomId;
           let mic = previousMic;
           let acquiredInput: MicrophoneInput | null = null;
 
@@ -1502,11 +1506,16 @@ export function useVoiceMedia({
           const nextControls: VoiceControls = {
             ...previousControls,
             mic: { ...previousControls.mic, on: microphoneEnabled && !joinDeafened },
-            deafen: { ...previousControls.deafen, on: joinDeafened }
+            deafen: { ...previousControls.deafen, on: joinDeafened },
+            ...(switchingRoom && {
+              camera: { ...previousControls.camera, on: false },
+              screenShare: { ...previousControls.screenShare, on: false }
+            })
           };
           const candidateStreams = {
             ...localStreamsRef.current,
-            mic: microphoneEnabled ? mic : undefined
+            mic: microphoneEnabled ? mic : undefined,
+            ...(switchingRoom && { camera: undefined, screen: undefined })
           };
           const mediaInstanceId = mediaInstanceIdRef.current ?? crypto.randomUUID();
           const response = await requestVoiceJoin(socket, {
@@ -1550,6 +1559,12 @@ export function useVoiceMedia({
             ? microphoneEnabled
             : acceptedControls.mic.on;
           deafenTransitionRef.current += 1;
+          // Stopped before the new room's peers are made, so none of them is
+          // offered the old share. A refused switch keeps it in the old room.
+          if (switchingRoom) {
+            stopStream("camera");
+            stopStream("screen");
+          }
           controlsRef.current = acceptedControls;
           if (!roomRef.current) voiceDiagnostics.begin();
           mediaInstanceIdRef.current = mediaInstanceId;
