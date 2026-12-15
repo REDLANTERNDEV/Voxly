@@ -4,7 +4,7 @@ import type { VoiceSnapshot } from "@voxly/shared";
 import type { RtpPacket } from "werift";
 import { TrackBuffer } from "../src/audio.js";
 import { readOggOpus } from "./ogg.js";
-import { VoiceMesh } from "../src/mesh.js";
+import { iceUsername, VoiceMesh } from "../src/mesh.js";
 import { TrackPlayer } from "../src/player.js";
 import { FakeListener, SignalRelay, until } from "./listener.js";
 import { readFileSync } from "node:fs";
@@ -325,6 +325,81 @@ describe("a restart request reaches a peer that does not restart", () => {
       }
     });
   }
+});
+
+describe("the bot never takes part in an ICE restart", () => {
+  it("replaces its connection as the offerer when its own route is lost", async () => {
+    const bot = startBot(botBelow);
+    const listener = new FakeListener({ relay: bot.relay, userId: listenerMiddle, peerUserId: botBelow });
+    bot.listeners.push(listener);
+
+    try {
+      bot.mesh.applySnapshot(snapshotOf(botBelow, listenerMiddle));
+      await listener.announce();
+      bot.player.start();
+      await until(() => listener.received.length > 20, "audio before the route is lost");
+      const mesh = bot.mesh as unknown as {
+        peers: Map<string, { connection: { restartIce: () => void } }>;
+        recoverPeer(peer: unknown): void;
+      };
+      const peer = mesh.peers.get(listenerMiddle);
+      assert.ok(peer);
+      peer.connection.restartIce = () => assert.fail("the bot must not restart ICE");
+      const beforeOffers = listener.offersReceived;
+      // The disconnect path ends here; a loopback route cannot be made to drop.
+      mesh.recoverPeer(peer);
+      await until(
+        () => bot.removed.includes(listenerMiddle) && listener.offersReceived > beforeOffers,
+        "the replacement connection's offer"
+      );
+    } finally {
+      await bot.close();
+    }
+  });
+
+  it("answers a Listener's ICE restart with a rebuild, then answers the rebuilt offer", async () => {
+    const bot = startBot(botAbove);
+    const listener = new FakeListener({ relay: bot.relay, userId: listenerMiddle, peerUserId: botAbove });
+    bot.listeners.push(listener);
+    const requests: string[] = [];
+    bot.relay.endpointFor(listenerMiddle).on(({ signal }) => {
+      if (typeof signal.type === "string" && signal.type.endsWith("-request")) requests.push(signal.type);
+    });
+
+    try {
+      bot.mesh.applySnapshot(snapshotOf(botAbove, listenerMiddle));
+      await listener.announce();
+      bot.player.start();
+      await until(() => listener.received.length > 20, "audio before the restart");
+
+      listener.connection.restartIce();
+      await listener.connection.setLocalDescription(await listener.connection.createOffer());
+      bot.relay.endpointFor(listenerMiddle).emit({
+        roomId,
+        toUserId: botAbove,
+        signal: { type: "offer", sdp: listener.connection.localDescription?.sdp ?? "" }
+      });
+      await until(() => bot.removed.includes(listenerMiddle), "the rebuild");
+      assert.deepEqual(requests, ["recovery-request"]);
+
+      // What a browser does with that request: replace its own connection and
+      // offer it. A fresh offer must be answered, not taken for another restart.
+      await listener.close();
+      const rebuilt = new FakeListener({ relay: bot.relay, userId: listenerMiddle, peerUserId: botAbove });
+      bot.listeners.push(rebuilt);
+      await rebuilt.announce();
+      await until(() => rebuilt.received.length > 20, "audio on the rebuilt connection");
+      assert.equal(bot.removed.length, 1, "the rebuilt offer did not start another rebuild");
+      assert.deepEqual(requests, ["recovery-request"]);
+    } finally {
+      await bot.close();
+    }
+  });
+
+  it("reads the ICE username fragment a restart changes", () => {
+    assert.equal(iceUsername("v=0\r\na=ice-ufrag:abcd\r\na=ice-pwd:x\r\n"), "abcd");
+    assert.equal(iceUsername("v=0\r\n"), null);
+  });
 });
 
 describe("the mesh's own bookkeeping", () => {

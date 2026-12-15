@@ -169,6 +169,10 @@ for a library feature.
   left the route connected and the audio stopped, in both roles. So an
   `ice-restart-request` is answered exactly like a `recovery-request`, with a
   rebuild, and the bot keeps asking for a rebuild when its own route is lost.
+  As the offerer it replaces the connection rather than restarting it, and as
+  the answerer it takes an offer with a new ICE username on a negotiated
+  connection for a restart: it rebuilds and asks for a fresh offer, which its
+  replacement then answers.
   Browsers restart between themselves; the bot's Listeners get what they got
   before restart requests existed.
 

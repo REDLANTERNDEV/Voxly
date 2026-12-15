@@ -109,10 +109,14 @@ interface Peer {
   recoveryGeneration: number;
 }
 
+/** The session's ICE username fragment; a restart is the only thing that changes it. */
+export function iceUsername(sdp: string) {
+  return /^a=ice-ufrag:(\S+)/m.exec(sdp)?.[1] ?? null;
+}
+
 /** A candidate queue for a peer that never answers must not grow without end. */
 const maxPendingCandidates = 128;
 const recoveryGraceMs = 3_000;
-const recoveryTimeoutMs = 10_000;
 
 export class VoiceMesh {
   private readonly mediaInstances = new Map<string, string>();
@@ -299,21 +303,9 @@ export class VoiceMesh {
       this.emitSignal(peer.userId, { type: "recovery-request" });
       return;
     }
-    try {
-      peer.connection.restartIce();
-      void this.sendOffer(peer).catch((cause: unknown) => {
-        this.log(`recovery offer to ${short(peer.userId)} failed: ${String(cause)}`);
-        this.rebuildPeer(peer);
-      });
-    } catch (cause: unknown) {
-      this.log(`recovery for ${short(peer.userId)} failed: ${String(cause)}`);
-      this.rebuildPeer(peer);
-    }
-    const generation = peer.recoveryGeneration;
-    setTimeout(() => {
-      if (this.peers.get(peer.userId) !== peer || peer.recoveryGeneration !== generation) return;
-      if (peer.connection.connectionState !== "connected") this.rebuildPeer(peer);
-    }, recoveryTimeoutMs);
+    // Never an ICE restart: between werift peers one left the route connected
+    // and the audio stopped. The offerer replaces the connection and offers it.
+    this.rebuildPeer(peer);
   }
 
   private rebuildPeer(peer: Peer) {
@@ -392,6 +384,20 @@ export class VoiceMesh {
     }
 
     if (signal.type === "offer") {
+      // A new ICE username on a negotiated connection is the offerer restarting
+      // ICE. This peer does not take part in a restart (see `recoverPeer`): it
+      // replaces the connection, and asks the offerer to offer the replacement.
+      // The replacement has no remote description, so its offer is answered.
+      const current = connection.remoteDescription?.sdp;
+      if (
+        current &&
+        !shouldInitiatePeerConnection(this.options.selfUserId, fromUserId) &&
+        iceUsername(current) !== iceUsername(signal.sdp)
+      ) {
+        this.log(`listener ${short(fromUserId)} restarted ICE; rebuilding instead`);
+        this.rebuildPeer(peer);
+        return;
+      }
       const signalingState = connection.signalingState as VoiceSignalingState;
       if (shouldIgnoreIncomingOffer(this.options.selfUserId, fromUserId, signalingState, peer.makingOffer)) {
         peer.ignoringOffer = true;
