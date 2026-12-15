@@ -50,3 +50,30 @@ export function forgetChannels(current: ChannelsByServer, serverId: string): Cha
   delete next[serverId];
   return next;
 }
+
+/**
+ * The channel a switch to a Server opens: the text channel last read there,
+ * else its first text channel, else its first channel of any kind. One choice
+ * shared by the click and by the history fetched ahead of it.
+ */
+export function landingRoom(channels: ServerChannels, rememberedTextRoomId: string | undefined) {
+  const text = channels.rooms.filter((room) => room.kind === "text");
+  return text.find((room) => room.id === rememberedTextRoomId) ?? text[0] ?? channels.rooms[0];
+}
+
+/** How long a stored list counts as current without asking again. */
+export const freshChannelsMs = 10_000;
+
+export function channelsAreFresh(fetchedAt: number | undefined, now: number) {
+  return fetchedAt !== undefined && now - fetchedAt < freshChannelsMs;
+}
+
+/**
+ * Channels a member could see before and cannot now: deleted, turned Hidden,
+ * or the whole Server gone. Whatever the client holds for them is dropped.
+ */
+export function lostRoomIds(before: ServerChannels | undefined, after: ServerChannels | undefined) {
+  if (!before) return [];
+  const kept = new Set((after?.rooms ?? []).map((room) => room.id));
+  return before.rooms.filter((room) => !kept.has(room.id)).map((room) => room.id);
+}

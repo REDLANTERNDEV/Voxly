@@ -124,6 +124,20 @@ requirement.
   from the previously selected server must render no channel or message while
   the next server loads. Owner-panel navigation returns to that server's
   remembered text room or its first text room, never a hard-coded room ID.
+- Every Server's channel list is kept in memory (`lib/serverChannels.ts`),
+  tagged with the Account that loaded it, so a switch draws from memory on the
+  click and refreshes behind it. A list younger than `freshChannelsMs` is not
+  fetched again; a reconnect refetches every stored list. Only a Server never
+  loaded waits, and after the first workspace has drawn it waits inside the
+  shell: the whole-app skeleton belongs to startup alone.
+- The channel a switch opens (`landingRoom`) is one choice, shared by the click
+  and by the background fetch of each other Server's opening channel history.
+  That fetch never marks anything read: only the visit's own load sets the
+  watermark `markRead` waits for. A text room whose history has not arrived
+  shows loading rows, never the empty-room copy.
+- When a channel leaves a member's list (deleted, turned Hidden, or the Server's
+  access revoked), drop everything held for it: history, preload, context,
+  watermark and outbox (`forgetRooms`). Read access does not outlive access.
 - A room that closes the microphone overrides the join default as well as an
   explicit request, and the toggle refuses while the member is in it — the same
   guard owner mute uses. Show the control locked; an enabled control the server
@@ -307,6 +321,10 @@ requirement.
   their Role colour (`memberColor`), and the person card and the dock's
   account card list the member's Roles as `RoleLabels`. Message rows and cards
   read the Roles from `ServerRolesContext`, provided by the app chrome.
+- Giving or removing a Role, and saving a Role's editor, shows the change on
+  the press and replaces it with the server's answer; a refusal takes back only
+  the guess, never a refresh that landed meanwhile. Permissions themselves are
+  never guessed: they arrive from the server as before.
 - Roles are given from **Roles ›** in the shared member menu, in both sidebars
   and on the stage, through `memberRolesMenu` so the rows cannot differ. It
   appears only when the viewer holds Manage roles and the target is neither an

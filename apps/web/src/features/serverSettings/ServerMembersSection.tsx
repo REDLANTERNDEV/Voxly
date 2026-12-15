@@ -216,7 +216,10 @@ export function ServerMembersSection(
                               if (changes) setHeld((current) => withRoleHeld(current, roleId, give));
                               void props
                                 .onSetMemberRole(member.id, roleId, give)
-                                .then((user) => setHeld(() => user.roleIds ?? []))
+                                .then((user) => {
+                                  // An answer without the list leaves the guess standing.
+                                  if (user.roleIds) setHeld(() => user.roleIds ?? []);
+                                })
                                 .catch(() => {
                                   if (changes) setHeld((current) => withRoleHeld(current, roleId, !give));
                                   props.onError(t("owner.actionFailed"));

@@ -92,7 +92,7 @@ describe("server switching", () => {
   });
 
   it("forgets every stored channel list when the Account changes", () => {
-    assert.match(controller, /setChannelsByServer\(\{\}\);/);
+    assert.match(controller, /update\(state\.accountId === account \? state\.byServer : \{\}\)/);
     assert.match(controller, /accountIdRef\.current\s*!==\s*account/);
   });
 

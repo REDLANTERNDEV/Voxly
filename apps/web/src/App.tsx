@@ -101,6 +101,7 @@ export function App() {
     roomHistory,
     setRoomHistory
   });
+  workspace.forgetRoomsRef.current = chat.forgetRooms;
   const realtime = useRealtimeSync({
     user: session.user,
     route,

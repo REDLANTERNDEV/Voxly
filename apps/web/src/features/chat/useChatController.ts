@@ -49,7 +49,7 @@ import {
  * answer wins up to its read-through sequence, and anything that arrived over
  * realtime after that is kept.
  */
-function withLoadedHistory(
+export function withLoadedHistory(
   current: Record<string, ChatMessage[]>,
   roomId: string,
   response: Awaited<ReturnType<typeof fetchMessages>>,
@@ -309,7 +309,30 @@ export function useChatController({
     setPinRevisions((current) => ({ ...current, [roomId]: (current[roomId] ?? 0) + 1 }));
   };
 
+  /**
+   * Drops everything held for channels the member can no longer see: deleted,
+   * turned Hidden, or on a Server whose access was revoked. History read there
+   * earlier, or fetched ahead of a switch, must not outlive the access.
+   */
+  const forgetRooms = (roomIds: string[]) => {
+    const forget = <Value>(current: Record<string, Value>) => {
+      if (!roomIds.some((roomId) => roomId in current)) return current;
+      const next = { ...current };
+      for (const roomId of roomIds) delete next[roomId];
+      return next;
+    };
+    for (const roomId of roomIds) {
+      preloadedRef.current.delete(roomId);
+      loadedAccountsRef.current.delete(roomId);
+    }
+    setMessagesByRoom(forget);
+    setContextByRoom(forget);
+    setLoadedWatermarks(forget);
+    setOutboxByRoom(forget);
+  };
+
   return {
+    forgetRooms,
     messagesByRoom,
     roomHistory,
     activeTextRoomIdRef,
