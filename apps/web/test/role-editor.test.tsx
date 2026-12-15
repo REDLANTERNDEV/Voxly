@@ -28,6 +28,7 @@ const role = (id: string, position: number, extra: Partial<RoleSummary> = {}): R
   color: null,
   position,
   separate: false,
+  mentionable: false,
   permissions: [],
   kind: null,
   ...extra

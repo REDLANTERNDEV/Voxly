@@ -4613,3 +4613,282 @@ select {
     min-height: 44px;
   }
 }
+
+/* An unread Server that is not on screen: a white pill at the rail's edge,
+   level with the middle of its icon. The number is for Mentions only. */
+.server-unread-pill {
+  background: var(--fg);
+  border-radius: 999px;
+  height: 8px;
+  /* Where the active Server's taller bar sits, inside the scrolling list. */
+  left: -6px;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+}
+
+/* A channel's Mention count, red as the Server's is. */
+.rail .unread-badge.mention-badge {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* A channel muted by the member reads quieter than any other, unread or not. */
+.rail .channel-row.is-muted .channel-item {
+  opacity: 0.55;
+}
+
+/* The bell and gear sit inside the row, after the name, revealed on hover,
+   focus and on the open channel; a coarse pointer always shows them. */
+.channel-row-icons {
+  align-items: center;
+  display: inline-flex;
+  gap: 2px;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.channel-row-icon {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--rail-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease;
+  width: 24px;
+}
+.channel-row-icon .ui-icon {
+  height: 16px;
+  width: 16px;
+}
+.channel-row-icon:hover,
+.channel-row-icon:focus-visible {
+  color: var(--rail-fg);
+}
+.channel-row-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.channel-row:hover .channel-row-icon,
+.channel-row:focus-within .channel-row-icon,
+.channel-row:has(.channel-item.is-active) .channel-row-icon,
+.channel-row-icon[aria-expanded="true"],
+.channel-row-icon[aria-pressed="true"] {
+  opacity: 1;
+}
+/* Room for the icons, so a long name ends before them rather than under them. */
+.rail .channel-row:has(.channel-row-icons) .channel-item {
+  padding-right: calc(6px + var(--channel-icon-count, 1) * 26px);
+}
+.rail .channel-row:has(.channel-row-icons > :nth-child(2)) {
+  --channel-icon-count: 2;
+}
+.channel-row {
+  position: relative;
+}
+@media (prefers-reduced-motion: reduce) {
+  .channel-row-icon {
+    transition: none;
+  }
+}
+@media (pointer: coarse) {
+  .channel-row-icon {
+    height: 36px;
+    opacity: 1;
+    width: 36px;
+  }
+  .rail .channel-row:has(.channel-row-icons) .channel-item {
+    padding-right: calc(6px + var(--channel-icon-count, 1) * 38px);
+  }
+}
+
+/* Arriving in a channel with unread messages: a bar under the header saying
+   how many and since when, and a red line where they begin. The bar uses the
+   app's accent rather than a colour of its own; the line is red, as a Mention is. */
+.chat-message-viewport {
+  position: relative;
+}
+.chat-unread-bar {
+  align-items: stretch;
+  background: var(--accent);
+  border-radius: 0 0 8px 8px;
+  color: var(--accent-on);
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  left: 8px;
+  position: absolute;
+  right: 8px;
+  top: 0;
+  z-index: 3;
+}
+.chat-unread-bar button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 12px;
+}
+.chat-unread-bar-jump {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-unread-bar-read {
+  flex: 0 0 auto;
+}
+.chat-unread-bar button:hover {
+  text-decoration: underline;
+}
+.chat-unread-bar button:focus-visible {
+  outline: 2px solid var(--accent-on);
+  outline-offset: -3px;
+}
+.chat-unread-divider {
+  align-items: center;
+  display: flex;
+  margin: 12px 0 4px;
+  position: relative;
+}
+.chat-unread-divider::before {
+  background: var(--danger);
+  content: "";
+  height: 1px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 50%;
+}
+.chat-unread-divider-date {
+  background: var(--bg);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0 auto;
+  padding: 0 6px;
+  position: relative;
+}
+.chat-unread-divider-tag {
+  background: var(--danger);
+  border-radius: 4px 0 0 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 6px 1px 8px;
+  position: absolute;
+  right: 0;
+  text-transform: uppercase;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* The Mention picker as one wide list, a row a line: people with an avatar
+   and their Mention code at the right, then @everyone and @here, then Roles in
+   their colour with what Mentioning one does. One full-width rule between. */
+.mention-suggestions {
+  max-height: min(360px, 50dvh);
+  padding: 6px 4px;
+  width: 100%;
+}
+.mention-section-heading {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px 6px;
+}
+.mention-separator {
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  margin: 6px 10px;
+}
+.mention-suggestions .mention-option {
+  align-items: center;
+  flex-direction: row;
+  gap: 10px;
+  padding: 6px 10px;
+}
+/* The name wins the line; the help text or code gives way and ellipsizes. */
+.mention-option .mention-name {
+  flex: 0 0 auto;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-option small {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-avatar {
+  align-items: center;
+  background: var(--accent-soft);
+  border-radius: 999px;
+  color: var(--fg);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  height: 24px;
+  justify-content: center;
+  position: relative;
+  width: 24px;
+}
+.mention-avatar::after {
+  background: var(--muted);
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  bottom: -2px;
+  content: "";
+  height: 8px;
+  position: absolute;
+  right: -2px;
+  width: 8px;
+}
+.mention-avatar.is-online::after {
+  background: var(--success);
+}
+.mention-role-name {
+  font-weight: 600;
+}
+.message-role-mention {
+  border-radius: 4px;
+  font-weight: 600;
+  padding: 0 2px;
+}
+@media (max-width: 600px) {
+  /* A phone keeps the help text off the line; the name says enough. */
+  .mention-option.is-role small,
+  .mention-option.is-everyone small,
+  .mention-option.is-here small {
+    display: none;
+  }
+}
+
+/* Between a channel's notification rows and a manager's own actions. */
+.context-menu-separator {
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  height: 0;
+  margin: 4px 8px;
+  width: auto;
+}

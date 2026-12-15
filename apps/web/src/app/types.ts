@@ -104,7 +104,10 @@ export interface ShellModel {
   localPreviews: Array<{ kind: "camera" | "screen"; stream: MediaStream }>;
   memberVolumes: Record<string, number>;
   screenVolumes: Record<string, number>;
-  unreadByRoom: Record<string, number>;
+  /** What each channel row shows: an unread marker, a Mention count, and whether it is muted. */
+  roomIndicators: Record<string, import("../lib/serverNotifications.js").RoomIndicator>;
+  /** Each channel's own notification settings, as the server reported them. */
+  roomNotificationStates: Record<string, import("@voxly/shared").RoomUnreadState>;
   serverNotificationState: import("@voxly/shared").NotificationStateResponse | null;
   serverNotificationTime: number;
   serverNotificationError: boolean;
@@ -134,8 +137,13 @@ export interface ShellActions {
   onRetryScreenPlayback?: (publisherId: string) => void;
   onServerNotificationSettingsChange(
     serverId: string,
-    setting: import("@voxly/shared").NotificationMuteRequest
+    setting: import("@voxly/shared").ServerNotificationSettingsRequest
   ): Promise<void>;
+  onRoomNotificationSettingsChange(
+    roomId: string,
+    setting: import("@voxly/shared").RoomNotificationSettingsRequest
+  ): Promise<void>;
+  onMarkRoomRead(roomId: string): Promise<void>;
   onNavigate: (path: string) => void;
   onPresenceChoiceChange: (request: PresenceChoiceRequest) => void;
   onSelectServer: (serverId: string) => Promise<void>;

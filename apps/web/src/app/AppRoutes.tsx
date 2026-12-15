@@ -388,6 +388,11 @@ export function AppRoutes({
             .find((server) => server.id === shellProps.activeServerId)
             ?.permissions.includes("manageMessages")
         )}
+        canMentionAllRoles={Boolean(
+          shellProps.servers
+            .find((server) => server.id === shellProps.activeServerId)
+            ?.permissions.includes("manageRoles")
+        )}
         serverMembers={shellProps.serverMembers}
         onlineUsers={shellProps.onlineUsers}
         contextMessages={textRoomActions.contextMessages}
@@ -418,6 +423,8 @@ export function AppRoutes({
         onUpdateMessage={textRoomActions.update}
         onDeleteMessage={textRoomActions.delete}
         onSuppressEmbed={textRoomActions.suppressEmbed}
+        unreadState={shellProps.currentRoom ? shellProps.roomNotificationStates[shellProps.currentRoom.id] : undefined}
+        onMarkRoomRead={shellProps.onMarkRoomRead}
       />
     </AppChrome>
   );

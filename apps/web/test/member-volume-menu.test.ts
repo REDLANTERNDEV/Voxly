@@ -23,7 +23,7 @@ describe("member volume menus", () => {
 
   it("shares member volume state while retaining owner-only moderation", () => {
     const app = readAppSource();
-    const rail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelDeleteControl/)?.[0] ?? "";
+    const rail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelActionsControl/)?.[0] ?? "";
     const panel = app.match(/function\s+MemberPanel[\s\S]*?\n}\n\nfunction\s+VoiceDock/)?.[0] ?? "";
     const menu = app.match(/function\s+MemberActionMenu[\s\S]*?\n}\n\nfunction\s+channelActionMenuHeight/)?.[0] ?? "";
 

@@ -58,6 +58,7 @@ describe("the Create invites Permission (ADR-0038)", () => {
         color: null,
         position: 1,
         separate: false,
+        mentionable: false,
         permissions: ["createInvites"],
         kind: null
       }

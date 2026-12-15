@@ -25,7 +25,7 @@ describe("voice moderation UI", () => {
 
   it("wires owner mute and deafen into left voice participant menus", () => {
     const app = readAppSource();
-    const rail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelDeleteControl/)?.[0] ?? "";
+    const rail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelActionsControl/)?.[0] ?? "";
 
     assert.match(rail, /canVoiceModerate\(\s*actor,\s*props\.serverRoles,\s*member\.user\s*\)/);
     assert.match(rail, /moderation=\{\s*canVoiceModerateMember\s+\?\s+member\.moderation\s+:\s+undefined\s*\}/);

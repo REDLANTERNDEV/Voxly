@@ -188,6 +188,7 @@ export function auditRoleChanges(
   if (changes.includes("name") && previousName) lines.push(t("audit.changeName", { name: previousName }));
   if (changes.includes("color")) lines.push(t("audit.changeColor"));
   if (changes.includes("separate")) lines.push(t("audit.changeSeparate"));
+  if (changes.includes("mentionable")) lines.push(t("audit.changeMentionable"));
   if (added.length > 0) lines.push(t("audit.permissionsAdded", { list: added.map(permissionLabel).join(", ") }));
   if (removed.length > 0) lines.push(t("audit.permissionsRemoved", { list: removed.map(permissionLabel).join(", ") }));
   return lines;

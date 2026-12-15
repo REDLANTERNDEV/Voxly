@@ -1,8 +1,15 @@
-import type { MessageMention, PresenceUser } from "@voxly/shared";
+import type { MessageMention, PresenceUser, RoleSummary } from "@voxly/shared";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import type { Translate } from "../../app/types.js";
 import { shouldSubmitComposer } from "../../lib/messages.js";
-import { editMentionRanges, mentionCandidates, rebaseMentionSelection } from "../../lib/chatInteractions.js";
+import {
+  editMentionRanges,
+  mentionOptions,
+  rebaseMentionSelection,
+  type MentionOption
+} from "../../lib/chatInteractions.js";
+import { roleDisplayName } from "../../lib/roles.js";
+import { useServerRoles } from "../../app/serverRolesContext.js";
 import { EmojiIcon } from "../../components/ui/Icons.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 
@@ -19,7 +26,8 @@ export function ChatComposerInput({
   label,
   id,
   placeholder,
-  trailingControl
+  trailingControl,
+  canMentionAllRoles = false
 }: {
   body: string;
   mentions: MessageMention[];
@@ -34,7 +42,10 @@ export function ChatComposerInput({
   id?: string;
   placeholder?: string;
   trailingControl?: ReactNode;
+  /** Manage roles may Mention every Role, not only those anyone may. */
+  canMentionAllRoles?: boolean;
 }) {
+  const roles = useServerRoles();
   const localRef = useRef<HTMLTextAreaElement | null>(null);
   const fieldRef = inputRef ?? localRef;
   const listId = useId();
@@ -54,18 +65,21 @@ export function ChatComposerInput({
   const query = match?.[1] ?? "";
   const start = match ? caret - query.length - 1 : -1;
   const onlineIds = new Set(onlineUsers.map((member) => member.userId));
-  const candidates = mentionCandidates(members, onlineIds, query);
-  const options: Array<{ key: string; text: string; member?: PresenceUser; kind: "person" | "everyone" | "here" }> = [
-    ...["everyone", "here"]
-      .filter((kind) => kind.includes(query.toLocaleLowerCase()))
-      .map((kind) => ({ key: kind, text: `@${kind}`, kind: kind as "everyone" | "here" })),
-    ...candidates.map((member) => ({
-      key: member.userId,
-      text: `@${member.nickname} · #${member.mentionCode}`,
-      member,
-      kind: "person" as const
-    }))
-  ];
+  const roleLabel = (role: RoleSummary) => roleDisplayName(role, t);
+  const options: MentionOption[] = mentionOptions({
+    members,
+    onlineIds,
+    roles,
+    canMentionAllRoles,
+    query,
+    roleLabel
+  });
+  const optionText = (option: MentionOption) =>
+    option.kind === "person"
+      ? `@${option.member.nickname}`
+      : option.kind === "role"
+        ? `@${option.label}`
+        : `@${option.kind}`;
   const showSuggestions =
     start >= 0 &&
     !composing &&
@@ -136,22 +150,31 @@ export function ChatComposerInput({
   function selectMention(index: number) {
     const option = options[index];
     if (!option) return;
-    const text = option.member ? `@${option.member.nickname}` : option.text;
+    const text = optionText(option);
     const next = body.slice(0, start) + text + " " + body.slice(caret);
     const ranges = editMentionRanges(body, next, mentions, { start, end: caret });
     const base = {
       id: crypto.randomUUID(),
       start,
       end: start + text.length,
-      nickname: option.member?.nickname ?? "",
-      mentionCode: option.member?.mentionCode ?? "",
+      nickname: option.kind === "person" ? option.member.nickname : "",
+      mentionCode: option.kind === "person" ? (option.member.mentionCode ?? "") : "",
       authorDeleted: false,
-      recipientIds: option.member ? [option.member.userId] : []
+      recipientIds: option.kind === "person" ? [option.member.userId] : []
     };
     const mention: MessageMention =
       option.kind === "person"
-        ? { ...base, kind: "person", userId: option.member!.userId }
-        : { ...base, kind: option.kind };
+        ? { ...base, kind: "person", userId: option.member.userId }
+        : option.kind === "role"
+          ? {
+              ...base,
+              kind: "role",
+              roleId: option.role.id,
+              roleName: option.role.name,
+              roleColor: option.role.color,
+              roleKind: option.role.kind
+            }
+          : { ...base, kind: option.kind };
     insertedMention.current = mention;
     if (!insertText(start, caret, text + " ")) {
       insertedMention.current = null;
@@ -244,26 +267,79 @@ export function ChatComposerInput({
       />
       {trailingControl}
       {showSuggestions ? (
-        <div className="mention-suggestions" id={listId} role="listbox" aria-label={t("chat.mentionPeople")}>
-          {options.map((option, index) => (
-            <button
-              type="button"
-              role="option"
-              tabIndex={-1}
-              id={`${listId}-${index}`}
-              key={option.key}
-              aria-selected={Math.min(active, options.length - 1) === index}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => selectMention(index)}
-            >
-              <span>{option.text}</span>
-              <small>
-                {option.member
-                  ? `${t(option.member.role === "owner" ? "chat.owner" : "chat.member")} · ${t(onlineIds.has(option.member.userId) ? "chat.online" : "chat.offline")}`
-                  : t(option.kind === "everyone" ? "chat.everyoneHelp" : "chat.hereHelp")}
-              </small>
-            </button>
-          ))}
+        <div className="mention-suggestions" id={listId} role="listbox" aria-label={t("chat.mentionSuggestions")}>
+          {(["people", "collective", "roles"] as const).map((section, sectionIndex, sections) => {
+            const rows = options
+              .map((option, index) => ({ option, index }))
+              .filter(({ option }) => option.section === section);
+            if (!rows.length) return null;
+            const earlier = sections.slice(0, sectionIndex).some((other) => options.some((o) => o.section === other));
+            const heading =
+              section === "people"
+                ? query
+                  ? t("chat.membersMatching", { query })
+                  : t("chat.membersHeading")
+                : section === "roles"
+                  ? t("chat.rolesHeading")
+                  : t("chat.collectiveHeading");
+            const headingId = `${listId}-${section}`;
+            return (
+              <div className="mention-section" role="group" aria-labelledby={headingId} key={section}>
+                {earlier ? <hr className="mention-separator" aria-hidden="true" /> : null}
+                <div className={`mention-section-heading${section === "people" ? "" : " sr-only"}`} id={headingId}>
+                  {heading}
+                </div>
+                {rows.map(({ option, index }) => {
+                  const selected = Math.min(active, options.length - 1) === index;
+                  const online = option.kind === "person" && onlineIds.has(option.member.userId);
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      id={`${listId}-${index}`}
+                      key={option.key}
+                      className={`mention-option is-${option.kind}`}
+                      aria-selected={selected}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setActive(index)}
+                      onClick={() => selectMention(index)}
+                    >
+                      {option.kind === "person" ? (
+                        <>
+                          <span className={`mention-avatar${online ? " is-online" : ""}`} aria-hidden="true">
+                            {option.member.nickname.slice(0, 1).toLocaleUpperCase()}
+                          </span>
+                          <span className="mention-name">{option.member.nickname}</span>
+                          <small>
+                            <span className="sr-only">
+                              {`${t(option.member.role === "owner" ? "chat.owner" : "chat.member")}, ${t(online ? "chat.online" : "chat.offline")}, `}
+                            </span>
+                            #{option.member.mentionCode}
+                          </small>
+                        </>
+                      ) : option.kind === "role" ? (
+                        <>
+                          <span
+                            className="mention-name mention-role-name"
+                            style={option.role.color ? { color: option.role.color } : undefined}
+                          >
+                            @{option.label}
+                          </span>
+                          <small>{t("chat.roleHelp")}</small>
+                        </>
+                      ) : (
+                        <>
+                          <span className="mention-name">@{option.kind}</span>
+                          <small>{t(option.kind === "everyone" ? "chat.everyoneHelp" : "chat.hereHelp")}</small>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <button

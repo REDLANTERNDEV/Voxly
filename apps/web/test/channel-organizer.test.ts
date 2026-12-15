@@ -108,7 +108,11 @@ describe("server channel organizer", () => {
 
   it("brightens unread text channels and truncates long names beside their actions", () => {
     const refresh = readFileSync("src/visual-refresh.css", "utf8");
-    assert.match(rail, /className=\{`channel-row \$\{props\.unreadByRoom\[room\.id\] \? "is-unread" : ""\}`\}/);
+    // Unread follows the indicator, which a mute hides; a muted row reads quieter.
+    assert.match(
+      rail,
+      /className=\{`channel-row \$\{indicator\?\.unread \? "is-unread" : ""\} \$\{indicator\?\.muted \? "is-muted" : ""\}`\}/
+    );
     assert.match(rail, /<span className="channel-name">\{room\.name\}<\/span>/);
     assert.match(
       refresh,

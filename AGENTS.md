@@ -103,6 +103,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | Where the Music bot runs, where its two binaries come from, and why it is opt-in    | ADR-0012; `apps/bot/AGENTS.md` — Deployment; `docs/self-hosting.md` — Running the Music bot                                                         |
 | How Roles combine into Permissions, what rank decides, and who may give a Role      | ADR-0038, ADR-0041; server Membership and Moderation; web Member and Owner Surfaces and Context Menus and Layering; shared Contract Rules           |
 | What a Server's Audit log records, who reads it, and what each reader may not see   | ADR-0039, ADR-0042; `apps/server/src/auditLog.ts`; `packages/shared` `auditLogActions`                                                              |
+| What a badge counts, what a mute silences, and Notification levels                  | ADR-0043; server Personal Message Notifications; web Server Message Notifications; shared Personal Message Notification Contracts                   |
 
 ## Repository Map
 

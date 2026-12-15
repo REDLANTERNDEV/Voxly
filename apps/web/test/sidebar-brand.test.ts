@@ -5,7 +5,7 @@ import { readAppSource } from "./app-source.js";
 describe("sidebar brand identity", () => {
   it("keeps a server name and invite in the header without a duplicate selector", () => {
     const app = readAppSource();
-    const rail = app.match(/function ChannelRail[\s\S]*?\n}\n\nfunction ChannelDeleteControl/)?.[0] ?? "";
+    const rail = app.match(/function ChannelRail[\s\S]*?\n}\n\nfunction ChannelActionsControl/)?.[0] ?? "";
     const brand = app.match(/function BrandLockup[\s\S]*?\n}\n\nfunction NavLink/)?.[0] ?? "";
 
     assert.doesNotMatch(rail, /<BrandLockup|<ServerSwitcher/);

@@ -88,6 +88,7 @@ const roleBodySchema = z
     name: roleNameSchema.optional(),
     color: z.enum(roleColors).nullable().optional(),
     separate: z.boolean().optional(),
+    mentionable: z.boolean().optional(),
     permissions: z.array(z.enum(serverPermissions)).optional()
   })
   .strict();
@@ -278,7 +279,10 @@ export function registerRoleRoutes(context: RouteContext) {
     // `@everyone` is every Membership, not a group anyone reads by name or colour.
     if (
       role.kind === "everyone" &&
-      (body.name !== undefined || body.color !== undefined || body.separate !== undefined)
+      (body.name !== undefined ||
+        body.color !== undefined ||
+        body.separate !== undefined ||
+        body.mentionable !== undefined)
     ) {
       return reply.code(400).send({ error: "role_field_fixed" });
     }
@@ -312,6 +316,7 @@ export function registerRoleRoutes(context: RouteContext) {
       (body.name === undefined || body.name === role.name) &&
       (body.color === undefined || body.color === role.color) &&
       (body.separate === undefined || body.separate === role.separate) &&
+      (body.mentionable === undefined || body.mentionable === role.mentionable) &&
       (permissions === undefined || permissions.join() === role.permissions.join());
     if (unchanged) return { role };
     const now = new Date().toISOString();
@@ -328,6 +333,9 @@ export function registerRoleRoutes(context: RouteContext) {
       if (body.separate !== undefined) {
         run(database.sqlite, "update roles set separate = ? where id = ?", [body.separate ? 1 : 0, roleId]);
       }
+      if (body.mentionable !== undefined) {
+        run(database.sqlite, "update roles set mentionable = ? where id = ?", [body.mentionable ? 1 : 0, roleId]);
+      }
       if (permissions) {
         run(database.sqlite, "update roles set permissions = ? where id = ?", [JSON.stringify(permissions), roleId]);
         revokeLostInvites(database, serverId, before, now);
@@ -339,7 +347,7 @@ export function registerRoleRoutes(context: RouteContext) {
         previousName: body.name !== undefined && body.name !== role.name ? role.name : undefined,
         roleKind: role.kind,
         changes: [
-          ...(["name", "color", "separate"] as const).filter(
+          ...(["name", "color", "separate", "mentionable"] as const).filter(
             (field) => body[field] !== undefined && body[field] !== role[field]
           ),
           ...(permissions && permissions.join() !== role.permissions.join() ? (["permissions"] as const) : [])

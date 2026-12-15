@@ -1,5 +1,5 @@
 import type { ClipboardEvent } from "react";
-import type { ChatMessage, MessageMentionInput, MessageReactionState, PresenceUser } from "@voxly/shared";
+import type { ChatMessage, MessageMentionInput, MessageReactionState, PresenceUser, RoleSummary } from "@voxly/shared";
 
 /** Keep ranges through one textarea edit; editing a label makes it ordinary text. */
 export function editMentionRanges<T extends MessageMentionInput>(
@@ -92,6 +92,45 @@ export function mentionCandidates(members: PresenceUser[], onlineIds: Set<string
         a.nickname.localeCompare(b.nickname) ||
         a.mentionCode!.localeCompare(b.mentionCode!)
     );
+}
+
+/** One row of the Mention picker. */
+export type MentionOption =
+  | { section: "people"; kind: "person"; key: string; member: PresenceUser }
+  | { section: "collective"; kind: "everyone" | "here"; key: string }
+  | { section: "roles"; kind: "role"; key: string; role: RoleSummary; label: string };
+
+/**
+ * The Mention picker's rows in the order they are shown and moved through:
+ * people first, then `@everyone` and `@here`, then Roles. A Role is offered
+ * when anyone may Mention it, or to a member who may Mention every Role;
+ * `@everyone` the Role is never offered, as it has its own label.
+ */
+export function mentionOptions(input: {
+  members: PresenceUser[];
+  onlineIds: Set<string>;
+  roles: readonly RoleSummary[];
+  canMentionAllRoles: boolean;
+  query: string;
+  roleLabel: (role: RoleSummary) => string;
+}): MentionOption[] {
+  const normalized = input.query.toLocaleLowerCase();
+  const people: MentionOption[] = mentionCandidates(input.members, input.onlineIds, input.query).map((member) => ({
+    section: "people",
+    kind: "person",
+    key: member.userId,
+    member
+  }));
+  const collective: MentionOption[] = (["everyone", "here"] as const)
+    .filter((kind) => kind.includes(normalized))
+    .map((kind) => ({ section: "collective", kind, key: kind }));
+  const roles: MentionOption[] = input.roles
+    .filter((role) => role.kind !== "everyone" && (role.mentionable || input.canMentionAllRoles))
+    .map((role) => ({ role, label: input.roleLabel(role) }))
+    .filter(({ label }) => label.toLocaleLowerCase().includes(normalized))
+    .sort((a, b) => b.role.position - a.role.position)
+    .map(({ role, label }) => ({ section: "roles", kind: "role", key: `role:${role.id}`, role, label }));
+  return [...people, ...collective, ...roles];
 }
 
 /** A message as copied: who wrote it, and the part of its body that was selected. */

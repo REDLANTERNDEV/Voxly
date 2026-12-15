@@ -1,13 +1,21 @@
-import type { ChatMessage, ChatMessageReply, MessageMention } from "@voxly/shared";
+import type { ChatMessage, ChatMessageReply, MessageMention, RoomUnreadState } from "@voxly/shared";
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
 import { ArrowIcon, CloseIcon, ReplyIcon, PushPinIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { MessageListSkeleton } from "../../components/AppShellSkeleton.js";
 import { resolveRememberedRoom } from "../../lib/channelState.js";
-import { continuesGroup, isMessageListNearBottom, messageListUpdateAction, wavedNotices } from "../../lib/messages.js";
+import {
+  continuesGroup,
+  formatDividerDate,
+  formatMessageTimestamp,
+  isMessageListNearBottom,
+  messageListUpdateAction,
+  unreadDividerIndex,
+  wavedNotices
+} from "../../lib/messages.js";
 import { composerDrafts } from "../../lib/composerDrafts.js";
 import { messageListIds, type OutboxEntry } from "../../lib/messageOutbox.js";
 import { requestSettingsSection } from "../../lib/settingsNavigation.js";
@@ -47,6 +55,8 @@ type TextRoomProps = Pick<
     pinRevision: number;
     identityChanges: MemberIdentityChanges;
     canPin: boolean;
+    /** Manage roles: every Role may be Mentioned, not only those anyone may. */
+    canMentionAllRoles?: boolean;
     onOpenContext(messageId: string): Promise<void>;
     onBackToLatest(): Promise<void>;
     onPin(messageId: string, pinned: boolean): Promise<void>;
@@ -60,7 +70,17 @@ type TextRoomProps = Pick<
     onUpdateMessage: (messageId: string, body: string, mentions: MessageMention[]) => Promise<void>;
     onDeleteMessage: (messageId: string) => Promise<void>;
     onSuppressEmbed: (messageId: string, embedKey: string) => Promise<void>;
+    /** This channel's unread state as the server last reported it. */
+    unreadState?: RoomUnreadState;
+    onMarkRoomRead(roomId: string): Promise<void>;
   };
+
+/** Where the reader's unread run began when they arrived, and how long it was. */
+type UnreadEntry = { lastReadSequence: number; count: number };
+
+function unreadEntry(state: RoomUnreadState): UnreadEntry {
+  return { lastReadSequence: state.lastReadSequence, count: state.unreadCount };
+}
 
 export function TextRoomScreen(props: TextRoomProps) {
   // This screen is rebuilt per channel, so a Draft is picked back up from memory.
@@ -83,6 +103,17 @@ export function TextRoomScreen(props: TextRoomProps) {
   const [error, setError] = useState("");
   const [hasNewMessages, setHasNewMessages] = useState(false);
   const [revealedEmbeds, setRevealedEmbeds] = useState<Set<string>>(() => new Set());
+  // Taken once, before arriving here marks the channel read, so the divider
+  // and the bar keep saying where the new messages began.
+  const [entry, setEntry] = useState<UnreadEntry | null>(null);
+  if (entry === null && props.unreadState) setEntry(unreadEntry(props.unreadState));
+  const [barDismissed, setBarDismissed] = useState(false);
+  const [dividerSeen, setDividerSeen] = useState(false);
+  const dividerRef = useRef<HTMLDivElement | null>(null);
+  const unreadStateRef = useRef(props.unreadState);
+  useEffect(() => {
+    unreadStateRef.current = props.unreadState;
+  }, [props.unreadState]);
   const listRef = useRef<HTMLElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const wasNearBottomRef = useRef(true);
@@ -180,6 +211,57 @@ export function TextRoomScreen(props: TextRoomProps) {
     composerRef.current?.focus();
   }
 
+  // Coming back to the window is arriving again: what came in meanwhile is new.
+  useEffect(() => {
+    let away = false;
+    const leave = () => {
+      away = true;
+    };
+    const resume = () => {
+      if (!away) return;
+      away = false;
+      const state = unreadStateRef.current;
+      if (!state || state.unreadCount === 0) return;
+      setEntry(unreadEntry(state));
+      setBarDismissed(false);
+      setDividerSeen(false);
+    };
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", resume);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", resume);
+    };
+  }, []);
+
+  const dividerIndex = entry?.count ? unreadDividerIndex(displayedMessages, entry.lastReadSequence, userId) : -1;
+  const firstUnread = dividerIndex >= 0 ? displayedMessages[dividerIndex] : undefined;
+  // The bar leaves once the divider has been seen; the divider stays until the reader leaves.
+  useEffect(() => {
+    const divider = dividerRef.current;
+    const list = listRef.current;
+    if (!divider || !list || dividerSeen) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((item) => item.isIntersecting)) setDividerSeen(true);
+      },
+      { root: list }
+    );
+    observer.observe(divider);
+    return () => observer.disconnect();
+  }, [firstUnread?.id, dividerSeen]);
+  const showUnreadBar = Boolean(entry?.count) && !barDismissed && !dividerSeen;
+  const unreadSince = firstUnread
+    ? formatMessageTimestamp(firstUnread.createdAt, props.language, new Date(), props.timeFormat)
+    : null;
+  const unreadBarText = !entry
+    ? ""
+    : unreadSince === null
+      ? props.t("chat.newMessagesCount", { count: entry.count })
+      : entry.count === 1
+        ? props.t("chat.newMessageSince", { time: unreadSince })
+        : props.t("chat.newMessagesSince", { count: entry.count, time: unreadSince });
+
   // Highlighting rather than only scrolling: in a dense room the jump alone
   // leaves the reader hunting for which line they were sent to.
   function jumpToMessage(messageId: string) {
@@ -235,6 +317,31 @@ export function TextRoomScreen(props: TextRoomProps) {
         }
       />
       <div className="message-viewport chat-message-viewport">
+        {showUnreadBar ? (
+          <div className="chat-unread-bar" role="status">
+            <button
+              className="chat-unread-bar-jump"
+              type="button"
+              title={props.t("chat.newMessagesJump")}
+              onClick={() => {
+                if (firstUnread) jumpToMessage(firstUnread.id);
+                else listRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              {unreadBarText}
+            </button>
+            <button
+              className="chat-unread-bar-read"
+              type="button"
+              onClick={() => {
+                setBarDismissed(true);
+                if (roomId) void props.onMarkRoomRead(roomId).catch(() => setError(props.t("chat.actionFailed")));
+              }}
+            >
+              {props.t("chat.markAsRead")}
+            </button>
+          </div>
+        ) : null}
         <div className={`chat-history-controls${props.contextMessages !== null ? " is-history" : ""}`}>
           <button
             className="btn btn-ghost chat-phone-pins"
@@ -281,34 +388,52 @@ export function TextRoomScreen(props: TextRoomProps) {
             )
           ) : (
             displayedMessages.map((message, index) => (
-              <MessageItem
-                key={message.id}
-                message={message}
-                grouped={continuesGroup(displayedMessages[index - 1], message)}
-                readOnly={readOnly}
-                user={props.user}
-                members={props.serverMembers}
-                onlineUsers={props.onlineUsers}
-                canPin={props.canPin}
-                identityChanges={props.identityChanges}
-                onPin={props.onPin}
-                onReact={props.onReact}
-                onClearReactions={props.onClearReactions}
-                waved={wavedNoticeIds.has(message.id)}
-                onWave={props.onWave}
-                language={props.language}
-                timeFormat={props.timeFormat}
-                externalPreviews={props.externalPreviews}
-                t={props.t}
-                onUpdate={props.onUpdateMessage}
-                onDelete={props.onDeleteMessage}
-                onSuppressEmbed={props.onSuppressEmbed}
-                onReply={startReply}
-                onJumpToMessage={jumpToMessage}
-                onShowEmbedOnce={(embedKey) => setRevealedEmbeds((current) => new Set(current).add(embedKey))}
-                onOpenPrivacySettings={() => requestSettingsSection("privacy")}
-                revealedEmbedKeys={revealedEmbeds}
-              />
+              <Fragment key={message.id}>
+                {index === dividerIndex ? (
+                  <div
+                    className="chat-unread-divider"
+                    ref={dividerRef}
+                    role="separator"
+                    aria-label={props.t("chat.newDividerLabel", {
+                      date: formatDividerDate(message.createdAt, props.language)
+                    })}
+                  >
+                    <span className="chat-unread-divider-date" aria-hidden="true">
+                      {formatDividerDate(message.createdAt, props.language)}
+                    </span>
+                    <span className="chat-unread-divider-tag" aria-hidden="true">
+                      {props.t("chat.newDivider")}
+                    </span>
+                  </div>
+                ) : null}
+                <MessageItem
+                  message={message}
+                  grouped={continuesGroup(displayedMessages[index - 1], message)}
+                  readOnly={readOnly}
+                  user={props.user}
+                  members={props.serverMembers}
+                  onlineUsers={props.onlineUsers}
+                  canPin={props.canPin}
+                  identityChanges={props.identityChanges}
+                  onPin={props.onPin}
+                  onReact={props.onReact}
+                  onClearReactions={props.onClearReactions}
+                  waved={wavedNoticeIds.has(message.id)}
+                  onWave={props.onWave}
+                  language={props.language}
+                  timeFormat={props.timeFormat}
+                  externalPreviews={props.externalPreviews}
+                  t={props.t}
+                  onUpdate={props.onUpdateMessage}
+                  onDelete={props.onDeleteMessage}
+                  onSuppressEmbed={props.onSuppressEmbed}
+                  onReply={startReply}
+                  onJumpToMessage={jumpToMessage}
+                  onShowEmbedOnce={(embedKey) => setRevealedEmbeds((current) => new Set(current).add(embedKey))}
+                  onOpenPrivacySettings={() => requestSettingsSection("privacy")}
+                  revealedEmbedKeys={revealedEmbeds}
+                />
+              </Fragment>
             ))
           )}
           {props.outbox.map((entry, index) => (
@@ -405,6 +530,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 mentions={draftMentions}
                 members={mentionMembers}
                 onlineUsers={props.onlineUsers}
+                canMentionAllRoles={props.canMentionAllRoles}
                 t={props.t}
                 onChange={(body, mentions) => {
                   setDraft(body);

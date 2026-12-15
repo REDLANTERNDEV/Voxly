@@ -30,6 +30,7 @@ import {
   maxMessageReactionKinds,
   validMentionRanges,
   rewriteMentionLabels,
+  maxRoleMentionsPerMessage,
   replyExcerptMaxLength,
   welcomeWaveBody,
   type ChatMessage,
@@ -37,13 +38,16 @@ import {
   type MessageMention,
   type MessageMentionInput,
   type MessageReactionState,
+  type RoleSummary,
   type RoomSummary
 } from "@voxly/shared";
 import { requireUser } from "./auth/sessions.js";
 import { all, one, run, type VoxlyDatabase } from "./db/database.js";
 import {
   hasPermission,
+  permissionsFor,
   requireRoomAccess,
+  serverRoles,
   roomEntrantIds,
   roomReaderIds,
   serverPresenceUser,
@@ -118,6 +122,13 @@ const mentionSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("here"),
+    id: z.string().uuid().optional(),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive()
+  }),
+  z.object({
+    kind: z.literal("role"),
+    roleId: z.string().uuid(),
     id: z.string().uuid().optional(),
     start: z.number().int().nonnegative(),
     end: z.number().int().positive()
@@ -383,7 +394,7 @@ export function registerMessageRoutes(context: RouteContext) {
 
     const sender = serverPresenceUser(database.sqlite, room.serverId, user.id);
     if (!sender) return reply.code(403).send({ error: "server_forbidden" });
-    const mentions = prepareMentions(database.sqlite, io, room, body.body, body.mentions);
+    const mentions = prepareMentions(database.sqlite, io, room, user.id, body.body, body.mentions);
     if (!mentions) return reply.code(400).send({ error: "invalid_mentions" });
     const message: ChatMessage = {
       kind: "message",
@@ -535,7 +546,7 @@ export function registerMessageRoutes(context: RouteContext) {
     }
 
     const room = roomById(database.sqlite, roomId)!;
-    const mentions = prepareMentions(database.sqlite, io, room, body.body, body.mentions, current);
+    const mentions = prepareMentions(database.sqlite, io, room, user.id, body.body, body.mentions, current);
     if (!mentions) return reply.code(400).send({ error: "invalid_mentions" });
     const editedAt = new Date().toISOString();
     run(database.sqlite, "update messages set body = ?, edited_at = ?, mentions = ? where id = ?", [
@@ -837,11 +848,20 @@ export function publicMessages(sqlite: DatabaseSync, rows: MessageRow[]): ChatMe
   const targets = new Map(
     [...people].map(([serverId, userIds]) => [serverId, mentionTargets(sqlite, serverId, [...userIds])])
   );
+  // A Server's Roles are read once per page, and only when a Role is mentioned.
+  const roleTargets = new Map<string, Map<string, RoleSummary>>();
+  rows.forEach((row, index) => {
+    if (roleTargets.has(row.serverId)) return;
+    if (![...parsed[index].mentions, ...parsed[index].replyToMentions].some((mention) => mention.kind === "role"))
+      return;
+    roleTargets.set(row.serverId, new Map(serverRoles(sqlite, row.serverId).map((role) => [role.id, role])));
+  });
   return rows.map((row, index) => {
     const serverTargets = targets.get(row.serverId) ?? new Map<string, MentionTarget>();
+    const serverRoleTargets = roleTargets.get(row.serverId) ?? new Map<string, RoleSummary>();
     return messageFromRow(row, {
-      mentions: resolveMentions(parsed[index].mentions, serverTargets),
-      replyToMentions: resolveMentions(parsed[index].replyToMentions, serverTargets),
+      mentions: resolveMentions(parsed[index].mentions, serverTargets, serverRoleTargets),
+      replyToMentions: resolveMentions(parsed[index].replyToMentions, serverTargets, serverRoleTargets),
       reactions: reactions.get(row.id) ?? []
     });
   });
@@ -1022,8 +1042,22 @@ function mentionTargets(sqlite: DatabaseSync, serverId: string, userIds: string[
 }
 
 /** Names resolve on read, so a rename or a Deleted account is reflected without rewriting the message. */
-function resolveMentions(mentions: MessageMention[], targets: Map<string, MentionTarget>): MessageMention[] {
+function resolveMentions(
+  mentions: MessageMention[],
+  targets: Map<string, MentionTarget>,
+  roles: Map<string, RoleSummary>
+): MessageMention[] {
   return mentions.map((mention) => {
+    if (mention.kind === "role") {
+      const role = roles.get(mention.roleId);
+      return {
+        ...mention,
+        roleName: role?.name ?? null,
+        roleColor: role?.color ?? null,
+        roleKind: role?.kind ?? null,
+        roleDeleted: !role
+      };
+    }
     if (mention.kind !== "person") return mention;
     const target = targets.get(mention.userId);
     return {
@@ -1039,12 +1073,18 @@ function prepareMentions(
   sqlite: DatabaseSync,
   io: RouteContext["io"],
   room: RoomSummary,
+  authorId: string,
   body: string,
   inputs: MessageMentionInput[],
   previous?: ChatMessage
 ): MessageMention[] | null {
   if (!validMentionRanges(body, inputs)) return null;
-  if (inputs.filter((input) => input.kind !== "person").length > maxCollectiveMentionsPerMessage) return null;
+  if (
+    inputs.filter((input) => input.kind === "everyone" || input.kind === "here").length >
+    maxCollectiveMentionsPerMessage
+  )
+    return null;
+  if (inputs.filter((input) => input.kind === "role").length > maxRoleMentionsPerMessage) return null;
   const occurrenceIds = inputs.flatMap((input) => (input.id ? [input.id] : []));
   if (new Set(occurrenceIds).size !== occurrenceIds.length) return null;
   // An invisible member is reported to everyone else as offline, so @here
@@ -1064,17 +1104,47 @@ function prepareMentions(
   const entrants = room.isPrivate ? roomEntrantIds(sqlite, room) : null;
   const people = entrants ? members.filter((person) => entrants.has(person.userId)) : members;
   const result: MessageMention[] = [];
+  let roles: RoleSummary[] | undefined;
+  let mayMentionAll: boolean | undefined;
   for (const input of inputs) {
     const retained = input.id
       ? previous?.mentions.find(
           (mention) =>
             mention.id === input.id &&
             mention.kind === input.kind &&
-            (mention.kind !== "person" || (input.kind === "person" && mention.userId === input.userId))
+            (mention.kind !== "person" || (input.kind === "person" && mention.userId === input.userId)) &&
+            (mention.kind !== "role" || (input.kind === "role" && mention.roleId === input.roleId))
         )
       : undefined;
     if (retained) {
-      result.push({ ...retained, start: input.start, end: input.end });
+      // What a read resolved about a Role is not stored: it is resolved again on every read.
+      const { roleName: _name, roleColor: _color, roleKind: _kind, roleDeleted: _deleted, ...stored } = retained;
+      result.push({ ...stored, start: input.start, end: input.end });
+      continue;
+    }
+    if (input.kind === "role") {
+      const role = (roles ??= serverRoles(sqlite, room.serverId)).find((candidate) => candidate.id === input.roleId);
+      // `@everyone` has its own label; any other Role needs its switch on, or
+      // Manage roles, which may Mention every Role.
+      if (!role || role.kind === "everyone") return null;
+      if (
+        !role.mentionable &&
+        !(mayMentionAll ??= permissionsFor(sqlite, room.serverId, authorId).includes("manageRoles"))
+      )
+        return null;
+      const holders = new Set(
+        all<{ userId: string }>(sqlite, "select user_id as userId from member_roles where role_id = ?", [role.id]).map(
+          (row) => row.userId
+        )
+      );
+      result.push({
+        ...input,
+        id: input.id ?? crypto.randomUUID(),
+        nickname: "",
+        mentionCode: "",
+        authorDeleted: false,
+        recipientIds: people.filter((person) => holders.has(person.userId)).map((person) => person.userId)
+      });
       continue;
     }
     if (input.kind === "person") {

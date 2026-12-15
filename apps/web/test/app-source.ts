@@ -32,7 +32,7 @@ const declarations: Array<[string, string]> = [
   ["src/components/shell/SidebarMenus.tsx", "openSidebarMenuFromPointer"],
   ["src/components/shell/AppChrome.tsx", "AppChrome"],
   ["src/components/shell/ChannelRail.tsx", "ChannelRail"],
-  ["src/components/shell/ChannelRail.tsx", "ChannelDeleteControl"],
+  ["src/components/shell/ChannelRail.tsx", "ChannelActionsControl"],
   ["src/components/shell/SidebarMenus.tsx", "memberActionMenuHeight"],
   ["src/components/shell/SidebarMenus.tsx", "MemberActionMenu"],
   ["src/components/shell/SidebarMenus.tsx", "MemberMoveSubmenu"],

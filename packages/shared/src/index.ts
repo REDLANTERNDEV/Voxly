@@ -370,7 +370,7 @@ export interface AuditLogDetails {
   muted?: boolean;
   deafened?: boolean;
   /** Which parts of a Role an edit changed. */
-  changes?: Array<"name" | "color" | "separate" | "permissions">;
+  changes?: Array<"name" | "color" | "separate" | "mentionable" | "permissions">;
   added?: Permission[];
   removed?: Permission[];
   maxUses?: number | null;
@@ -457,10 +457,16 @@ export interface RoleSummary {
   /** What the Role itself carries, not expanded: `administrator` is listed alone. */
   permissions: Permission[];
   kind: RoleKind | null;
+  /**
+   * Whether any member may Mention this Role. Holders of Manage roles may
+   * Mention every Role whatever this says. Never true for `@everyone`, which is
+   * mentioned by its own collective label.
+   */
+  mentionable: boolean;
 }
 
 /** What a Role edit may change; anything left out stays as it is. */
-export type RoleChange = Partial<Pick<RoleSummary, "name" | "color" | "separate" | "permissions">>;
+export type RoleChange = Partial<Pick<RoleSummary, "name" | "color" | "separate" | "permissions" | "mentionable">>;
 
 /**
  * A Server's Roles, highest first, with what they make the asking member: the
@@ -1200,16 +1206,39 @@ export interface ClientToServerEvents {
 export type ServerNotificationMute = { mode: "enabled" } | { mode: "until"; until: string } | { mode: "indefinite" };
 export type NotificationMuteRequest =
   { mode: "enabled" } | { mode: "timed"; durationMinutes: 15 | 60 | 180 | 480 | 1440 } | { mode: "indefinite" };
+/**
+ * What a member is told about new messages: every one, only those that Mention
+ * them, or none. It governs sounds and desktop alerts; a mute governs the
+ * unread marker. A Mention always counts unless the level is `nothing`.
+ */
+export const notificationLevels = ["all", "mentions", "nothing"] as const;
+export type NotificationLevel = (typeof notificationLevels)[number];
+/** A channel's own level, or `server` to follow its Server's. */
+export type RoomNotificationLevel = NotificationLevel | "server";
 export interface RoomUnreadState {
   roomId: string;
   unreadCount: number;
+  /** Unread messages past the cursor whose frozen Mention recipients include this Account. */
+  mentionCount: number;
   lastReadSequence: number;
   latestSequence: number;
+  level: RoomNotificationLevel;
+  mute: ServerNotificationMute;
 }
 export interface ServerNotificationState {
   serverId: string;
   mute: ServerNotificationMute;
+  level: NotificationLevel;
   rooms: RoomUnreadState[];
+}
+/** Either part may be left out; what is left out stays as it is. */
+export interface ServerNotificationSettingsRequest {
+  mute?: NotificationMuteRequest;
+  level?: NotificationLevel;
+}
+export interface RoomNotificationSettingsRequest {
+  mute?: NotificationMuteRequest;
+  level?: RoomNotificationLevel;
 }
 export interface NotificationStateResponse {
   serverTime: string;
@@ -2272,7 +2301,8 @@ export const chatEmojiCatalog: readonly ChatEmojiEntry[] = chatEmojiGroups.flatM
 export const maxMessageReactionKinds = 8;
 export const chatEmojiSet: ReadonlySet<string> = new Set(chatEmojiCatalog.map(([emoji]) => emoji));
 
-export type MentionTarget = { kind: "person"; userId: string } | { kind: "everyone" | "here" };
+export type MentionTarget =
+  { kind: "person"; userId: string } | { kind: "everyone" | "here" } | { kind: "role"; roleId: string };
 export type MessageMentionInput = MentionTarget & { id?: string; start: number; end: number };
 export type MessageMention = MessageMentionInput & {
   /** Stable occurrence identity: a new collective label gets a new snapshot. */
@@ -2282,7 +2312,18 @@ export type MessageMention = MessageMentionInput & {
   authorDeleted: boolean;
   /** Frozen on creation; used only for presentation, never authorization. */
   recipientIds: string[];
+  /**
+   * A Role Mention's live name, resolved at read time: null while the Role
+   * keeps its seeded name (each client words it) or once it is deleted.
+   */
+  roleName?: string | null;
+  roleColor?: RoleColor | null;
+  roleKind?: RoleKind | null;
+  roleDeleted?: boolean;
 };
+
+/** At most this many Role Mentions in one message, apart from the collective labels. */
+export const maxRoleMentionsPerMessage = 5;
 export interface MessageReaction {
   emoji: string;
   userIds: string[];
@@ -2311,7 +2352,8 @@ export function validMentionRanges(body: string, mentions: MessageMentionInput[]
     )
       return false;
     const text = body.slice(mention.start, mention.end);
-    if (mention.kind !== "person" && text !== `@${mention.kind}`) return false;
+    if ((mention.kind === "everyone" || mention.kind === "here") && text !== `@${mention.kind}`) return false;
+    if (mention.kind === "role" && text.length < 2) return false;
     previousEnd = mention.end;
   }
   return true;
@@ -2324,12 +2366,17 @@ export function rewriteMentionLabels(body: string, mentions: MessageMention[]) {
   const rewritten: MessageMention[] = [];
   for (const mention of mentions) {
     result += body.slice(offset, mention.start);
+    // A Role keeps the label it was written with until it has a name of its own.
     const label =
-      mention.kind !== "person"
-        ? `@${mention.kind}`
-        : mention.authorDeleted
-          ? `@#${mention.mentionCode}`
-          : `@${mention.nickname}`;
+      mention.kind === "role"
+        ? mention.roleName && !mention.roleDeleted
+          ? `@${mention.roleName}`
+          : body.slice(mention.start, mention.end)
+        : mention.kind !== "person"
+          ? `@${mention.kind}`
+          : mention.authorDeleted
+            ? `@#${mention.mentionCode}`
+            : `@${mention.nickname}`;
     const start = result.length;
     result += label;
     rewritten.push({ ...mention, start, end: result.length });

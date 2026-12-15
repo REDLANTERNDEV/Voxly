@@ -53,10 +53,24 @@ _Avoid_: Support ticket, Membership removal request
 ### Messages and external content
 
 **Mention**:
-A selected reference to a person, every active member (`@everyone`), or the
-members online when the message was sent (`@here`). A person's Mention refers
-to their identity even when their nickname changes.
+A selected reference to a person, a Role, every active member (`@everyone`), or
+the members online when the message was sent (`@here`). Who it reaches is frozen
+when it is sent, and only among people who can read the channel. A person's
+Mention refers to their identity even when their nickname changes.
 _Avoid_: Tag, username
+
+**Mention count**:
+How many unread messages in a channel Mention you. It is the only number a
+Server's icon or a channel row shows; any other unread message is a pill
+(ADR-0043).
+_Avoid_: Unread count (that counts every message), ping count
+
+**Notification level**:
+What a member is told about new messages in a Server or one of its text
+channels: All messages, Only mentions, or Nothing. A channel follows its
+Server's unless it has its own. It governs sounds and alerts, not the unread
+pill, which a mute hides.
+_Avoid_: Notification mode, alert setting
 
 **Mention code**:
 A stable short identifier for one Membership, shown beside its nickname to

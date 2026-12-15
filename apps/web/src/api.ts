@@ -697,7 +697,7 @@ export function advanceRoomReadState(roomId: string, throughSequence: number) {
 }
 export function updateServerNotificationSettings(
   serverId: string,
-  setting: import("@voxly/shared").NotificationMuteRequest
+  setting: import("@voxly/shared").ServerNotificationSettingsRequest
 ) {
   return request<import("@voxly/shared").NotificationStateResponse>(
     `/api/servers/${encodeURIComponent(serverId)}/notification-settings`,
@@ -705,6 +705,15 @@ export function updateServerNotificationSettings(
       method: "PATCH",
       body: JSON.stringify(setting)
     }
+  );
+}
+export function updateRoomNotificationSettings(
+  roomId: string,
+  setting: import("@voxly/shared").RoomNotificationSettingsRequest
+) {
+  return request<import("@voxly/shared").NotificationStateResponse>(
+    `/api/rooms/${encodeURIComponent(roomId)}/notification-settings`,
+    { method: "PATCH", body: JSON.stringify(setting) }
   );
 }
 

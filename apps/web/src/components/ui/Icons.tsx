@@ -314,6 +314,14 @@ export function BellIcon() {
     </svg>
   );
 }
+/** The bell struck through: notifications for something are muted. */
+export function BellOffIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 10a6 6 0 0 1 12 0v4l2 3H4l2-3zM10 20h4M4 4l16 16" />
+    </svg>
+  );
+}
 export function HomeIcon() {
   return (
     <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">

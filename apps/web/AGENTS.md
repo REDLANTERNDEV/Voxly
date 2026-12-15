@@ -718,8 +718,12 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   Actual voice participants and text-room unread badges remain visible.
 - Channel names read at body size in the rail's muted colour beside their
   prefix glyph, brightening to the rail foreground on hover, selection and
-  unread. Unread also takes a heavier weight and a pill at the rail's edge, in
-  addition to the count. Category labels are small uppercase with the chevron
+  unread. Unread also takes a heavier weight and a pill at the rail's edge; the
+  red count beside it is Mentions only, and a muted channel is dimmed. Inside
+  the row sit a bell (mute or unmute that text channel, for every reader) and,
+  for Manage channels holders, a gear opening the channel's menu; they follow
+  the row rule below. Right-clicking a text channel works for every reader:
+  Mark as read, Mute, Notification settings, then a manager's own actions. Category labels are small uppercase with the chevron
   after the name; owners get an always-visible "+" that creates a channel in
   that category, and the category ellipsis follows the row rule (hover or focus
   on a fine pointer, always shown on a coarse one). Voice participants hang
@@ -1023,8 +1027,12 @@ tests complement that check; they do not replace it for geometry-sensitive UI.
 - Read cursors are private Account-wide state persisted by the server. Clear
   only a successfully loaded channel in a visible, focused window, through its
   delivered sequence watermark. Reconnect snapshots never replay message cues.
-- Server badges sum channel unread counts and display at most `9+`; accessible
-  labels expose the full count. Notification mutes hide the Server badge and
-  suppress message sounds/desktop alerts while preserving channel counts.
+- A Server's badge and a channel row's badge count Mentions only, display at
+  most `9+`, and expose the full count to screen readers. Any other unread
+  message is a pill at the rail's edge, on a Server icon only for a Server not
+  on screen (ADR-0043). Keep these rules in `lib/serverNotifications.ts`.
+- A mute (Server or channel) hides the pill and silences ordinary messages but
+  never a Mention; only the Notification level Nothing hides the number and
+  silences Mentions. The level decides sounds and desktop alerts.
 - Timed mutes use server time. Expiry/unmute restores unread badges without
   replaying alerts. Personal notification mutes do not change voice moderation.

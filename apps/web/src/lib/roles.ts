@@ -233,7 +233,7 @@ export function withRoleHeld(roleIds: readonly string[] | undefined, roleId: str
 export function withRoleChanged(
   roles: readonly RoleSummary[],
   roleId: string,
-  change: Partial<Pick<RoleSummary, "name" | "color" | "separate" | "permissions">>
+  change: Partial<Pick<RoleSummary, "name" | "color" | "separate" | "permissions" | "mentionable">>
 ): RoleSummary[] {
   return roles.map((role) => (role.id === roleId ? { ...role, ...change } : role));
 }

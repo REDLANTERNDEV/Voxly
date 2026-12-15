@@ -6,7 +6,7 @@ import { messageContentSegments } from "../../lib/messageEmbeds.js";
 import { ChatDialog } from "./ChatDialog.js";
 import { useServerRoles } from "../../app/serverRolesContext.js";
 import { RoleLabels } from "../../components/ui/RoleLabels.js";
-import { heldRoles } from "../../lib/roles.js";
+import { heldRoles, roleDisplayName } from "../../lib/roles.js";
 
 export function MessageBody({
   body,
@@ -72,6 +72,27 @@ export function MessageBody({
         const member =
           mention.kind === "person" ? members.find((person) => person.userId === mention.userId) : undefined;
         const deleted = mention.authorDeleted;
+        if (mention.kind === "role") {
+          // The Role as it is now, if this Server still has it; else as the message was read.
+          const role = serverRoles.find((candidate) => candidate.id === mention.roleId);
+          const name = role
+            ? roleDisplayName(role, t)
+            : mention.roleDeleted
+              ? t("chat.deletedRole")
+              : mention.roleName
+                ? mention.roleName
+                : piece.text.replace(/^@/, "");
+          const color = role ? role.color : (mention.roleColor ?? null);
+          return (
+            <span
+              className="message-mention message-role-mention"
+              key={index}
+              style={color ? { color, backgroundColor: `color-mix(in oklab, ${color} 18%, transparent)` } : undefined}
+            >
+              @{name}
+            </span>
+          );
+        }
         const label =
           mention.kind !== "person"
             ? `@${mention.kind}`

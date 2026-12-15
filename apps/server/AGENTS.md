@@ -508,7 +508,10 @@ before changing it.
   from active Memberships and live connections when the label is introduced;
   preserve retained labels' recipients on edit and never replay notifications.
   Resolve names on read and anonymize generated labels for Deleted accounts.
-  A message carries at most 50 Mentions and 2 collective labels, because each
+  A Role Mention is accepted for a Role of this Server other than `@everyone`
+  when the Role is `mentionable` or the author holds Manage roles; its
+  recipients are the Role's active human holders who can read the channel.
+  A message carries at most 50 Mentions, 2 collective labels and 5 Role Mentions, because each
   collective label stores its own recipient snapshot; resolve a message's
   person Mentions in one lookup, not one per label.
 - Mention codes are persisted once per Membership with a Server-scoped unique
@@ -729,3 +732,8 @@ response shape, and realtime tests for authoritative state and audience scope.
   sockets after persistence. Message deletion invalidates the Server's summaries.
 - Notification mutes are separate from owner voice mute/deafen. Store expiration
   using server time; expiry preserves unread messages and replays no alerts.
+- Each room reports a `mentionCount`, counted from the recipients frozen on its
+  messages' Mentions, never recomputed from current membership (ADR-0043).
+- A Server's Notification level lives on the Membership; a text channel's own
+  level and mute in `room_notification_settings`, deleted with the channel.
+  Both endpoints accept partial changes and answer with the Account's snapshot.

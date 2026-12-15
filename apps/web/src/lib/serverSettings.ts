@@ -67,5 +67,5 @@ export function serverMenuItems(server: ServerStanding | undefined): ServerMenuI
 
 /** The server menu's height before it is measured: its own items, then the notification rows. */
 export function serverMenuHeight(itemCount: number) {
-  return 100 + itemCount * 40;
+  return 140 + itemCount * 40;
 }

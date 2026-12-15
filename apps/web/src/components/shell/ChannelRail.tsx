@@ -1,4 +1,4 @@
-import type { PresenceUser, RoomSummary } from "@voxly/shared";
+import type { NotificationMuteRequest, PresenceUser, RoomNotificationLevel, RoomSummary } from "@voxly/shared";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../api.js";
 import { serverPath } from "../../app/navigation.js";
@@ -14,6 +14,8 @@ import { ChannelNameDialog, ConfirmDialog } from "../../components/ui/Dialogs.js
 import {
   CameraIcon,
   ChevronIcon,
+  BellIcon,
+  BellOffIcon,
   GearIcon,
   HashIcon,
   LockIcon,
@@ -37,6 +39,8 @@ import { voiceChannelActivation } from "../../lib/voiceChannelActivation.js";
 import { sidebarVoiceStatusKeys, sidebarVoiceStatusLabelKeys } from "../../lib/voiceControls.js";
 import { DEFAULT_VOLUME_PERCENT } from "../../lib/voiceVolume.js";
 import { ContextMenu } from "../ContextMenu.js";
+import { roomOwnMute, unreadBadge } from "../../lib/serverNotifications.js";
+import { NotificationMenuItems } from "./NotificationMenuItems.js";
 import { LiveStreamPopover } from "../LiveStreamPopover.js";
 import { InviteQuickAction } from "../../features/invites/InviteQuickAction.js";
 import {
@@ -74,7 +78,9 @@ type ChannelRailProps = Pick<
   | "socketState"
   | "t"
   | "theme"
-  | "unreadByRoom"
+  | "roomIndicators"
+  | "roomNotificationStates"
+  | "serverNotificationTime"
   | "user"
   | "voiceModeration"
   | "voiceSnapshots"
@@ -108,6 +114,8 @@ type ChannelRailProps = Pick<
     | "onVoiceModeration"
     | "onWatchLive"
     | "onMoveMember"
+    | "onRoomNotificationSettingsChange"
+    | "onMarkRoomRead"
   > & {
     actionMenu: SidebarActionMenuController;
     onRequestNickname: (user: PresenceUser, returnFocus: HTMLButtonElement | null) => void;
@@ -181,23 +189,40 @@ export function ChannelRail(props: ChannelRailProps) {
     ...props.categories.map((category) => ({ id: category.id, name: category.name }))
   ];
   const renderRoom = (room: RoomSummary, actions: ChannelRoomActions) => {
-    const actionMenuHeight = channelActionMenuHeight();
     // A channel's own actions reach only channels the holder can enter, as the
     // server checks: a Listed one they may only read offers none.
-    const actionControl =
-      canManageChannels && room.canEnter ? (
-        <ChannelDeleteControl
-          actionMenu={props.actionMenu}
-          room={room}
-          categories={categoryChoices}
-          actions={actions}
-          disabled={props.rooms.text.length + props.rooms.voice.length <= 1}
-          onRename={(trigger) => setRenameTarget({ room, trigger })}
-          onAccess={(trigger) => setAccessTarget({ room, trigger })}
-          onRequest={() => setDeleteTarget(room)}
-          t={props.t}
-        />
-      ) : null;
+    const manage = canManageChannels && room.canEnter;
+    const indicator = props.roomIndicators[room.id];
+    const notificationState = props.roomNotificationStates[room.id];
+    // Notification controls are for text channels the member can read.
+    const notifications: ChannelNotificationControls | undefined =
+      room.kind === "text" && notificationState
+        ? {
+            muted: roomOwnMute(notificationState, props.serverNotificationTime),
+            level: notificationState.level,
+            canMarkRead: notificationState.latestSequence > notificationState.lastReadSequence,
+            onMute: (mute) => void props.onRoomNotificationSettingsChange(room.id, { mute }).catch(() => undefined),
+            onLevel: (level) => void props.onRoomNotificationSettingsChange(room.id, { level }).catch(() => undefined),
+            onMarkRead: () => void props.onMarkRoomRead(room.id).catch(() => undefined)
+          }
+        : undefined;
+    const actionMenuHeight = channelActionMenuHeight({ notifications: Boolean(notifications), manage });
+    const hasMenu = manage || Boolean(notifications);
+    const actionControl = hasMenu ? (
+      <ChannelActionsControl
+        actionMenu={props.actionMenu}
+        room={room}
+        categories={categoryChoices}
+        actions={actions}
+        manage={manage}
+        notifications={notifications}
+        disabled={props.rooms.text.length + props.rooms.voice.length <= 1}
+        onRename={(trigger) => setRenameTarget({ room, trigger })}
+        onAccess={(trigger) => setAccessTarget({ room, trigger })}
+        onRequest={() => setDeleteTarget(room)}
+        t={props.t}
+      />
+    ) : null;
     const rowData = {
       "data-drop-room": room.id,
       "data-drop-category-id": room.categoryId ?? "",
@@ -207,11 +232,11 @@ export function ChannelRail(props: ChannelRailProps) {
     if (room.kind === "text") {
       return (
         <div
-          className={`channel-row ${props.unreadByRoom[room.id] ? "is-unread" : ""}`}
+          className={`channel-row ${indicator?.unread ? "is-unread" : ""} ${indicator?.muted ? "is-muted" : ""}`}
           key={room.id}
           {...rowData}
           onContextMenu={
-            canManageChannels
+            hasMenu
               ? (event) =>
                   openSidebarMenuFromPointer(event, props.actionMenu, `channel:${room.id}`, 220, actionMenuHeight)
               : undefined
@@ -226,8 +251,17 @@ export function ChannelRail(props: ChannelRailProps) {
               <HashIcon />
             </span>
             <ChannelLabel room={room} t={props.t} />
-            {props.unreadByRoom[room.id] ? (
-              <span className="badge unread-badge">{props.unreadByRoom[room.id]}</span>
+            {indicator?.mentions ? (
+              <span className="badge unread-badge mention-badge">
+                <span aria-hidden="true">{unreadBadge(indicator.mentions)}</span>
+                <span className="sr-only">
+                  {props.t(indicator.mentions === 1 ? "channel.mention" : "channel.mentions", {
+                    count: indicator.mentions
+                  })}
+                </span>
+              </span>
+            ) : indicator?.unread ? (
+              <span className="sr-only">{props.t("channel.unread")}</span>
             ) : (
               <span />
             )}
@@ -250,7 +284,7 @@ export function ChannelRail(props: ChannelRailProps) {
           className="channel-row"
           {...rowData}
           onContextMenu={
-            canManageChannels
+            hasMenu
               ? (event) =>
                   openSidebarMenuFromPointer(event, props.actionMenu, `channel:${room.id}`, 220, actionMenuHeight)
               : undefined
@@ -626,17 +660,39 @@ export function ChannelRail(props: ChannelRailProps) {
   );
 }
 
-/** Five 40px rows (Rename, Channel access, Move up, Move down, Delete), the category picker, and padding. */
-function channelActionMenuHeight() {
-  return 274;
+/**
+ * 40px rows and padding: a text channel's own three (Mark as read, Mute,
+ * Notification settings) for everyone, then a manager's five (Rename, Channel
+ * access, Move up, Move down, Delete) and the category picker.
+ */
+export function channelActionMenuHeight(input: { notifications: boolean; manage: boolean }) {
+  return 34 + (input.notifications ? 160 : 0) + (input.manage ? 240 : 0);
 }
 
-export function ChannelDeleteControl({
+/** A text channel's own notification controls, for the member looking at it. */
+export interface ChannelNotificationControls {
+  /** Muted by its own setting; a muted Server is changed from the server menu. */
+  muted: boolean;
+  level: RoomNotificationLevel;
+  canMarkRead: boolean;
+  onMute(request: NotificationMuteRequest): void;
+  onLevel(level: RoomNotificationLevel): void;
+  onMarkRead(): void;
+}
+
+/**
+ * The icons inside a channel row and the menu they and a right-click open.
+ * The bell mutes a text channel for whoever looks at it; the gear, for Manage
+ * channels holders only, opens the same menu with the channel's own actions.
+ */
+export function ChannelActionsControl({
   actionMenu,
   room,
   categories,
   actions,
   disabled,
+  manage,
+  notifications,
   onRequest,
   onRename,
   onAccess,
@@ -647,6 +703,8 @@ export function ChannelDeleteControl({
   categories: Array<{ id: string | null; name: string }>;
   actions: ChannelRoomActions;
   disabled: boolean;
+  manage: boolean;
+  notifications?: ChannelNotificationControls;
   onRequest: () => void;
   onRename?: (trigger: HTMLButtonElement | null) => void;
   onAccess?: (trigger: HTMLButtonElement | null) => void;
@@ -654,96 +712,152 @@ export function ChannelDeleteControl({
 }) {
   const menuKey = `channel:${room.id}`;
   const label = t("room.actionsFor", { channel: room.name });
-  const menuHeight = channelActionMenuHeight();
+  const menuHeight = channelActionMenuHeight({ notifications: Boolean(notifications), manage });
+  if (!manage && !notifications) return null;
   return (
     <>
-      <SidebarMenuTrigger
-        actionMenu={actionMenu}
-        menuKey={menuKey}
-        label={label}
-        menuWidth={220}
-        menuHeight={menuHeight}
-      />
+      <span className="channel-row-icons">
+        {notifications ? (
+          <button
+            className="channel-row-icon"
+            type="button"
+            aria-pressed={notifications.muted}
+            aria-label={t(notifications.muted ? "notify.unmuteChannelFor" : "notify.muteChannelFor", {
+              channel: room.name
+            })}
+            title={t(notifications.muted ? "notify.unmuteChannel" : "notify.muteChannel")}
+            onClick={() => notifications.onMute(notifications.muted ? { mode: "enabled" } : { mode: "indefinite" })}
+          >
+            {notifications.muted ? <BellOffIcon /> : <BellIcon />}
+          </button>
+        ) : null}
+        {manage ? (
+          <SidebarMenuTrigger
+            actionMenu={actionMenu}
+            menuKey={menuKey}
+            label={t("channel.settingsFor", { channel: room.name })}
+            title={t("channel.settings")}
+            className="channel-row-icon"
+            icon={<GearIcon />}
+            menuWidth={220}
+            menuHeight={menuHeight}
+          />
+        ) : null}
+      </span>
       {actionMenu.active?.key === menuKey ? (
         <ContextMenu descriptor={actionMenu.active} label={label} onClose={actionMenu.close}>
-          {onRename ? (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const trigger = actionMenu.active?.trigger ?? null;
-                actionMenu.close();
-                onRename(trigger);
-              }}
-            >
-              {t("channel.rename")}
-            </button>
+          {notifications ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!notifications.canMarkRead}
+                onClick={() => {
+                  actionMenu.close();
+                  notifications.onMarkRead();
+                }}
+              >
+                {t("notify.markRead")}
+              </button>
+              <NotificationMenuItems
+                scope="channel"
+                muted={notifications.muted}
+                level={notifications.level}
+                t={t}
+                onMute={(request) => {
+                  actionMenu.close();
+                  notifications.onMute(request);
+                }}
+                onLevel={(level) => {
+                  actionMenu.close();
+                  notifications.onLevel(level);
+                }}
+              />
+              {manage ? <hr className="context-menu-separator" aria-hidden="true" /> : null}
+            </>
           ) : null}
-          {onAccess ? (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const trigger = actionMenu.active?.trigger ?? null;
-                actionMenu.close();
-                onAccess(trigger);
-              }}
-            >
-              {t("channel.access")}
-            </button>
+          {manage ? (
+            <>
+              {onRename ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const trigger = actionMenu.active?.trigger ?? null;
+                    actionMenu.close();
+                    onRename(trigger);
+                  }}
+                >
+                  {t("channel.rename")}
+                </button>
+              ) : null}
+              {onAccess ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const trigger = actionMenu.active?.trigger ?? null;
+                    actionMenu.close();
+                    onAccess(trigger);
+                  }}
+                >
+                  {t("channel.access")}
+                </button>
+              ) : null}
+              <label className="channel-move-menu-field">
+                <span>{t("channel.moveTo")}</span>
+                <select
+                  className="input"
+                  aria-label={t("channel.moveTo")}
+                  value={room.categoryId ?? ""}
+                  onChange={(event) => {
+                    const categoryId = event.currentTarget.value || null;
+                    actionMenu.close();
+                    if (categoryId !== room.categoryId) actions.moveTo(categoryId);
+                  }}
+                >
+                  {categories.map((category) => (
+                    <option value={category.id ?? ""} key={category.id ?? "uncategorized"}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!actions.canMoveUp}
+                onClick={() => {
+                  actionMenu.close();
+                  actions.moveUp();
+                }}
+              >
+                {t("channel.moveUp")}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!actions.canMoveDown}
+                onClick={() => {
+                  actionMenu.close();
+                  actions.moveDown();
+                }}
+              >
+                {t("channel.moveDown")}
+              </button>
+              <button
+                className="is-danger"
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  actionMenu.close();
+                  onRequest();
+                }}
+              >
+                {t("room.deleteChannel")}
+              </button>
+            </>
           ) : null}
-          <label className="channel-move-menu-field">
-            <span>{t("channel.moveTo")}</span>
-            <select
-              className="input"
-              aria-label={t("channel.moveTo")}
-              value={room.categoryId ?? ""}
-              onChange={(event) => {
-                const categoryId = event.currentTarget.value || null;
-                actionMenu.close();
-                if (categoryId !== room.categoryId) actions.moveTo(categoryId);
-              }}
-            >
-              {categories.map((category) => (
-                <option value={category.id ?? ""} key={category.id ?? "uncategorized"}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!actions.canMoveUp}
-            onClick={() => {
-              actionMenu.close();
-              actions.moveUp();
-            }}
-          >
-            {t("channel.moveUp")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!actions.canMoveDown}
-            onClick={() => {
-              actionMenu.close();
-              actions.moveDown();
-            }}
-          >
-            {t("channel.moveDown")}
-          </button>
-          <button
-            className="is-danger"
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              actionMenu.close();
-              onRequest();
-            }}
-          >
-            {t("room.deleteChannel")}
-          </button>
         </ContextMenu>
       ) : null}
     </>

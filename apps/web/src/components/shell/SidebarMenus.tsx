@@ -1,5 +1,5 @@
 import type { PresenceUser, RoomSummary, VoiceModerationState } from "@voxly/shared";
-import type { CSSProperties, MouseEvent } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { useId, useRef } from "react";
 import type { MemberAction, Translate } from "../../app/types.js";
 import { HeadsetIcon, MicIcon, MoreIcon } from "../../components/ui/Icons.js";
@@ -26,20 +26,29 @@ export function SidebarMenuTrigger({
   menuKey,
   label,
   menuWidth,
-  menuHeight
+  menuHeight,
+  icon,
+  className,
+  title
 }: {
   actionMenu: SidebarActionMenuController;
   menuKey: string;
   label: string;
   menuWidth: number;
   menuHeight: number;
+  /** Replaces the ellipsis, as the gear does in a channel row. */
+  icon?: ReactNode;
+  /** Replaces the ellipsis trigger's own styling. */
+  className?: string;
+  title?: string;
 }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   return (
     <button
       ref={triggerRef}
-      className="sidebar-menu-trigger"
+      className={className ?? "sidebar-menu-trigger"}
       type="button"
+      title={title}
       aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={actionMenu.active?.key === menuKey}
@@ -56,7 +65,7 @@ export function SidebarMenuTrigger({
         });
       }}
     >
-      <MoreIcon />
+      {icon ?? <MoreIcon />}
     </button>
   );
 }

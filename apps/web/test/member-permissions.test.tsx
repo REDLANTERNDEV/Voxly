@@ -23,10 +23,21 @@ const roles: RoleSummary[] = [
     color: null,
     position: 2,
     separate: false,
+    mentionable: false,
     permissions: ["administrator"],
     kind: "admin"
   },
-  { id: "mods", serverId: "s", name: "Mods", color: null, position: 1, separate: false, permissions: [], kind: null },
+  {
+    id: "mods",
+    serverId: "s",
+    name: "Mods",
+    color: null,
+    position: 1,
+    separate: false,
+    mentionable: false,
+    permissions: [],
+    kind: null
+  },
   {
     id: "everyone",
     serverId: "s",
@@ -34,6 +45,7 @@ const roles: RoleSummary[] = [
     color: null,
     position: 0,
     separate: false,
+    mentionable: false,
     permissions: [],
     kind: "everyone"
   }

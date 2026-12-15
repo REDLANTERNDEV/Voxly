@@ -278,7 +278,11 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
           socketState={props.socketState}
           t={props.t}
           theme={props.theme}
-          unreadByRoom={props.unreadByRoom}
+          roomIndicators={props.roomIndicators}
+          roomNotificationStates={props.roomNotificationStates}
+          serverNotificationTime={props.serverNotificationTime}
+          onRoomNotificationSettingsChange={props.onRoomNotificationSettingsChange}
+          onMarkRoomRead={props.onMarkRoomRead}
           user={props.user}
           voiceModeration={props.voiceModeration}
           voiceSnapshots={props.voiceSnapshots}

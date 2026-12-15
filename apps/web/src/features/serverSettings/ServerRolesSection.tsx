@@ -315,6 +315,7 @@ export interface RoleDraft {
   name?: string;
   color?: RoleSummary["color"];
   separate?: boolean;
+  mentionable?: boolean;
   permissions?: Permission[];
 }
 
@@ -331,6 +332,7 @@ export function roleDraftChange(role: RoleSummary, draft: RoleDraft, shownName: 
   }
   if (draft.color !== undefined && draft.color !== role.color) change.color = draft.color;
   if (draft.separate !== undefined && draft.separate !== role.separate) change.separate = draft.separate;
+  if (draft.mentionable !== undefined && draft.mentionable !== role.mentionable) change.mentionable = draft.mentionable;
   if (
     draft.permissions !== undefined &&
     (draft.permissions.length !== role.permissions.length ||
@@ -382,6 +384,7 @@ export function RoleEditor(
     ...role,
     color: draft.color !== undefined ? draft.color : role.color,
     separate: draft.separate ?? role.separate,
+    mentionable: draft.mentionable ?? role.mentionable,
     permissions: draft.permissions ?? role.permissions
   };
   const edit = (next: RoleDraft) => setDraft((current) => ({ ...current, ...next }));
@@ -613,6 +616,26 @@ function RoleDisplayTab(
           <span />
         </button>
       </div>
+      {role.kind === "everyone" ? null : (
+        <div className="server-role-switch">
+          <span aria-hidden="true">{t("roles.mentionable")}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={role.mentionable}
+            aria-label={t("roles.mentionable")}
+            aria-describedby={`role-mentionable-help-${role.id}`}
+            className={`audio-switch ${role.mentionable ? "is-on" : ""}`}
+            disabled={!editable}
+            onClick={() => update({ mentionable: !role.mentionable })}
+          >
+            <span />
+          </button>
+          <p className="small server-role-switch-help" id={`role-mentionable-help-${role.id}`}>
+            {t("roles.mentionableHelp")}
+          </p>
+        </div>
+      )}
       <p className="small" aria-live="polite">
         {nameInvalid ? t("roles.nameLength") : ""}
       </p>

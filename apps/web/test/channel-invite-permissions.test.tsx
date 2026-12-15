@@ -56,7 +56,10 @@ describe("channels and invites on Permissions (ADR-0038, ticket 04)", () => {
   it("gates the rail's channel actions on Manage channels, not ownership", () => {
     const rail = readFileSync("src/components/shell/ChannelRail.tsx", "utf8");
     assert.match(rail, /permissions\.includes\("manageChannels"\)/);
-    assert.match(rail, /const\s+actionControl\s*=\s*canManageChannels\s*&&\s*room\.canEnter\s*\?/);
+    // The gear and a channel's own actions follow Manage channels; the bell and
+    // notification rows are every reader's.
+    assert.match(rail, /const\s+manage\s*=\s*canManageChannels\s*&&\s*room\.canEnter;/);
+    assert.match(rail, /\{manage \? \(\s*<SidebarMenuTrigger/);
     assert.match(rail, /canManage=\{canManageChannels\}/);
   });
 });

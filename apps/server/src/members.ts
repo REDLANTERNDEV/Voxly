@@ -143,9 +143,10 @@ type RoleRow = {
   separate: number;
   permissions: string;
   kind: RoleKind | null;
+  mentionable: number;
 };
 
-const roleColumns = `id, server_id as serverId, name, color, position, separate, permissions, kind`;
+const roleColumns = `id, server_id as serverId, name, color, position, separate, permissions, kind, mentionable`;
 
 /** A stored list read defensively: anything that is not a known Permission is dropped. */
 function parsePermissions(stored: string): Permission[] {
@@ -167,7 +168,8 @@ function toRoleSummary(row: RoleRow): RoleSummary {
     position: row.position,
     separate: Boolean(row.separate),
     permissions: parsePermissions(row.permissions),
-    kind: row.kind
+    kind: row.kind,
+    mentionable: row.kind !== "everyone" && Boolean(row.mentionable)
   };
 }
 

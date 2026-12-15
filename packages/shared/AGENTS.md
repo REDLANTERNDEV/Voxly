@@ -254,7 +254,8 @@ type-check and build, then fail at server start with `ERR_MODULE_NOT_FOUND`.
 - `ChatMessage` always carries `mentions`, `reactionState`, and `pinnedAt`;
   legacy rows read as empty arrays, version zero and no pin. Reply excerpts
   carry rebased Mention metadata rather than guessing targets from their text.
-- `MessageMentionInput` carries a person or collective target and UTF-16 ranges.
+- `MessageMentionInput` carries a person, Role or collective target and UTF-16 ranges.
+  A Role Mention's name and colour are resolved at read time and never stored.
   A selected label's occurrence ID survives editing; creation may omit it and
   receive a server-generated ID. New collective occurrences get new snapshots.
   Resolved Mentions include frozen recipient IDs and live identity/tombstone data.
@@ -305,3 +306,6 @@ and consumption of the changed contract.
   changes are Account-private; message deletion invalidations carry no cursor.
 - Notification mute requests distinguish enabled, timed preset, and indefinite
   modes. Their meaning is message notifications, independent of voice moderation.
+- Each room's unread state carries `mentionCount`, its own `level` (or
+  `server` to follow the Server's) and its own `mute`; the Server carries its
+  `level`. Settings requests may change the mute, the level or both.

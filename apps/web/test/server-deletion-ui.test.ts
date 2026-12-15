@@ -7,7 +7,7 @@ describe("server and channel deletion UI", () => {
   it("keeps the shared server switcher focused on navigation", () => {
     const app = readAppSource();
     const switcher = readFileSync("src/components/ServerSwitcher.tsx", "utf8");
-    const channelRail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelDeleteControl/)?.[0] ?? "";
+    const channelRail = app.match(/function\s+ChannelRail[\s\S]*?\n}\n\nfunction\s+ChannelActionsControl/)?.[0] ?? "";
 
     assert.match(switcher, /id="serverSelect"/);
     assert.doesNotMatch(switcher, /server-create-control/);

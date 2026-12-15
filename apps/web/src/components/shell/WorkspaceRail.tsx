@@ -3,9 +3,9 @@ import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
 import { CloseIcon, GearIcon, DownloadIcon, PlusIcon, SpeakerIcon } from "../ui/Icons.js";
 import { JoinServerDialog } from "../../features/invites/JoinServerDialog.js";
-import { serverNotificationsMuted, serverUnreadCount, unreadBadge } from "../../lib/serverNotifications.js";
+import { serverIndicator, serverNotificationsMuted, unreadBadge } from "../../lib/serverNotifications.js";
+import { NotificationMenuItems } from "./NotificationMenuItems.js";
 import { ContextMenu } from "../ContextMenu.js";
-import { MenuSubmenu } from "../MenuSubmenu.js";
 import { openSidebarMenuFromPointer, type SidebarActionMenuController } from "./SidebarMenus.js";
 import { NavLink } from "../ui/Navigation.js";
 import { serverMark } from "../../lib/inviteJoin.js";
@@ -103,18 +103,27 @@ export function WorkspaceRail({
         <div className="workspace-servers">
           {servers.map((server) => {
             const state = serverNotificationState?.servers.find((state) => state.serverId === server.id);
-            const count = serverUnreadCount(state, serverNotificationTime);
+            // The number is Mentions only; any other unread message is the pill,
+            // which the Server on screen does not need.
+            const indicator = serverIndicator(state, serverNotificationTime);
+            const count = indicator.mentions;
+            const pill = indicator.pill && server.id !== activeServerId;
             const muted = serverNotificationsMuted(state, serverNotificationTime);
             // One menu for the Server, from its icon here and from its name in
             // the channel rail (design decision 14).
             const menuKey = `server-menu:${server.id}`;
             const items = serverMenuItems(server);
             const voice = serverVoiceActivity[server.id];
-            const baseLabel = count ? t("server.unread", { server: server.name, count }) : server.name;
+            const baseLabel = count
+              ? t(count === 1 ? "server.mention" : "server.mentions", { server: server.name, count })
+              : pill
+                ? t("server.unreadMessages", { server: server.name })
+                : server.name;
             const voiceLabel = voice ? t(voice === "self" ? "server.voiceSelf" : "server.voiceOccupied") : "";
             const label = voiceLabel ? `${baseLabel}, ${voiceLabel}` : baseLabel;
             return (
               <div className="workspace-server" key={server.id}>
+                {pill ? <span className="server-unread-pill" aria-hidden="true" /> : null}
                 <button
                   className={`workspace-rail-link server-avatar ${server.id === activeServerId ? "is-active" : ""}`}
                   key={server.id}
@@ -184,41 +193,26 @@ export function WorkspaceRail({
                         {t(serverMenuLabels[item])}
                       </button>
                     ))}
-                    <MenuSubmenu
-                      label={t("server.muteNotifications")}
-                      items={[
-                        { id: "15", label: t("server.mute15m") },
-                        { id: "60", label: t("server.mute1h") },
-                        { id: "180", label: t("server.mute3h") },
-                        { id: "480", label: t("server.mute8h") },
-                        { id: "1440", label: t("server.mute24h") },
-                        { id: "indefinite", label: t("server.muteIndefinite") }
-                      ]}
-                      onSelect={(id) => {
+                    <NotificationMenuItems
+                      scope="server"
+                      muted={muted}
+                      level={state?.level ?? "all"}
+                      t={t}
+                      onMute={(mute) => {
                         actionMenu.close();
                         setError("");
-                        void onServerNotificationSettingsChange(
-                          server.id,
-                          id === "indefinite"
-                            ? { mode: "indefinite" }
-                            : { mode: "timed", durationMinutes: Number(id) as 15 | 60 | 180 | 480 | 1440 }
-                        ).catch(() => setError(t("server.notificationSaveFailed")));
+                        void onServerNotificationSettingsChange(server.id, { mute }).catch(() =>
+                          setError(t("server.notificationSaveFailed"))
+                        );
+                      }}
+                      onLevel={(level) => {
+                        actionMenu.close();
+                        setError("");
+                        void onServerNotificationSettingsChange(server.id, { level }).catch(() =>
+                          setError(t("server.notificationSaveFailed"))
+                        );
                       }}
                     />
-                    {muted ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          actionMenu.close();
-                          setError("");
-                          void onServerNotificationSettingsChange(server.id, { mode: "enabled" }).catch(() =>
-                            setError(t("server.notificationSaveFailed"))
-                          );
-                        }}
-                      >
-                        {t("server.unmuteNotifications")}
-                      </button>
-                    ) : null}
                   </ContextMenu>
                 ) : null}
               </div>

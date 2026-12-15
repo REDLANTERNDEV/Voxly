@@ -22,7 +22,7 @@ describe("requested UI fixes", () => {
 
   it("hides the left voice-row ellipsis from a mouse while preserving row context and keyboard menus", () => {
     const app = readAppSource();
-    const rail = app.match(/function ChannelRail[\s\S]*?\n}\n\nfunction ChannelDeleteControl/)?.[0] ?? "";
+    const rail = app.match(/function ChannelRail[\s\S]*?\n}\n\nfunction ChannelActionsControl/)?.[0] ?? "";
     const styles = readFileSync("src/styles.css", "utf8");
 
     assert.match(rail, /onContextMenu=/);

@@ -478,6 +478,8 @@ function migrate(sqlite: DatabaseSync) {
     );
     create index if not exists idx_room_access_roles_role on room_access_roles (role_id);
   `);
+  // Whether any member may Mention the Role; off until someone switches it on.
+  addColumnIfMissing(sqlite, "roles", "mentionable", "integer not null default 0");
 
   sqlite.exec(`
     create index if not exists idx_server_members_user
@@ -598,6 +600,12 @@ function migrateNotificationState(sqlite: DatabaseSync) {
     addColumnIfMissing(sqlite, "rooms", "message_sequence", "integer not null default 0");
     addColumnIfMissing(sqlite, "server_members", "message_notifications_muted", "integer not null default 0");
     addColumnIfMissing(sqlite, "server_members", "message_notifications_mute_until", "text");
+    addColumnIfMissing(sqlite, "server_members", "message_notification_level", "text not null default 'all'");
+    // A member's own setting for one channel: a level (null follows the Server) and a mute.
+    sqlite.exec(`create table if not exists room_notification_settings (
+      user_id text not null, room_id text not null, level text, muted integer not null default 0, mute_until text,
+      primary key (user_id, room_id)
+    );`);
     sqlite.exec(`create table if not exists room_read_cursors (
       user_id text not null, room_id text not null, last_read_sequence integer not null default 0,
       primary key (user_id, room_id)

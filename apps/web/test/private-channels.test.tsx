@@ -112,6 +112,7 @@ describe("Roles on Channel access (ADR-0038, ticket 07)", () => {
       color: null,
       position: 2,
       separate: false,
+      mentionable: false,
       permissions: ["administrator"],
       kind: null
     },
@@ -122,6 +123,7 @@ describe("Roles on Channel access (ADR-0038, ticket 07)", () => {
       color: null,
       position: 1,
       separate: false,
+      mentionable: false,
       permissions: [],
       kind: null
     },
@@ -132,6 +134,7 @@ describe("Roles on Channel access (ADR-0038, ticket 07)", () => {
       color: null,
       position: 0,
       separate: false,
+      mentionable: false,
       permissions: [],
       kind: "everyone"
     }

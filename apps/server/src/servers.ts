@@ -633,6 +633,7 @@ export function registerServerRoutes(context: RouteContext) {
     database.sqlite.exec("begin immediate");
     try {
       run(database.sqlite, "delete from room_read_cursors where room_id = ?", [roomId]);
+      run(database.sqlite, "delete from room_notification_settings where room_id = ?", [roomId]);
       run(database.sqlite, "delete from room_access where room_id = ?", [roomId]);
       run(database.sqlite, "delete from room_access_roles where room_id = ?", [roomId]);
       run(database.sqlite, "delete from messages where room_id = ?", [roomId]);
@@ -676,6 +677,11 @@ export function registerServerRoutes(context: RouteContext) {
       run(
         database.sqlite,
         "delete from room_read_cursors where room_id in (select id from rooms where server_id = ?)",
+        [serverId]
+      );
+      run(
+        database.sqlite,
+        "delete from room_notification_settings where room_id in (select id from rooms where server_id = ?)",
         [serverId]
       );
       run(database.sqlite, "delete from room_access where room_id in (select id from rooms where server_id = ?)", [
