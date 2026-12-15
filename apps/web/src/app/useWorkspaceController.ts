@@ -167,7 +167,21 @@ export function useWorkspaceController({
     }),
     [activeRooms]
   );
-  const voiceRoomIds = useMemo(() => roomGroups.voice.map((room) => room.id), [roomGroups.voice]);
+  // Every loaded Server's voice rooms, not only the viewed one's: the workspace
+  // rail badges each Server by who is in its voice channels. The server already
+  // pushes those rosters to every member who may read the channel; this only
+  // asks for the starting copy. Keyed on the ids so a switch asks nothing again.
+  const voiceRoomKey = useMemo(
+    () =>
+      Object.values(channelsByServer)
+        .flatMap((channels) => channels.rooms)
+        .filter((room) => room.kind === "voice")
+        .map((room) => room.id)
+        .sort()
+        .join(","),
+    [channelsByServer]
+  );
+  const voiceRoomIds = useMemo(() => (voiceRoomKey ? voiceRoomKey.split(",") : []), [voiceRoomKey]);
   // The text channel a switch to each other Server would open, the same choice
   // `selectServer` makes, so its history can be fetched before the click.
   const landingRoomIds = useMemo(
@@ -678,6 +692,7 @@ export function useWorkspaceController({
     currentRoom,
     roomGroups,
     voiceRoomIds,
+    channelsByServer,
     landingRoomIds,
     /** Every Server the member belongs to, as one comma-separated key that changes only with the list. */
     serverIds,

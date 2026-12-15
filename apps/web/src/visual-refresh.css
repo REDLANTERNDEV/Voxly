@@ -4150,7 +4150,7 @@ select {
 }
 .server-unread-badge {
   position: absolute;
-  top: -5px;
+  bottom: -5px;
   right: -6px;
   background: var(--danger);
   color: white;
@@ -4165,6 +4165,35 @@ select {
   font-weight: 700;
   line-height: 1;
   pointer-events: none;
+}
+/* Voice on a Server: green when the member is in one of its voice channels,
+   graphite when somebody else is. Top-right, so it never meets the unread
+   count below it. The glyph takes the rail colour on green, which keeps it
+   readable on both themes' `--success`. */
+.server-voice-badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--rail-bg, var(--surface));
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.server-voice-badge .ui-icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.4;
+}
+.server-voice-badge.is-self {
+  background: var(--success);
+  color: var(--rail-bg, var(--surface));
+}
+.server-voice-badge.is-occupied {
+  background: #20252c;
+  color: #f2f5f8;
 }
 
 /* Keep controls inside the composer and allow scrolling without a visible scrollbar. */

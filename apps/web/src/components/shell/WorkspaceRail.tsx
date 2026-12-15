@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
-import { CloseIcon, GearIcon, DownloadIcon, PlusIcon } from "../ui/Icons.js";
+import { CloseIcon, GearIcon, DownloadIcon, PlusIcon, SpeakerIcon } from "../ui/Icons.js";
 import { JoinServerDialog } from "../../features/invites/JoinServerDialog.js";
 import { serverNotificationsMuted, serverUnreadCount, unreadBadge } from "../../lib/serverNotifications.js";
 import { ContextMenu } from "../ContextMenu.js";
@@ -9,6 +9,7 @@ import { MenuSubmenu } from "../MenuSubmenu.js";
 import { openSidebarMenuFromPointer, type SidebarActionMenuController } from "./SidebarMenus.js";
 import { NavLink } from "../ui/Navigation.js";
 import { serverMark } from "../../lib/inviteJoin.js";
+import type { ServerVoiceActivity } from "../../lib/serverVoiceActivity.js";
 import { serverMenuHeight, serverMenuItems, type ServerMenuItem } from "../../lib/serverSettings.js";
 
 type WorkspaceRailProps = Pick<
@@ -24,6 +25,8 @@ type WorkspaceRailProps = Pick<
 > &
   Pick<ShellActions, "onNavigate" | "onSelectServer" | "onServerNotificationSettingsChange"> & {
     actionMenu: SidebarActionMenuController;
+    /** Each Server's voice badge; a quiet Server is absent. */
+    serverVoiceActivity: Readonly<Record<string, ServerVoiceActivity>>;
     onOpenSettings: () => void;
     onCloseDrawer: () => void;
     /** Carries out one of the server menu's own items for that Server. */
@@ -39,6 +42,7 @@ const serverMenuLabels = {
 
 export function WorkspaceRail({
   activeServerId,
+  serverVoiceActivity,
   servers,
   rooms,
   roomHistory,
@@ -105,14 +109,18 @@ export function WorkspaceRail({
             // the channel rail (design decision 14).
             const menuKey = `server-menu:${server.id}`;
             const items = serverMenuItems(server);
+            const voice = serverVoiceActivity[server.id];
+            const baseLabel = count ? t("server.unread", { server: server.name, count }) : server.name;
+            const voiceLabel = voice ? t(voice === "self" ? "server.voiceSelf" : "server.voiceOccupied") : "";
+            const label = voiceLabel ? `${baseLabel}, ${voiceLabel}` : baseLabel;
             return (
               <div className="workspace-server" key={server.id}>
                 <button
                   className={`workspace-rail-link server-avatar ${server.id === activeServerId ? "is-active" : ""}`}
                   key={server.id}
                   type="button"
-                  title={server.name}
-                  aria-label={count ? t("server.unread", { server: server.name, count }) : server.name}
+                  title={voiceLabel ? `${server.name}, ${voiceLabel}` : server.name}
+                  aria-label={label}
                   aria-current={server.id === activeServerId ? "page" : undefined}
                   aria-busy={switching === server.id}
                   disabled={switching !== null}
@@ -149,6 +157,11 @@ export function WorkspaceRail({
                   {count ? (
                     <span className="server-unread-badge" aria-hidden="true">
                       {unreadBadge(count)}
+                    </span>
+                  ) : null}
+                  {voice ? (
+                    <span className={`server-voice-badge is-${voice}`} aria-hidden="true">
+                      <SpeakerIcon />
                     </span>
                   ) : null}
                 </button>

@@ -272,6 +272,7 @@ export function App() {
         voiceNoticeRevision: forceLeaveNotice?.revision ?? 0,
         visualTargets: audio.voice.visualTargets,
         voiceSnapshots: audio.voice.voiceSnapshots,
+        channelsByServer: workspace.channelsByServer,
         callStarts: audio.voice.callStarts,
         musicQueues,
         remoteStreams: audio.voice.remoteStreams,

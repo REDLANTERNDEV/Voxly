@@ -20,6 +20,7 @@ import { SettingsDialog, type SettingsSection } from "./SettingsDialog.js";
 import type { SidebarActionMenuController } from "./SidebarMenus.js";
 import { VoiceDock } from "./VoiceDock.js";
 import { selfPresenceState } from "../../lib/presenceChoice.js";
+import { serverVoiceActivities } from "../../lib/serverVoiceActivity.js";
 import { StageActionsContext } from "./StageMemberActions.js";
 import { WorkspaceRail } from "./WorkspaceRail.js";
 import { ServerSettingsWindow } from "../../features/serverSettings/ServerSettingsWindow.js";
@@ -72,6 +73,11 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
       })
     });
   }, []);
+  const { channelsByServer, voiceSnapshots, activeVoiceRoomId } = props;
+  const serverVoiceActivity = useMemo(
+    () => serverVoiceActivities(channelsByServer, voiceSnapshots, activeVoiceRoomId),
+    [channelsByServer, voiceSnapshots, activeVoiceRoomId]
+  );
   const actionMenu = useMemo<SidebarActionMenuController>(
     () => ({
       active: activeActionMenu,
@@ -211,6 +217,7 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
           serverNotificationError={props.serverNotificationError}
           onServerNotificationSettingsChange={props.onServerNotificationSettingsChange}
           activeServerId={props.activeServerId}
+          serverVoiceActivity={serverVoiceActivity}
           rooms={props.rooms}
           roomHistory={props.roomHistory}
           servers={props.servers}

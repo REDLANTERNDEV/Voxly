@@ -66,6 +66,7 @@ describe("desktop UX polish", () => {
       actionMenu: { active: null, open() {}, close() {} },
       async onServerNotificationSettingsChange() {},
       activeServerId: "",
+      serverVoiceActivity: {},
       servers: [],
       rooms: { text: [], voice: [] },
       roomHistory: {},

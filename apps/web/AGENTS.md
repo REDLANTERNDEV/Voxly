@@ -245,6 +245,15 @@ requirement.
   opens alongside the channel drawer with an explicit close control. The active server
   name remains visible in the channel rail header, as the button that opens the
   server menu.
+- A Server's icon in the workspace rail carries a speaker badge at its
+  top-right, clear of the unread count at its bottom-right: `--success` green while the
+  member is in one of that Server's voice channels, graphite while somebody
+  else is, and none otherwise (`lib/serverVoiceActivity.ts`). It reads only the
+  voice channels in that Server's own channel list, whose rosters the server
+  sends only to members who may read the channel, so a Hidden channel never
+  lights it. A Bot alone is not somebody in voice. The client asks for every
+  loaded Server's rosters, not just the viewed one's, and the icon's
+  accessible name says which of the two it is.
 - **The server menu** (design decision 14) opens from the Server's name in the
   channel rail and from a right-click, Context Menu key or Shift+F10 on its
   icon in the workspace rail: one menu, keyed `server-menu:<id>`, rendered by

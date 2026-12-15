@@ -1566,6 +1566,16 @@ h3 {
   color: var(--warn);
 }
 
+/* A letter avatar is a picture, not text: a drag across messages or the member
+   list selects the names and words beside it, never the initial. */
+.avatar,
+.call-avatar,
+.channel-access-avatar,
+.server-avatar {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .message-meta {
   align-items: baseline;
   display: flex;

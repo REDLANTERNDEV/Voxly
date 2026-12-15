@@ -30,6 +30,7 @@ import type { TimeFormatPreference } from "../lib/timeFormat.js";
 import type { MicrophoneTestError } from "../lib/useMicrophoneTest.js";
 import { type VoiceControls } from "../lib/voiceControls.js";
 import { type PeerConnectionState } from "../lib/voiceNegotiation.js";
+import type { ChannelsByServer } from "../lib/serverChannels.js";
 import type { VisualSubscriptionResult } from "../lib/voiceRecovery.js";
 import { type RemoteStreamState } from "../lib/voiceStreams.js";
 import type { AppConfigResponse, ServerSummary } from "../types.js";
@@ -87,6 +88,8 @@ export interface ShellModel {
   voiceNoticeRevision: number;
   visualTargets: VisualTarget[];
   voiceSnapshots: Record<string, VoiceSnapshot>;
+  /** Every loaded Server's channel list, which the workspace rail's voice badges read. */
+  channelsByServer: ChannelsByServer;
   /** When each room's running Call began, on this browser's monotonic clock. */
   callStarts: Record<string, number>;
   /**
