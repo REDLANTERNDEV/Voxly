@@ -31,6 +31,7 @@ import {
   validMentionRanges,
   rewriteMentionLabels,
   maxRoleMentionsPerMessage,
+  seededRoleNames,
   replyExcerptMaxLength,
   welcomeWaveBody,
   type ChatMessage,
@@ -48,7 +49,6 @@ import {
   permissionsFor,
   requireRoomAccess,
   serverRoles,
-  roomEntrantIds,
   roomReaderIds,
   serverPresenceUser,
   visiblyOnlineUserIds
@@ -1069,6 +1069,17 @@ function resolveMentions(
   });
 }
 
+/**
+ * Every label a Role Mention may carry: `@` and the Role's name. A Role still
+ * unnamed is worded by each client in its own language, as `roleDisplayName`
+ * does on the web, so any of those wordings is its name.
+ */
+function roleMentionLabels(role: RoleSummary): string[] {
+  if (role.name !== null) return [`@${role.name}`];
+  const names: readonly string[] = role.kind === "admin" ? seededRoleNames.admin : seededRoleNames.recruiter;
+  return names.map((name) => `@${name}`);
+}
+
 function prepareMentions(
   sqlite: DatabaseSync,
   io: RouteContext["io"],
@@ -1098,11 +1109,11 @@ function prepareMentions(
        and users.banned_at is null and users.deleted_at is null and users.is_bot = 0`,
     [room.serverId]
   );
-  // In a Private channel a Mention reaches only those who may enter it, so
-  // neither a person nor @everyone can be told about a conversation they
-  // cannot read (ADR-0037).
-  const entrants = room.isPrivate ? roomEntrantIds(sqlite, room) : null;
-  const people = entrants ? members.filter((person) => entrants.has(person.userId)) : members;
+  // In a Private channel a Mention reaches only those who may read it — its
+  // entrants, and in a Listed one every member, who reads it view-only — so
+  // nobody is told about a conversation they cannot read (ADR-0037).
+  const readers = room.isPrivate ? roomReaderIds(sqlite, room) : null;
+  const people = readers ? members.filter((person) => readers.has(person.userId)) : members;
   const result: MessageMention[] = [];
   let roles: RoleSummary[] | undefined;
   let mayMentionAll: boolean | undefined;
@@ -1132,6 +1143,8 @@ function prepareMentions(
         !(mayMentionAll ??= permissionsFor(sqlite, room.serverId, authorId).includes("manageRoles"))
       )
         return null;
+      // The label is the Role's name, or a seeded Role's name in any language.
+      if (!roleMentionLabels(role).includes(body.slice(input.start, input.end))) return null;
       const holders = new Set(
         all<{ userId: string }>(sqlite, "select user_id as userId from member_roles where role_id = ?", [role.id]).map(
           (row) => row.userId

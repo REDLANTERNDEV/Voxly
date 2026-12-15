@@ -162,6 +162,11 @@ export function ChannelRail(props: ChannelRailProps) {
     null
   );
   const [deleteError, setDeleteError] = useState("");
+  const [notificationError, setNotificationError] = useState("");
+  const saveNotifications = (save: Promise<unknown>) => {
+    setNotificationError("");
+    void save.catch(() => setNotificationError(props.t("server.notificationSaveFailed")));
+  };
   const [moveTarget, setMoveTarget] = useState<RoomSummary | null>(null);
   const [joiningRoomId, setJoiningRoomId] = useState<string | null>(null);
   const activateVoiceRoom = (room: RoomSummary) => {
@@ -201,8 +206,9 @@ export function ChannelRail(props: ChannelRailProps) {
             muted: roomOwnMute(notificationState, props.serverNotificationTime),
             level: notificationState.level,
             canMarkRead: notificationState.latestSequence > notificationState.lastReadSequence,
-            onMute: (mute) => void props.onRoomNotificationSettingsChange(room.id, { mute }).catch(() => undefined),
-            onLevel: (level) => void props.onRoomNotificationSettingsChange(room.id, { level }).catch(() => undefined),
+            onMute: (mute) => saveNotifications(props.onRoomNotificationSettingsChange(room.id, { mute })),
+            onLevel: (level) => saveNotifications(props.onRoomNotificationSettingsChange(room.id, { level })),
+            // A failed Mark as read leaves the badge, which says so; the next visit retries.
             onMarkRead: () => void props.onMarkRoomRead(room.id).catch(() => undefined)
           }
         : undefined;
@@ -239,6 +245,25 @@ export function ChannelRail(props: ChannelRailProps) {
             hasMenu
               ? (event) =>
                   openSidebarMenuFromPointer(event, props.actionMenu, `channel:${room.id}`, 220, actionMenuHeight)
+              : undefined
+          }
+          // The keyboard's way to the menu a right-click opens, for every
+          // reader: the row's link takes focus, and the key bubbles here.
+          onKeyDown={
+            hasMenu
+              ? (event) => {
+                  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+                  event.preventDefault();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  props.actionMenu.open({
+                    key: `channel:${room.id}`,
+                    x: rect.right - 220,
+                    y: rect.bottom + 4,
+                    menuWidth: 220,
+                    menuHeight: actionMenuHeight,
+                    trigger: null
+                  });
+                }
               : undefined
           }
         >
@@ -575,9 +600,9 @@ export function ChannelRail(props: ChannelRailProps) {
         <span>{props.t("settings.open")}</span>
       </button>
       {props.mobileStatus}
-      {deleteError ? (
+      {deleteError || notificationError ? (
         <p className="error-text" aria-live="polite">
-          {deleteError}
+          {deleteError || notificationError}
         </p>
       ) : null}
       {accessTarget ? (
@@ -742,7 +767,20 @@ export function ChannelActionsControl({
             menuWidth={220}
             menuHeight={menuHeight}
           />
-        ) : null}
+        ) : (
+          // Without the gear a mouse right-clicks and a keyboard uses the
+          // Context Menu key; a touchscreen has neither, so it gets this,
+          // always in the markup and shown only to a coarse pointer.
+          <SidebarMenuTrigger
+            actionMenu={actionMenu}
+            menuKey={menuKey}
+            label={t("notify.channelOptionsFor", { channel: room.name })}
+            title={t("notify.channelOptions")}
+            className="channel-row-icon channel-row-touch-menu"
+            menuWidth={220}
+            menuHeight={menuHeight}
+          />
+        )}
       </span>
       {actionMenu.active?.key === menuKey ? (
         <ContextMenu descriptor={actionMenu.active} label={label} onClose={actionMenu.close}>

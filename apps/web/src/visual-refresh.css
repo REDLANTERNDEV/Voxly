@@ -4691,8 +4691,14 @@ select {
 .rail .channel-row:has(.channel-row-icons) .channel-item {
   padding-right: calc(6px + var(--channel-icon-count, 1) * 26px);
 }
-.rail .channel-row:has(.channel-row-icons > :nth-child(2)) {
+.rail .channel-row:has(.channel-row-icons > :nth-child(2):not(.channel-row-touch-menu)) {
   --channel-icon-count: 2;
+}
+/* A member without the gear opens the menu by right-click or the Context Menu
+   key; this trigger is the touchscreen's way in, rendered always and shown
+   only to a coarse pointer. */
+.channel-row-touch-menu {
+  display: none;
 }
 .channel-row {
   position: relative;
@@ -4710,6 +4716,12 @@ select {
   }
   .rail .channel-row:has(.channel-row-icons) .channel-item {
     padding-right: calc(6px + var(--channel-icon-count, 1) * 38px);
+  }
+  .channel-row-touch-menu {
+    display: inline-flex;
+  }
+  .rail .channel-row:has(.channel-row-icons > :nth-child(2)) {
+    --channel-icon-count: 2;
   }
 }
 

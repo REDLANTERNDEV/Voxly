@@ -77,7 +77,8 @@ export function useChatController({
   setRoomHistory,
   markRead
 }: {
-  markRead(roomId: string, throughSequence: number): Promise<void>;
+  /** Null until the read state the visit shows has loaded; see `useServerNotifications`. */
+  markRead: ((roomId: string, throughSequence: number) => Promise<void>) | null;
   user: PublicUser | null;
   route: Route;
   currentRoom: RoomSummary | undefined;
@@ -215,7 +216,13 @@ export function useChatController({
   }, []);
   useEffect(() => {
     const accountId = user?.id;
-    if (!accountId || route.name !== "text" || currentRoom?.id !== route.roomId || historicalRoomId === route.roomId)
+    if (
+      !accountId ||
+      !markRead ||
+      route.name !== "text" ||
+      currentRoom?.id !== route.roomId ||
+      historicalRoomId === route.roomId
+    )
       return;
     const through = loadedWatermarks[route.roomId];
     if (

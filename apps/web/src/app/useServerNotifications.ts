@@ -17,6 +17,7 @@ import { notifyFor, roomIndicators, roomStates } from "../lib/serverNotification
 export function useServerNotifications(user: PublicUser | null, serverIds: string) {
   const [snapshot, setSnapshot] = useState<NotificationStateResponse | null>(null);
   const [error, setError] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [clock, setClock] = useState(Date.now);
   const refreshRef = useRef<() => void>(() => undefined);
   const stateRef = useRef<{ userId: string; snapshot: NotificationStateResponse; offset: number } | null>(null);
@@ -54,11 +55,13 @@ export function useServerNotifications(user: PublicUser | null, serverIds: strin
             if (disposed || requested !== version) continue;
             stateRef.current = { userId, snapshot: next, offset: Date.parse(next.serverTime) - Date.now() };
             setSnapshot(next);
+            setLoadedFor(userId);
             setClock(Date.now());
             setError(false);
           } catch {
             if (disposed) return;
             setError(true);
+            setLoadedFor(userId);
             clearTimeout(retry);
             retry = setTimeout(invalidate, 5_000);
           }
@@ -187,7 +190,13 @@ export function useServerNotifications(user: PublicUser | null, serverIds: strin
     snapshot,
     error,
     refresh,
-    markRead,
+    /**
+     * Null until this Account's read state has been asked for: a visit holds
+     * off marking its channel read until then, so the NEW divider and the
+     * new-messages bar can take where the unread messages began. A failed
+     * read counts, so the cursor still moves while the snapshot is retried.
+     */
+    markRead: userId && loadedFor === userId ? markRead : null,
     markRoomRead,
     setServerSettings,
     setRoomSettings,

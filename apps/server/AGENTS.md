@@ -508,9 +508,15 @@ before changing it.
   from active Memberships and live connections when the label is introduced;
   preserve retained labels' recipients on edit and never replay notifications.
   Resolve names on read and anonymize generated labels for Deleted accounts.
+  Every Mention reaches only people who can read the channel
+  (`roomReaderIds`): in a Hidden channel its entrants, in a Listed one every
+  member, since a Listed channel is readable view-only by all (ADR-0037).
   A Role Mention is accepted for a Role of this Server other than `@everyone`
   when the Role is `mentionable` or the author holds Manage roles; its
   recipients are the Role's active human holders who can read the channel.
+  Its label must be `@` and the Role's name; a Role still unnamed may carry any
+  wording a client gives it (`seededRoleNames`), so keep that list and the
+  web's `role.admin` and `role.recruiter` translations the same.
   A message carries at most 50 Mentions, 2 collective labels and 5 Role Mentions, because each
   collective label stores its own recipient snapshot; resolve a message's
   person Mentions in one lookup, not one per label.

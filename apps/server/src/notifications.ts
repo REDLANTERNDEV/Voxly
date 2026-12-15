@@ -5,7 +5,9 @@ import {
   type NotificationStateResponse,
   type RoomNotificationLevel,
   type ServerNotificationMute,
-  type RoomUnreadState
+  type RoomUnreadState,
+  notificationMuteMinutes,
+  type NotificationMuteMinutes
 } from "@voxly/shared";
 import { requireUser } from "./auth/sessions.js";
 import { activeServerMembership, requireRoomAccess, roomAccess } from "./members.js";
@@ -32,7 +34,11 @@ const muteRequestSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("indefinite") }),
   z.object({
     mode: z.literal("timed"),
-    durationMinutes: z.union([z.literal(15), z.literal(60), z.literal(180), z.literal(480), z.literal(1440)])
+    durationMinutes: z
+      .number()
+      .refine((minutes): minutes is NotificationMuteMinutes =>
+        (notificationMuteMinutes as readonly number[]).includes(minutes)
+      )
   })
 ]);
 

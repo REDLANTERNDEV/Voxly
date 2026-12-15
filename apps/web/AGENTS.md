@@ -723,7 +723,10 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   the row sit a bell (mute or unmute that text channel, for every reader) and,
   for Manage channels holders, a gear opening the channel's menu; they follow
   the row rule below. Right-clicking a text channel works for every reader:
-  Mark as read, Mute, Notification settings, then a manager's own actions. Category labels are small uppercase with the chevron
+  Mark as read, Mute, Notification settings, then a manager's own actions. The
+  Context Menu key or Shift+F10 on the row opens the same menu, and a reader
+  without the gear has a menu trigger rendered always and shown only to a
+  coarse pointer, so the menu has a keyboard and a touch way in for everyone. Category labels are small uppercase with the chevron
   after the name; owners get an always-visible "+" that creates a channel in
   that category, and the category ellipsis follows the row rule (hover or focus
   on a fine pointer, always shown on a coarse one). Voice participants hang
@@ -876,7 +879,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   and name — both draw the same `ChannelAccessFields`. A channel chosen private
   there is created private in the same request, never created public and
   changed after; the move menu offers only channels the member can enter, and
-  the Mention picker in a private channel offers only people with access.
+  the Mention picker in a private channel offers only those who can read it
+  (`canMemberRead`): entrants, and in a Listed channel every member.
   On a private channel the viewer can enter, the right member panel lists only
   those with access (`channelAudience`) under "Members with access", and follows
   the access as the room list refreshes. A Listed channel the viewer only reads
@@ -1024,9 +1028,23 @@ tests complement that check; they do not replace it for geometry-sensitive UI.
 
 ## Server Message Notifications
 
-- Read cursors are private Account-wide state persisted by the server. Clear
-  only a successfully loaded channel in a visible, focused window, through its
-  delivered sequence watermark. Reconnect snapshots never replay message cues.
+- Read cursors are private Account-wide state persisted by the server. A visit
+  clears only a successfully loaded channel in a visible, focused window,
+  through its delivered sequence watermark, and not before the notification
+  snapshot has loaded (or failed), so the unread markers below can take where
+  the unread run began. An explicit Mark as read — the channel menu or the
+  new-messages bar — is the member's own say-so and moves the cursor through
+  the channel's latest sequence in the snapshot, whether or not it was loaded.
+  Reconnect snapshots never replay message cues.
+- Arriving in a text channel with unread messages takes its read cursor and
+  unread count once, before the visit marks it read, and again on returning to
+  the window while the cursor is behind. A red divider with the first unread
+  message's long date and a "NEW" tag sits before the first unread message not
+  the reader's own; it stays until they leave the channel. A bar under the
+  header says "N new messages since <time>" in the member's clock preference,
+  or only the count when that message is not on the page; clicking it jumps
+  there (loading context if needed) and it leaves once the divider has been in
+  view or on Mark as read. Keep its wording in `lib/unreadMarkers.ts`.
 - A Server's badge and a channel row's badge count Mentions only, display at
   most `9+`, and expose the full count to screen readers. Any other unread
   message is a pill at the rail's edge, on a Server icon only for a Server not

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PresenceUser, RoleSummary } from "@voxly/shared";
 import { mentionOptions } from "../src/lib/chatInteractions.js";
-import { unreadDividerIndex } from "../src/lib/messages.js";
+import { unreadDividerIndex } from "../src/lib/unreadMarkers.js";
 
 const person = (userId: string, nickname: string): PresenceUser => ({
   userId,

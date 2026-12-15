@@ -55,7 +55,8 @@ _Avoid_: Support ticket, Membership removal request
 **Mention**:
 A selected reference to a person, a Role, every active member (`@everyone`), or
 the members online when the message was sent (`@here`). Who it reaches is frozen
-when it is sent, and only among people who can read the channel. A person's
+when it is sent, and only among people who can read the channel — in a Listed
+channel that is every member, entrant or not. A person's
 Mention refers to their identity even when their nickname changes.
 _Avoid_: Tag, username
 

@@ -13,9 +13,9 @@ import {
   formatMessageTimestamp,
   isMessageListNearBottom,
   messageListUpdateAction,
-  unreadDividerIndex,
   wavedNotices
 } from "../../lib/messages.js";
+import { unreadBarText, unreadDividerIndex, unreadEntry, type UnreadEntry } from "../../lib/unreadMarkers.js";
 import { composerDrafts } from "../../lib/composerDrafts.js";
 import { messageListIds, type OutboxEntry } from "../../lib/messageOutbox.js";
 import { requestSettingsSection } from "../../lib/settingsNavigation.js";
@@ -26,7 +26,7 @@ import { PinnedMessages } from "./PinnedMessages.js";
 import { copySelectedMessages, trimMentionDraft } from "../../lib/chatInteractions.js";
 import { useAutoHeight } from "./useAutoHeight.js";
 import { ReplyQuote } from "./ReplyQuote.js";
-import { canMemberEnter } from "../../lib/memberDirectory.js";
+import { canMemberRead } from "../../lib/memberDirectory.js";
 import {
   reconcileMentionContent,
   reconcileReplyIdentity,
@@ -75,13 +75,6 @@ type TextRoomProps = Pick<
     onMarkRoomRead(roomId: string): Promise<void>;
   };
 
-/** Where the reader's unread run began when they arrived, and how long it was. */
-type UnreadEntry = { lastReadSequence: number; count: number };
-
-function unreadEntry(state: RoomUnreadState): UnreadEntry {
-  return { lastReadSequence: state.lastReadSequence, count: state.unreadCount };
-}
-
 export function TextRoomScreen(props: TextRoomProps) {
   // This screen is rebuilt per channel, so a Draft is picked back up from memory.
   const [kept] = useState(() => (props.currentRoom ? composerDrafts.read(props.user.id, props.currentRoom.id) : null));
@@ -126,7 +119,7 @@ export function TextRoomScreen(props: TextRoomProps) {
   const currentRoom = props.currentRoom;
   const serverRoles = useServerRoles();
   const mentionMembers = currentRoom
-    ? props.serverMembers.filter((member) => canMemberEnter(currentRoom, member, serverRoles))
+    ? props.serverMembers.filter((member) => canMemberRead(currentRoom, member, serverRoles))
     : props.serverMembers;
   useEffect(() => {
     if (roomId) composerDrafts.write(userId, roomId, { body: draft, mentions: draftMentions, replyTo: replyTarget });
@@ -254,13 +247,7 @@ export function TextRoomScreen(props: TextRoomProps) {
   const unreadSince = firstUnread
     ? formatMessageTimestamp(firstUnread.createdAt, props.language, new Date(), props.timeFormat)
     : null;
-  const unreadBarText = !entry
-    ? ""
-    : unreadSince === null
-      ? props.t("chat.newMessagesCount", { count: entry.count })
-      : entry.count === 1
-        ? props.t("chat.newMessageSince", { time: unreadSince })
-        : props.t("chat.newMessagesSince", { count: entry.count, time: unreadSince });
+  const unreadText = unreadBarText(entry, unreadSince, props.t);
 
   // Highlighting rather than only scrolling: in a dense room the jump alone
   // leaves the reader hunting for which line they were sent to.
@@ -328,7 +315,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 else listRef.current?.scrollTo({ top: 0, behavior: "smooth" });
               }}
             >
-              {unreadBarText}
+              {unreadText}
             </button>
             <button
               className="chat-unread-bar-read"
@@ -338,7 +325,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 if (roomId) void props.onMarkRoomRead(roomId).catch(() => setError(props.t("chat.actionFailed")));
               }}
             >
-              {props.t("chat.markAsRead")}
+              {props.t("notify.markRead")}
             </button>
           </div>
         ) : null}

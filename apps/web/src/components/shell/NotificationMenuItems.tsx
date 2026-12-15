@@ -1,15 +1,25 @@
-import type { NotificationLevel, NotificationMuteRequest, RoomNotificationLevel } from "@voxly/shared";
+import {
+  notificationMuteMinutes,
+  type NotificationLevel,
+  type NotificationMuteMinutes,
+  type NotificationMuteRequest,
+  type RoomNotificationLevel
+} from "@voxly/shared";
 import type { Translate } from "../../app/types.js";
 import { MenuSubmenu } from "../MenuSubmenu.js";
 
+const muteLabels = {
+  15: "server.mute15m",
+  60: "server.mute1h",
+  180: "server.mute3h",
+  480: "server.mute8h",
+  1440: "server.mute24h"
+} as const satisfies Record<NotificationMuteMinutes, string>;
+
 const mutePresets = [
-  { id: "15", key: "server.mute15m" },
-  { id: "60", key: "server.mute1h" },
-  { id: "180", key: "server.mute3h" },
-  { id: "480", key: "server.mute8h" },
-  { id: "1440", key: "server.mute24h" },
-  { id: "indefinite", key: "server.muteIndefinite" }
-] as const;
+  ...notificationMuteMinutes.map((minutes) => ({ id: String(minutes), key: muteLabels[minutes] })),
+  { id: "indefinite", key: "server.muteIndefinite" } as const
+];
 
 const levelKeys = {
   server: "notify.levelServer",
@@ -21,7 +31,7 @@ const levelKeys = {
 export function muteRequest(id: string): NotificationMuteRequest {
   return id === "indefinite"
     ? { mode: "indefinite" }
-    : { mode: "timed", durationMinutes: Number(id) as 15 | 60 | 180 | 480 | 1440 };
+    : { mode: "timed", durationMinutes: Number(id) as NotificationMuteMinutes };
 }
 
 /**

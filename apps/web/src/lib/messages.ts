@@ -45,19 +45,6 @@ export function formatDividerDate(value: string, language: string) {
   return new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(value));
 }
 
-/**
- * Where the unread divider goes: before the first message past the read
- * cursor the channel had when the reader arrived, never before their own.
- * -1 when that message is not on the page.
- */
-export function unreadDividerIndex(
-  messages: ReadonlyArray<Pick<ChatMessage, "sequence" | "userId">>,
-  lastReadSequence: number,
-  userId: string
-) {
-  return messages.findIndex((message) => message.sequence > lastReadSequence && message.userId !== userId);
-}
-
 /** How long a pause still reads as the same breath of conversation. */
 export const messageGroupWindowMs = 7 * 60 * 1000;
 

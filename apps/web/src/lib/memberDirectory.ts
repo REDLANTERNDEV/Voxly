@@ -148,6 +148,19 @@ export function channelAudience<T extends Pick<PresenceUser, "userId" | "role" |
   return members.filter((member) => canMemberEnter(room, member, roles));
 }
 
+/**
+ * Whether a member may read a channel: anyone who may enter it, and in a
+ * Listed one every member, who reads it view-only (ADR-0037). A Mention reaches
+ * exactly these, so the Mention picker offers exactly these.
+ */
+export function canMemberRead(
+  room: Pick<RoomSummary, "isPrivate" | "listed" | "accessUserIds" | "accessRoleIds">,
+  member: Pick<PresenceUser, "userId" | "role" | "roleIds" | "isBot">,
+  roles: readonly RoleSummary[] = []
+) {
+  return (room.isPrivate && room.listed) || canMemberEnter(room, member, roles);
+}
+
 export function canMemberEnter(
   room: Pick<RoomSummary, "isPrivate" | "accessUserIds" | "accessRoleIds">,
   member: Pick<PresenceUser, "userId" | "role" | "roleIds" | "isBot">,

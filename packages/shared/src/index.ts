@@ -1204,8 +1204,11 @@ export interface ClientToServerEvents {
 
 /** Personal message notifications; unrelated to owner-enforced voice moderation. */
 export type ServerNotificationMute = { mode: "enabled" } | { mode: "until"; until: string } | { mode: "indefinite" };
+/** How long a timed mute of a Server or channel may last, in minutes. */
+export const notificationMuteMinutes = [15, 60, 180, 480, 1440] as const;
+export type NotificationMuteMinutes = (typeof notificationMuteMinutes)[number];
 export type NotificationMuteRequest =
-  { mode: "enabled" } | { mode: "timed"; durationMinutes: 15 | 60 | 180 | 480 | 1440 } | { mode: "indefinite" };
+  { mode: "enabled" } | { mode: "timed"; durationMinutes: NotificationMuteMinutes } | { mode: "indefinite" };
 /**
  * What a member is told about new messages: every one, only those that Mention
  * them, or none. It governs sounds and desktop alerts; a mute governs the
@@ -2322,6 +2325,14 @@ export type MessageMention = MessageMentionInput & {
   roleDeleted?: boolean;
 };
 
+/**
+ * What a seeded Role is called while it keeps no name of its own, in every
+ * interface language. Clients word it in theirs, so a Role Mention's label may
+ * be any of these; the server accepts no other text for it. The web's
+ * `role.admin` and `role.recruiter` translations must stay in this list.
+ */
+export const seededRoleNames = { admin: ["Admin"], recruiter: ["Recruiter", "Davetçi"] } as const;
+
 /** At most this many Role Mentions in one message, apart from the collective labels. */
 export const maxRoleMentionsPerMessage = 5;
 export interface MessageReaction {
@@ -2353,6 +2364,7 @@ export function validMentionRanges(body: string, mentions: MessageMentionInput[]
       return false;
     const text = body.slice(mention.start, mention.end);
     if ((mention.kind === "everyone" || mention.kind === "here") && text !== `@${mention.kind}`) return false;
+    // The server also holds a Role's label to that Role's name.
     if (mention.kind === "role" && text.length < 2) return false;
     previousEnd = mention.end;
   }
