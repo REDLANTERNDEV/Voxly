@@ -226,9 +226,11 @@ export function MemberPanel({
     <aside className="member-panel">
       <div className="member-panel-toolbar">
         <strong>{t(scopedToChannel ? "channel.accessMembers" : "common.members")}</strong>
-        <span>
-          {countPeople(groupedMembers.online)} {t("common.online").toLocaleLowerCase()}
-        </span>
+        {countPeople(groupedMembers.online) > 0 ? (
+          <span>
+            {countPeople(groupedMembers.online)} {t("common.online").toLocaleLowerCase()}
+          </span>
+        ) : null}
       </div>
       <label className="member-panel-search">
         <span className="sr-only">{t("member.search")}</span>
@@ -262,18 +264,15 @@ export function MemberPanel({
           {renderMembers(group.members, true)}
         </section>
       ))}
-      {/* Online stays while it holds anyone, or while nobody has loaded yet. */}
-      {onlineGroups.rest.length > 0 || onlineGroups.groups.length === 0 ? (
+      {/* Online appears only while someone is in it; an empty list shows
+          just Offline and its count. */}
+      {onlineGroups.rest.length > 0 ? (
         <section className="member-section">
           <div className="member-section-head">
             <span className="label">{t("common.online")}</span>
             <span className="badge">{countPeople(onlineGroups.rest)}</span>
           </div>
-          {visibleOnline.length === 0 && !normalizedQuery ? (
-            <p className="muted small">{t("room.presenceWaiting")}</p>
-          ) : (
-            renderMembers(onlineGroups.rest, true)
-          )}
+          {renderMembers(onlineGroups.rest, true)}
         </section>
       ) : null}
       {visibleOffline.length > 0 ? (
