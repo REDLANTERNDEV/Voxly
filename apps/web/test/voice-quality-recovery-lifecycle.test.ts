@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import ts from "typescript";
 import { nextCallStart } from "../src/lib/callLength.js";
 import { VoiceQualityController } from "../src/lib/voiceQualityController.js";
-import { iceUsername } from "../src/lib/voiceRecovery.js";
+import { credentialRestartUnproven, iceUsername } from "../src/lib/voiceRecovery.js";
 import {
   advancePeerRecovery,
   initialPeerRecoveryState,
@@ -15,11 +15,12 @@ import {
 
 // Execute the hook's actual callbacks with controlled peer/timer boundaries.
 // These tests cover the orchestration that state-machine-only tests missed.
-function callback(name: string, dependencies: Record<string, unknown>) {
+function callback(name: string, dependencies: Record<string, unknown>, match: "first" | "last" = "last") {
   const source = readFileSync("src/lib/useVoiceMedia.ts", "utf8");
   const file = ts.createSourceFile("useVoiceMedia.ts", source, ts.ScriptTarget.Latest, true);
   let expression = "";
   function visit(node: ts.Node) {
+    if (match === "first" && expression) return;
     if (
       ts.isVariableDeclaration(node) &&
       node.name.getText(file) === name &&
@@ -56,6 +57,8 @@ function harness() {
   const dependencies = {
     voiceDiagnostics: { record: () => undefined },
     iceUsername,
+    credentialRestartUnproven,
+    credentialRestartsRef: { current: new Map<string, unknown>() },
     peersRef,
     peerRecoveryStatesRef,
     peerConnectionTimeoutsRef,
@@ -182,6 +185,28 @@ describe("TURN credential renewal", () => {
     assert.equal(h.rebuilds, 0);
   });
 
+  for (const event of ["peer.oniceconnectionstatechange", "peer.onconnectionstatechange"]) {
+    it(`does not settle on ${event} before the restart replaces the ICE session`, () => {
+      const h = harness();
+      h.recover("member", undefined, "credentials");
+      callback(event, h.dependencies)();
+      assert.equal(h.peerRecoveryStatesRef.current.get("member")?.phase, "restarting");
+      assert.equal(h.timers.size, 1, "the restart deadline still runs");
+      h.expire();
+      assert.equal(h.rebuilds, 1);
+    });
+
+    it(`settles on ${event} once the restart has replaced the ICE session`, () => {
+      const h = harness();
+      h.recover("member", undefined, "credentials");
+      h.peer.currentLocalDescription = { sdp: "v=0\r\na=ice-ufrag:after\r\n" };
+      callback(event, h.dependencies)();
+      assert.notEqual(h.peerRecoveryStatesRef.current.get("member")?.phase, "restarting");
+      h.expire();
+      assert.equal(h.rebuilds, 0);
+    });
+  }
+
   it("settles a connected transport recovery without asking for a new session", () => {
     const h = harness();
     h.recover("member");
@@ -195,6 +220,7 @@ describe("connected peer audio recovery", () => {
     const peer = { restartIce: () => assert.fail("ICE restart cannot restore a stalled remote sender") };
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
+      signalsHeldRef: { current: false },
       socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "a" },
@@ -211,6 +237,7 @@ describe("connected peer audio recovery", () => {
   it("asks the offerer for an ICE restart, not a rebuild, when an answerer loses its route", () => {
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
+      signalsHeldRef: { current: false },
       socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "b" },
@@ -236,6 +263,7 @@ describe("connected peer audio recovery", () => {
     let offers = 0;
     const signals: unknown[] = [];
     const request = callback("requestPeerRecovery", {
+      signalsHeldRef: { current: false },
       socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       userIdRef: { current: "a" },
@@ -553,6 +581,7 @@ describe("recovery signals during a signaling outage", () => {
   it("keeps a restart request for the rejoin instead of sending it into the outage", () => {
     const { signals, socket, unsentSignalsRef } = offline();
     const request = callback("requestPeerRecovery", {
+      signalsHeldRef: { current: false },
       socket,
       unsentSignalsRef,
       roomRef: { current: "room" },
@@ -581,6 +610,7 @@ describe("recovery signals during a signaling outage", () => {
       }
     };
     const sendOffer = callback("sendOffer", {
+      signalsHeldRef: { current: false },
       socket,
       unsentSignalsRef,
       roomRef: { current: "room" },
@@ -622,6 +652,7 @@ describe("recovery signals during a signaling outage", () => {
       ])
     };
     const resend = callback("resendUnsentSignals", {
+      signalsHeldRef: { current: false },
       socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
       roomRef: { current: "room" },
       peersRef,
@@ -648,5 +679,179 @@ describe("recovery signals during a signaling outage", () => {
     const resent = recovery.indexOf("resendUnsentSignalsRef.current()");
     assert.notEqual(resent, -1, "a successful rejoin sends what the outage kept");
     assert.ok(subscribed < resent);
+  });
+});
+
+describe("a restart request the offerer never acts on", () => {
+  it("escalates from the ICE restart request to a rebuild request", () => {
+    const signals: string[] = [];
+    const h = harness();
+    h.peer.connectionState = "disconnected";
+    const requestDependencies = {
+      socket: {
+        connected: true,
+        emit: (_event: string, payload: { signal: { type: string } }) => signals.push(payload.signal.type)
+      },
+      unsentSignalsRef: { current: new Map() },
+      signalsHeldRef: { current: false },
+      roomRef: { current: "room" },
+      userIdRef: { current: "b" },
+      peerGenerationsRef: { current: new Map([["member", 1]]) },
+      isCurrentPeer: () => true,
+      shouldInitiatePeerConnection: () => false,
+      sendOffer: () => assert.fail("an answerer never offers"),
+      schedulePeerRecoveryRef: { current: () => undefined }
+    };
+    const requestPeerRecovery = callback("requestPeerRecovery", requestDependencies);
+    // The first assignment; the effect's cleanup assigns a no-op after it.
+    const rebuild = callback("recoverPeerRef.current", { ensurePeer: () => h.peer, requestPeerRecovery }, "first");
+    const rebuildEvents: string[] = [];
+    const recover = callback("recoverPeer", {
+      ...h.dependencies,
+      requestPeerRecovery,
+      // What the scheduled rebuild does once its backoff ends.
+      schedulePeerRecovery: (id: string, _peer: unknown, event: { type: string }) => {
+        rebuildEvents.push(event.type);
+        rebuild(id);
+      }
+    });
+
+    recover("member");
+    assert.deepEqual(signals, ["ice-restart-request"]);
+    // The offerer ignores it (an older client, or the bot mid-offer); the route
+    // never comes back, and the restart deadline expires.
+    h.expire();
+    assert.deepEqual(rebuildEvents, ["restart_failed"]);
+    assert.deepEqual(signals, ["ice-restart-request", "recovery-request"]);
+  });
+});
+
+// The socket is back before the rejoin is: until the server has the socket in
+// the voice room again it refuses every signal, so the outage's hold lasts
+// until the rejoin lands, not until the socket reconnects.
+describe("recovery signals between reconnect and rejoin", () => {
+  it("keeps a request while the rejoin is still in flight", () => {
+    const signals: unknown[] = [];
+    const unsentSignalsRef = { current: new Map<string, unknown>() };
+    const request = callback("requestPeerRecovery", {
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+      signalsHeldRef: { current: true },
+      unsentSignalsRef,
+      roomRef: { current: "room" },
+      userIdRef: { current: "b" },
+      peerGenerationsRef: { current: new Map([["a", 1]]) },
+      isCurrentPeer: () => true,
+      shouldInitiatePeerConnection: () => false,
+      sendOffer: () => assert.fail("an answerer never offers"),
+      schedulePeerRecoveryRef: { current: () => undefined }
+    });
+    request("a", {}, "restart");
+    assert.deepEqual(signals, []);
+    assert.equal(unsentSignalsRef.current.size, 1);
+  });
+
+  it("keeps an offer while the rejoin is still in flight", async () => {
+    const signals: unknown[] = [];
+    const unsentSignalsRef = { current: new Map<string, unknown>() };
+    const peer = {
+      signalingState: "stable" as string,
+      localDescription: null as null | { type: string; sdp: string },
+      createOffer: async () => ({ type: "offer", sdp: "offer" }),
+      setLocalDescription: async (description: { type: string; sdp: string }) => {
+        peer.localDescription = description;
+        peer.signalingState = "have-local-offer";
+      }
+    };
+    const sendOffer = callback("sendOffer", {
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+      signalsHeldRef: { current: true },
+      unsentSignalsRef,
+      roomRef: { current: "room" },
+      peerGenerationsRef: { current: new Map([["a", 1]]) },
+      isCurrentPeer: () => true,
+      makingOfferPeersRef: { current: new Set() },
+      pendingOfferPeersRef: { current: new Set() },
+      offerGenerationsRef: { current: new Map() },
+      offeredPeersRef: { current: new Set() },
+      ensureOfferableAudioSection: () => undefined,
+      localStreamDescriptors: () => []
+    }) as unknown as (id: string, peer: unknown) => Promise<void>;
+    await sendOffer("a", peer);
+    assert.deepEqual(signals, []);
+    assert.equal(unsentSignalsRef.current.size, 1);
+  });
+
+  it("lifts the hold when the rejoin sends what it kept", () => {
+    const signals: unknown[] = [];
+    const asking = {};
+    const signalsHeldRef = { current: true };
+    callback("resendUnsentSignals", {
+      socket: { connected: true, emit: (_event: string, payload: unknown) => signals.push(payload) },
+      signalsHeldRef,
+      roomRef: { current: "room" },
+      peersRef: { current: new Map([["asking", asking]]) },
+      unsentSignalsRef: { current: new Map([["asking", { peer: asking, type: "ice-restart-request" }]]) },
+      localStreamDescriptors: () => []
+    })();
+    assert.equal(signalsHeldRef.current, false);
+    assert.equal(signals.length, 1);
+  });
+
+  it("holds from the disconnect, and a leave or a new join lifts it", () => {
+    const source = readFileSync("src/lib/useVoiceMedia.ts", "utf8");
+    const body = (start: RegExp, end: RegExp) => {
+      const from = source.search(start);
+      assert.notEqual(from, -1, String(start));
+      const rest = source.slice(from);
+      const to = rest.slice(1).search(end);
+      return to === -1 ? rest : rest.slice(0, to + 1);
+    };
+    const disconnect = body(/const\s+onDisconnect\s*=/, /socket\.on\(\s*"connect"/);
+    assert.ok(
+      disconnect.indexOf("signalsHeldRef.current = true") > disconnect.indexOf("if (!roomRef.current) return"),
+      "a disconnect in a call holds signals"
+    );
+    const leave = body(/const\s+leave\s*=\s*useCallback/, /\n\s{2}const\s+\w+\s*=/);
+    assert.match(leave, /signalsHeldRef\.current\s*=\s*false/);
+    const join = body(/const\s+join\s*=\s*useCallback/, /\n\s{2}const\s+\w+\s*=/);
+    const joined = join.search(/roomRef\.current\s*=\s*roomId/);
+    const lifted = join.search(/signalsHeldRef\.current\s*=\s*false/);
+    assert.notEqual(lifted, -1, "a successful join puts the socket in the room");
+    assert.ok(joined < lifted);
+  });
+
+  it("forgets kept signals and credential restarts with the connections", () => {
+    const unsentSignalsRef = { current: new Map([["a", {}]]) };
+    const credentialRestartsRef = { current: new Map([["a", {}]]) };
+    const ref = () => ({ current: new Map() });
+    const set = () => ({ current: new Set() });
+    callback("closePeers", {
+      peersRef: { current: new Map() },
+      voiceDiagnostics: { record: () => undefined },
+      screenQualityOwner: { clear: () => undefined },
+      peerOwner: { clear: () => undefined },
+      mediaInstanceIdRef: { current: "instance" },
+      remoteMediaInstancesRef: ref(),
+      offeredPeersRef: set(),
+      remoteStreamKindsRef: ref(),
+      viewerVisualSubscriptionsRef: ref(),
+      makingOfferPeersRef: set(),
+      offerGenerationsRef: ref(),
+      pendingOfferPeersRef: set(),
+      peerGenerationsRef: ref(),
+      peerRecoveryStatesRef: ref(),
+      peerRecoveryTimersRef: ref(),
+      peerConnectionTimeoutsRef: ref(),
+      activeVoiceMemberUserIdsRef: set(),
+      pendingCandidatesRef: ref(),
+      ignoredOfferPeersRef: set(),
+      unsentSignalsRef,
+      credentialRestartsRef,
+      setRemoteStreams: () => undefined,
+      setPeerConnectionStates: () => undefined,
+      window: { clearTimeout: () => undefined }
+    })();
+    assert.equal(unsentSignalsRef.current.size, 0);
+    assert.equal(credentialRestartsRef.current.size, 0);
   });
 });

@@ -11,7 +11,18 @@
  */
 
 import { shouldInitiatePeerConnection, type RtcSignal } from "@voxly/shared";
-import { MediaStream, MediaStreamTrack, RTCPeerConnection, RTCRtpCodecParameters, type RtpPacket } from "werift";
+import {
+  CipherContext,
+  HashAlgorithm,
+  MediaStream,
+  MediaStreamTrack,
+  NamedCurveAlgorithm,
+  RTCPeerConnection,
+  RTCRtpCodecParameters,
+  SignatureAlgorithm,
+  type DtlsKeys,
+  type RtpPacket
+} from "werift";
 import type { MeshSignalling } from "../src/mesh.js";
 
 const opusCodec = new RTCRtpCodecParameters({
@@ -65,6 +76,20 @@ export interface FakeListenerOptions {
   peerUserId: string;
   /** A Listener who joined with the microphone on also has audio to send. */
   microphone?: boolean;
+  /**
+   * The connection's own certificate. werift shares one per process, where a
+   * browser makes one for every connection; pass `browserCertificate()` to
+   * build a replacement connection the way a browser does.
+   */
+  dtlsKeys?: DtlsKeys;
+}
+
+/** A fresh certificate, as a browser makes for each new connection. */
+export function browserCertificate(): Promise<DtlsKeys> {
+  return CipherContext.createSelfSignedCertificateWithKey(
+    { hash: HashAlgorithm.sha256_4, signature: SignatureAlgorithm.ecdsa_3 },
+    NamedCurveAlgorithm.secp256r1_23
+  );
 }
 
 export class FakeListener {
@@ -77,7 +102,10 @@ export class FakeListener {
   private readonly pendingCandidates: Array<Record<string, unknown>> = [];
 
   constructor(private readonly options: FakeListenerOptions) {
-    this.connection = new RTCPeerConnection({ codecs: { audio: [opusCodec] } });
+    this.connection = new RTCPeerConnection({
+      codecs: { audio: [opusCodec] },
+      ...(options.dtlsKeys ? { dtls: { keys: options.dtlsKeys } } : {})
+    });
     this.signalling = options.relay.endpointFor(options.userId);
 
     if (options.microphone) {

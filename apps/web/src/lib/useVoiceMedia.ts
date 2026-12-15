@@ -44,8 +44,10 @@ import {
 } from "./voiceMedia.js";
 import { requestVoiceJoin } from "./voiceJoin.js";
 import {
+  credentialRestartUnproven,
   diagnosticDisconnectReason,
   iceUsername,
+  type CredentialRestart,
   requestVisualSubscriptions,
   signalingGraceFor,
   peerRouteKind,
@@ -219,6 +221,14 @@ export function useVoiceMedia({
    */
   const unsentSignalsRef = useRef(new Map<string, { peer: RTCPeerConnection; type: UnsentSignalType }>());
   const resendUnsentSignalsRef = useRef<() => void>(() => undefined);
+  /**
+   * Set by a disconnect during a call and lifted only once the rejoin has put
+   * this socket back in the voice room: the socket reconnects first, and until
+   * the rejoin lands the server still refuses its signals.
+   */
+  const signalsHeldRef = useRef(false);
+  /** Restarts begun for renewed TURN credentials, until their new ICE session lands. */
+  const credentialRestartsRef = useRef(new Map<string, CredentialRestart>());
   const schedulePeerRecoveryRef = useRef<
     (peerUserId: string, peer?: RTCPeerConnection, event?: PeerRecoveryEvent) => boolean
   >(() => false);
@@ -502,6 +512,8 @@ export function useVoiceMedia({
     activeVoiceMemberUserIdsRef.current.clear();
     pendingCandidatesRef.current.clear();
     ignoredOfferPeersRef.current.clear();
+    unsentSignalsRef.current.clear();
+    credentialRestartsRef.current.clear();
     setRemoteStreams([]);
     setPeerConnectionStates({});
   }, [peerOwner, screenQualityOwner]);
@@ -682,7 +694,7 @@ export function useVoiceMedia({
         )
           return;
         offeredPeersRef.current.add(peer);
-        if (!socket.connected) {
+        if (!socket.connected || signalsHeldRef.current) {
           unsentSignalsRef.current.set(peerUserId, { peer, type: "offer" });
           return;
         }
@@ -725,7 +737,7 @@ export function useVoiceMedia({
       // The offerer restarts a lost route itself; this side can only ask. Asking
       // for a rebuild here replaced healthy connections on every network blip.
       const type = mode === "restart" ? "ice-restart-request" : "recovery-request";
-      if (!socket.connected) {
+      if (!socket.connected || signalsHeldRef.current) {
         unsentSignalsRef.current.set(peerUserId, { peer, type });
         return true;
       }
@@ -743,6 +755,7 @@ export function useVoiceMedia({
   const resendUnsentSignals = useCallback(() => {
     const roomId = roomRef.current;
     if (!socket?.connected || !roomId) return;
+    signalsHeldRef.current = false;
     const unsent = [...unsentSignalsRef.current];
     unsentSignalsRef.current.clear();
     for (const [peerUserId, { peer, type }] of unsent) {
@@ -819,7 +832,10 @@ export function useVoiceMedia({
       };
       peer.onconnectionstatechange = () => {
         if (!isCurrentPeer(peerUserId, peer, peerGeneration)) return;
-        if (peer.connectionState === "connected") {
+        if (
+          peer.connectionState === "connected" &&
+          !credentialRestartUnproven(credentialRestartsRef.current.get(peerUserId), peer)
+        ) {
           const transition = advancePeerRecovery(
             peerRecoveryStatesRef.current.get(peerUserId) ?? initialPeerRecoveryState(),
             { type: "connected" },
@@ -857,6 +873,7 @@ export function useVoiceMedia({
           // connection deadline alive until DTLS and the peer itself are ready.
           if (!isPeerConnectionReady(peer.connectionState)) return;
           const isRestarting = peerRecoveryStatesRef.current.get(peerUserId)?.phase === "restarting";
+          if (isRestarting && credentialRestartUnproven(credentialRestartsRef.current.get(peerUserId), peer)) return;
           const transition = advancePeerRecovery(
             peerRecoveryStatesRef.current.get(peerUserId) ?? initialPeerRecoveryState(),
             { type: isRestarting ? "restart_succeeded" : "connected" },
@@ -971,8 +988,14 @@ export function useVoiceMedia({
       setPeerConnectionStates((current) => ({ ...current, [peerUserId]: "reconnecting" }));
       // Renewed credentials reach a route only through a restart, and a route
       // that never lost connectivity proves nothing. The restart's new ICE
-      // username on the negotiated description does.
-      const usernameBefore = iceUsername(peer.currentLocalDescription?.sdp);
+      // username on the negotiated description does, so nothing settles a
+      // credentials restart before it (see `credentialRestartUnproven`).
+      if (cause === "credentials")
+        credentialRestartsRef.current.set(peerUserId, {
+          peer,
+          usernameBefore: iceUsername(peer.currentLocalDescription?.sdp)
+        });
+      else credentialRestartsRef.current.delete(peerUserId);
       try {
         requestPeerRecovery(peerUserId, peer, expectedPeer ? "media" : "restart");
       } catch {
@@ -989,10 +1012,7 @@ export function useVoiceMedia({
         if (state?.phase !== "restarting") return;
         // The remote member owns its audio verdict. For a transport-only
         // request, settle a connected restart even if ICE emitted no new event.
-        const restarted =
-          cause !== "credentials" ||
-          usernameBefore === null ||
-          iceUsername(peer.currentLocalDescription?.sdp) !== usernameBefore;
+        const restarted = !credentialRestartUnproven(credentialRestartsRef.current.get(peerUserId), peer);
         if (state.reason === "transport" && peer.connectionState === "connected" && restarted) {
           peerRecoveryStatesRef.current.set(
             peerUserId,
@@ -1516,6 +1536,10 @@ export function useVoiceMedia({
           if (!roomRef.current) voiceDiagnostics.begin();
           mediaInstanceIdRef.current = mediaInstanceId;
           roomRef.current = roomId;
+          // This join put the socket in the room. Anything an earlier outage
+          // kept was for the call it replaced.
+          signalsHeldRef.current = false;
+          unsentSignalsRef.current.clear();
           setControls(acceptedControls);
           setActiveRoomId(roomId);
           if (!microphoneEnabled) {
@@ -1707,6 +1731,7 @@ export function useVoiceMedia({
     stopStream("screen");
     closePeers();
     roomRef.current = null;
+    signalsHeldRef.current = false;
     visualTargetsRef.current = [];
     setVisualTargets([]);
     screenRecoveryRef.current?.sync([]);
@@ -2429,6 +2454,7 @@ export function useVoiceMedia({
       joinAttemptRef.current += 1;
       pendingJoin.cancel();
       if (!roomRef.current) return;
+      signalsHeldRef.current = true;
       recoveryAttemptInFlightRef.current = false;
       clearRecoveryRetry();
       persistVoiceResume(visualTargetsRef.current, !recoveryInProgressRef.current);

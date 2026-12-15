@@ -4,9 +4,9 @@ import type { VoiceSnapshot } from "@voxly/shared";
 import type { RtpPacket } from "werift";
 import { TrackBuffer } from "../src/audio.js";
 import { readOggOpus } from "./ogg.js";
-import { iceUsername, VoiceMesh } from "../src/mesh.js";
+import { dtlsFingerprint, iceUsername, isNewConnectionOffer, sessionId, VoiceMesh } from "../src/mesh.js";
 import { TrackPlayer } from "../src/player.js";
-import { FakeListener, SignalRelay, until } from "./listener.js";
+import { browserCertificate, FakeListener, SignalRelay, until } from "./listener.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -394,6 +394,52 @@ describe("the bot never takes part in an ICE restart", () => {
     } finally {
       await bot.close();
     }
+  });
+
+  it("answers a Listener's new connection directly, without asking it to rebuild again", async () => {
+    const bot = startBot(botAbove);
+    const listener = new FakeListener({ relay: bot.relay, userId: listenerMiddle, peerUserId: botAbove });
+    bot.listeners.push(listener);
+    const requests: string[] = [];
+    bot.relay.endpointFor(listenerMiddle).on(({ signal }) => {
+      if (typeof signal.type === "string" && signal.type.endsWith("-request")) requests.push(signal.type);
+    });
+
+    try {
+      bot.mesh.applySnapshot(snapshotOf(botAbove, listenerMiddle));
+      await listener.announce();
+      bot.player.start();
+      await until(() => listener.received.length > 20, "audio before the Listener replaces its connection");
+
+      // What a browser does after its own restart fails: a new connection, a
+      // new session, offered with no request from the bot first.
+      await listener.close();
+      const replaced = new FakeListener({
+        relay: bot.relay,
+        userId: listenerMiddle,
+        peerUserId: botAbove,
+        dtlsKeys: await browserCertificate()
+      });
+      bot.listeners.push(replaced);
+      await replaced.announce();
+      await until(() => replaced.received.length > 20, "audio on the Listener's new connection");
+      assert.deepEqual(requests, [], "the new connection was answered, not sent back for another rebuild");
+      assert.equal(bot.removed.length, 1, "the old connection was replaced once");
+    } finally {
+      await bot.close();
+    }
+  });
+
+  it("tells a browser's new connection from its ICE restart", () => {
+    const offer = (session: string, fingerprint: string) =>
+      `v=0\r\no=- ${session} 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 ${fingerprint}\r\n`;
+    const negotiated = offer("111", "AA:BB");
+    assert.equal(sessionId(negotiated), "111");
+    assert.equal(dtlsFingerprint(negotiated), "sha-256 AA:BB");
+    assert.equal(isNewConnectionOffer(negotiated, offer("222", "CC:DD")), true, "a new connection");
+    assert.equal(isNewConnectionOffer(negotiated, offer("111", "AA:BB")), false, "a browser's restart");
+    assert.equal(isNewConnectionOffer(negotiated, offer("222", "AA:BB")), false, "werift's restart");
+    assert.equal(isNewConnectionOffer(negotiated, "v=0\r\n"), false, "an offer it cannot read");
   });
 
   it("reads the ICE username fragment a restart changes", () => {

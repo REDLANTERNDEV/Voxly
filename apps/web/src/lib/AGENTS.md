@@ -112,7 +112,10 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   socket.io would flush it on reconnect before the rejoin, and the server
   refuses a signal from a socket not yet back in the voice room. After a
   successful rejoin each peer's kept signal goes once, only to the same
-  connection, and an offer only while it still waits for its answer.
+  connection, and an offer only while it still waits for its answer. The hold
+  lasts until that rejoin, not until the socket reconnects: the socket is back
+  first, and the server refuses its signals until the rejoin lands. A leave, or
+  a join of its own, lifts the hold and drops what it kept.
 - A TURN credential refresh applies the new servers to every peer but restarts
   only routes that may run through a relay: a relayed route, and one whose
   statistics cannot be read, since a relay left on expiring credentials drops
@@ -120,6 +123,8 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   the credentials. The restart goes through `recoverPeer`, so it has the same
   deadline and escalation as any lost route; it counts as settled only once the
   ICE username has changed, because the route never stopped being connected.
+  That holds at every point that can settle it — the deadline and both
+  connection-state handlers — through `credentialRestartUnproven`.
 - Diagnostics keep every non-periodic event (socket, peer, recovery, RTC
   configuration) in their own bounded list, so hours of samples cannot evict
   the cause of a failure.

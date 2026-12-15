@@ -84,3 +84,26 @@ export async function peerRouteKind(peer: Pick<RTCPeerConnection, "getStats">) {
 export function iceUsername(sdp: string | null | undefined) {
   return (sdp && /^a=ice-ufrag:(\S+)/m.exec(sdp)?.[1]) || null;
 }
+
+/** A restart begun for renewed TURN credentials, and the ICE username it must replace. */
+export interface CredentialRestart {
+  peer: object;
+  usernameBefore: string | null;
+}
+
+/**
+ * Whether a credentials restart on this connection has yet to replace its ICE
+ * session. Until it has, a connected route still holds the old credentials, so
+ * nothing may settle the restart: only the new session proves it happened.
+ */
+export function credentialRestartUnproven(
+  restart: CredentialRestart | undefined,
+  peer: { currentLocalDescription?: { sdp?: string } | null }
+) {
+  return Boolean(
+    restart &&
+    restart.peer === peer &&
+    restart.usernameBefore !== null &&
+    iceUsername(peer.currentLocalDescription?.sdp) === restart.usernameBefore
+  );
+}

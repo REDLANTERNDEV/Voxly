@@ -173,6 +173,12 @@ for a library feature.
   the answerer it takes an offer with a new ICE username on a negotiated
   connection for a restart: it rebuilds and asks for a fresh offer, which its
   replacement then answers.
+  An offer from a connection the Listener built anew is not a restart: a new
+  session id and a new DTLS fingerprint together mark it, and the bot replaces
+  its own connection at once and answers that offer, rather than asking for
+  another and costing the browser a second rebuild. Both must change, because
+  werift starts a new session id on every offer; anything less takes the
+  restart path, which is slower but always settles.
   Browsers restart between themselves; the bot's Listeners get what they got
   before restart requests existed.
 
