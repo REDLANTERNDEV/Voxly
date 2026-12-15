@@ -203,8 +203,8 @@ describe("voice snapshot reconciliation", () => {
     const disconnect =
       source.match(/const\s+onDisconnect\s+=\s+\(\s*reason:\s+unknown\s*\)\s+=>\s+\{\s*[\s\S]*?\n\s+\}\s*;/)?.[0] ?? "";
     assert.match(disconnect, /desktopMicrophone\.suspend\(\s*\)/);
-    const graceIndex = disconnect.indexOf("signalingGraceFor(reason)");
-    const timerIndex = disconnect.indexOf("peerGraceTimerRef.current = window.setTimeout(");
+    const graceIndex = disconnect.search(/signalingGraceFor\(\s*reason\s*\)/);
+    const timerIndex = disconnect.search(/peerGraceTimerRef\.current\s*=\s*window\.setTimeout\(/);
     assert.notEqual(timerIndex, -1);
     assert.ok(graceIndex > timerIndex, "the outage grace sets the teardown deadline");
     // Peer media and a live share survive a short outage: nothing is torn down

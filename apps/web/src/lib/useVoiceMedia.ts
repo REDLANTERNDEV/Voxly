@@ -1001,7 +1001,9 @@ export function useVoiceMedia({
       peerRecoveryStatesRef.current.set(peerUserId, transition.state);
       if (transition.action !== "restart_ice") return;
       voiceDiagnostics.record("recovery", { reason: expectedPeer ? "quality" : cause }, peer);
-      setPeerConnectionStates((current) => ({ ...current, [peerUserId]: "reconnecting" }));
+      // Renewing credentials restarts a route that still carries audio, so the
+      // pair is not shown as reconnecting unless the restart fails.
+      if (cause !== "credentials") setPeerConnectionStates((current) => ({ ...current, [peerUserId]: "reconnecting" }));
       // Renewed credentials reach a route only through a restart, and a route
       // that never lost connectivity proves nothing. The restart's new ICE
       // username on the negotiated description does, so nothing settles a
@@ -2239,8 +2241,10 @@ export function useVoiceMedia({
         voiceDiagnostics.record("recovery", { reason: "remote_restart_request" }, peer);
         // An unanswered offer here was most likely sent while the asking side
         // was off the server, which acknowledged it and delivered it nowhere.
-        // Send it again rather than wait out the restart deadline.
-        if (resendLocalOffer(payload.fromUserId, peer)) return;
+        // Send it again rather than wait out the restart deadline. The restart
+        // still follows: it is a no-op while one is under way, and restarts ICE
+        // when the unanswered offer was only a renegotiation.
+        resendLocalOffer(payload.fromUserId, peer);
         recoverPeer(payload.fromUserId);
         return;
       }
@@ -2291,6 +2295,9 @@ export function useVoiceMedia({
         return;
       }
       if (signal.type === "answer") {
+        // A resent offer can be answered twice; the second answer finds the
+        // offer already answered and has nothing to apply.
+        if (peer.signalingState !== "have-local-offer") return;
         ignoredOfferPeersRef.current.delete(payload.fromUserId);
         rememberRemoteStreamKinds(payload.fromUserId, signal.streams);
         await peer.setRemoteDescription({ type: "answer", sdp: signal.sdp });
@@ -2401,6 +2408,9 @@ export function useVoiceMedia({
         }
 
         mediaInstanceIdRef.current = mediaInstanceId;
+        // The server takes signals from here on; a failed subscription restore
+        // below must not hold them through its retry.
+        resendUnsentSignalsRef.current();
         requestKnownSnapshots();
         const subscription = await setVisualSubscriptions(visualTargetsRef.current);
         if (disposed || attempt !== joinAttemptRef.current || roomRef.current !== activeRoomId || !socket.connected)
@@ -2410,7 +2420,6 @@ export function useVoiceMedia({
           retry = true;
           return;
         }
-        resendUnsentSignalsRef.current();
 
         setError("");
         recoveryInProgressRef.current = false;

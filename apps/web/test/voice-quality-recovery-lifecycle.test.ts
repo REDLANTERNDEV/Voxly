@@ -156,6 +156,21 @@ describe("TURN credential renewal", () => {
     });
   }
 
+  // Renewed credentials restart a route that still carries audio, and the
+  // restart settles only on its new ICE username. Showing "Reconnecting" over
+  // working audio for up to the restart deadline was a regression.
+  it("keeps a working pair shown as connected while its credentials restart", () => {
+    const h = harness();
+    const shown: unknown[] = [];
+    const recover = callback("recoverPeer", {
+      ...h.dependencies,
+      setPeerConnectionStates: (update: unknown) => shown.push(update)
+    });
+    recover("member", undefined, "credentials");
+    assert.equal(h.requests, 1, "the route restarts");
+    assert.deepEqual(shown, []);
+  });
+
   it("does nothing when only the callback is new", async () => {
     const servers = [{ urls: "turn:same" }];
     const h = refresh(async () => "relay");
@@ -508,7 +523,7 @@ describe("initial negotiation and media instance lifecycle", () => {
       userIdRef: { current: "a" },
       shouldInitiatePeerConnection: (a: string, b: string) => a < b,
       schedulePeerRecovery: () => assert.fail("a restart request never rebuilds"),
-      recoverPeer: () => assert.fail("an offer already in flight is resent, not restarted again"),
+      recoverPeer: () => undefined,
       resendLocalOffer: (id: string, connection: typeof peer) => {
         resent.push(id);
         return connection.signalingState === "have-local-offer";
@@ -516,6 +531,60 @@ describe("initial negotiation and media instance lifecycle", () => {
     });
     await handle({ fromUserId: "b", signal: { type: "ice-restart-request" } });
     assert.deepEqual(resent, ["b"]);
+  });
+
+  // A resent offer can be answered twice when the request crossed the first
+  // answer. The second answer reaches a connection already stable; applying it
+  // threw and showed the member a signalling error.
+  it("drops an answer that arrives after the offer was already answered", async () => {
+    let applied = 0;
+    const peer = {
+      signalingState: "stable",
+      setRemoteDescription: async () => {
+        applied++;
+        throw new DOMException("Called in wrong state: stable", "InvalidStateError");
+      }
+    };
+    const handle = callback("handleSignal", {
+      voiceDiagnostics: { record: () => undefined },
+      remoteMediaInstancesRef: { current: new Map() },
+      ensurePeer: () => peer,
+      peerGenerationsRef: { current: new Map([["b", 1]]) },
+      isCurrentPeer: () => true,
+      isRtcRecoveryRequest: () => false,
+      isRtcIceRestartRequest: () => false,
+      ignoredOfferPeersRef: { current: new Set() },
+      rememberRemoteStreamKinds: () => undefined
+    });
+    await handle({ fromUserId: "b", signal: { type: "answer", sdp: "late-answer" } });
+    assert.equal(applied, 0);
+  });
+
+  // The unanswered offer may be an ordinary renegotiation (a camera turned on),
+  // not a restart. Resending it alone left the asking side's lost route as it
+  // was until its own deadline rebuilt the connection.
+  it("still restarts ICE when the unanswered offer was not a restart", async () => {
+    const peer = { signalingState: "have-local-offer", localDescription: { type: "offer", sdp: "renegotiation" } };
+    const steps: string[] = [];
+    const handle = callback("handleSignal", {
+      voiceDiagnostics: { record: () => undefined },
+      remoteMediaInstancesRef: { current: new Map() },
+      ensurePeer: () => peer,
+      peerGenerationsRef: { current: new Map([["b", 1]]) },
+      isCurrentPeer: () => true,
+      isRtcRecoveryRequest: () => false,
+      isRtcIceRestartRequest: (signal: { type: string }) => signal.type === "ice-restart-request",
+      userIdRef: { current: "a" },
+      shouldInitiatePeerConnection: (a: string, b: string) => a < b,
+      schedulePeerRecovery: () => assert.fail("a restart request never rebuilds"),
+      recoverPeer: () => steps.push("restart"),
+      resendLocalOffer: () => {
+        steps.push("resend");
+        return true;
+      }
+    });
+    await handle({ fromUserId: "b", signal: { type: "ice-restart-request" } });
+    assert.deepEqual(steps, ["resend", "restart"]);
   });
 
   for (const [label, signalingState, held, expected] of [
@@ -732,16 +801,22 @@ describe("recovery signals during a signaling outage", () => {
     assert.equal(signals.length, 2, "each kept signal goes once");
   });
 
-  it("sends them only after the rejoin and its subscriptions succeed", () => {
+  // The server takes signals once the rejoin is acknowledged. Waiting for the
+  // visual subscriptions too held every signal through a 2 s retry whenever a
+  // watched share ended during the outage.
+  it("sends them once the rejoin lands, before the subscriptions are restored", () => {
     const source = readFileSync("src/lib/useVoiceMedia.ts", "utf8");
     const recovery =
       /const\s+attemptRecovery\s*=\s*async\s*\(\s*\)\s*=>\s*\{([\s\S]*?)\n\s*\}\s*;\s*const\s+onConnect/.exec(
         source
       )?.[1] ?? "";
-    const subscribed = recovery.indexOf("restoreStream");
-    const resent = recovery.indexOf("resendUnsentSignalsRef.current()");
+    const joined = recovery.search(/voiceError\.restoreVoice/);
+    const resent = recovery.search(/resendUnsentSignalsRef\.current\(\s*\)/);
+    const subscribing = recovery.search(/setVisualSubscriptions\(/);
+    assert.notEqual(joined, -1);
     assert.notEqual(resent, -1, "a successful rejoin sends what the outage kept");
-    assert.ok(subscribed < resent);
+    assert.ok(joined < resent, "nothing goes before the server has taken the rejoin");
+    assert.ok(resent < subscribing, "a failed subscription restore does not hold signals");
   });
 });
 
@@ -874,12 +949,13 @@ describe("recovery signals between reconnect and rejoin", () => {
     };
     const disconnect = body(/const\s+onDisconnect\s*=/, /socket\.on\(\s*"connect"/);
     assert.ok(
-      disconnect.indexOf("signalsHeldRef.current = true") > disconnect.indexOf("if (!roomRef.current) return"),
+      disconnect.search(/signalsHeldRef\.current\s*=\s*true/) >
+        disconnect.search(/if\s*\(\s*!roomRef\.current\s*\)\s*return/),
       "a disconnect in a call holds signals"
     );
-    const leave = body(/const\s+leave\s*=\s*useCallback/, /\n\s{2}const\s+\w+\s*=/);
+    const leave = body(/const\s+leave\s*=\s*useCallback/, /\n\s*const\s+\w+\s*=\s*useCallback/);
     assert.match(leave, /signalsHeldRef\.current\s*=\s*false/);
-    const join = body(/const\s+join\s*=\s*useCallback/, /\n\s{2}const\s+\w+\s*=/);
+    const join = body(/const\s+join\s*=\s*useCallback/, /\n\s*const\s+\w+\s*=\s*useCallback/);
     const joined = join.search(/roomRef\.current\s*=\s*roomId/);
     const lifted = join.search(/signalsHeldRef\.current\s*=\s*false/);
     assert.notEqual(lifted, -1, "a successful join puts the socket in the room");

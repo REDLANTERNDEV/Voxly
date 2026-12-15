@@ -114,13 +114,19 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   successful rejoin each peer's kept signal goes once, only to the same
   connection, and an offer only while it still waits for its answer. The hold
   lasts until that rejoin, not until the socket reconnects: the socket is back
-  first, and the server refuses its signals until the rejoin lands. A leave, or
-  a join of its own, lifts the hold and drops what it kept.
+  first, and the server refuses its signals until the rejoin lands. It lifts
+  as soon as the server acknowledges the rejoin, before the visual
+  subscriptions are restored, so a failed restore cannot hold signals through
+  its retry. A leave, or a join of its own, lifts the hold and drops what it
+  kept.
 - The hold covers only what the dropped side sends. An offer sent to it while
   the server holds its seat is acknowledged and delivered nowhere, so an
   offerer that receives an ICE restart request while its offer still waits for
   an answer sends that offer again instead of ignoring the request or waiting
-  out the restart deadline (`resendLocalOffer`).
+  out the restart deadline (`resendLocalOffer`). It still restarts too: that is
+  a no-op while a restart is under way, and restarts ICE when the unanswered
+  offer was only a renegotiation. A resent offer can be answered twice, so an
+  answer that finds no offer waiting is dropped, not applied.
 - A TURN credential refresh applies the new servers to every peer but restarts
   only routes that may run through a relay: a relayed route, and one whose
   statistics cannot be read, since a relay left on expiring credentials drops
@@ -129,7 +135,9 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   deadline and escalation as any lost route; it counts as settled only once the
   ICE username has changed, because the route never stopped being connected.
   That holds at every point that can settle it — the deadline and both
-  connection-state handlers — through `credentialRestartUnproven`.
+  connection-state handlers — through `credentialRestartUnproven`. Because the
+  route still carries audio, the pair is not shown as reconnecting during that
+  restart; only a real loss or a failed restart shows it.
 - Diagnostics keep every non-periodic event (socket, peer, recovery, RTC
   configuration) in their own bounded list, so hours of samples cannot evict
   the cause of a failure.
