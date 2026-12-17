@@ -195,6 +195,13 @@ dialog {
 dialog::backdrop {
   background: #000a;
 }
+.shortcut-request-trust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
 [hidden] {
   display: none !important;
 }

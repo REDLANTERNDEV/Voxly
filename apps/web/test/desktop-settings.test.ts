@@ -4,9 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "node:test";
 import {
   desktopSettingsAvailable,
-  desktopKeyboardBinding,
   desktopBindingLabel,
-  desktopMouseBinding,
+  desktopMouseCode,
+  emptyShortcutChord,
+  observeShortcutChord,
+  shortcutChordBinding,
   rememberCompletedDesktopAuthentication,
   type DesktopSettingsBridge
 } from "../src/lib/desktopSettings.js";
@@ -17,6 +19,13 @@ import {
   DesktopShortcutSettings
 } from "../src/components/DesktopSettings.js";
 import { translate } from "../src/lib/i18n.js";
+
+/** The binding for keys pressed together in this order, or why there is none. */
+function bindingFor(codes: string[]) {
+  const capture = codes.reduce((state, code) => observeShortcutChord(state, code, true), emptyShortcutChord);
+  const result = shortcutChordBinding(capture.chord);
+  return typeof result === "string" ? result : result.binding;
+}
 
 describe("desktop-only settings", () => {
   it("shows no native controls in an ordinary browser", () => {
@@ -62,38 +71,15 @@ describe("desktop-only settings", () => {
       else Reflect.deleteProperty(globalThis, "window");
     }
   });
-  it("records physical modified shortcuts including plain keys while rejecting repeats", () => {
-    const key = { code: "KeyM", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, repeat: false };
-    assert.equal(desktopKeyboardBinding(key), "Control+Shift+KeyM");
-    for (const [modifier, flag] of [
-      ["Control", "ctrlKey"],
-      ["Alt", "altKey"],
-      ["Shift", "shiftKey"]
-    ] as const) {
-      for (const side of ["Left", "Right"]) {
-        const event = {
-          code: modifier + side,
-          ctrlKey: false,
-          altKey: false,
-          shiftKey: false,
-          metaKey: false,
-          repeat: false,
-          [flag]: true
-        };
-        assert.equal(desktopKeyboardBinding(event), modifier + side);
-        assert.equal(desktopKeyboardBinding({ ...event, repeat: true }), null);
-      }
-    }
-    assert.equal(desktopKeyboardBinding({ ...key, shiftKey: false, code: "ControlLeft" }), "ControlLeft");
-    assert.equal(desktopKeyboardBinding({ ...key, shiftKey: false, code: "ControlRight" }), "ControlRight");
-    assert.equal(desktopKeyboardBinding({ ...key, code: "KeyD" }), "Control+Shift+KeyD");
-    assert.equal(desktopKeyboardBinding({ ...key, ctrlKey: false }), "Shift+KeyM");
-    assert.equal(desktopKeyboardBinding({ ...key, repeat: true }), null);
-    assert.equal(desktopKeyboardBinding({ ...key, code: "F25" }), null);
-    const mouse = { button: 3, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
-    assert.equal(desktopMouseBinding(mouse), "Mouse4");
-    assert.equal(desktopMouseBinding({ ...mouse, button: 4 }), "Mouse5");
-    assert.equal(desktopMouseBinding({ ...mouse, button: 0 }), null);
+  it("records physical modified shortcuts including plain keys and lone modifiers", () => {
+    assert.equal(bindingFor(["ControlLeft", "ShiftLeft", "KeyM"]), "ControlLeft+ShiftLeft+KeyM");
+    for (const modifier of ["Control", "Alt", "Shift"])
+      for (const side of ["Left", "Right"]) assert.equal(bindingFor([modifier + side]), modifier + side);
+    assert.equal(bindingFor(["ShiftLeft", "KeyM"]), "ShiftLeft+KeyM");
+    assert.equal(bindingFor(["ControlLeft", "F25"]), "invalid");
+    assert.equal(desktopMouseCode(3), "Mouse4");
+    assert.equal(desktopMouseCode(4), "Mouse5");
+    assert.equal(desktopMouseCode(0), null);
   });
   it("only remembers successful current browser approval and tolerates local storage failure", async () => {
     const operations: unknown[] = [];
@@ -151,21 +137,12 @@ describe("desktop settings presentation", () => {
 });
 
 it("records exact modifier sides in keyboard and mouse chords", () => {
-  const event = { code: "KeyM", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, repeat: false };
-  const held = new Set(["ControlRight"]);
-  assert.equal(desktopKeyboardBinding(event, held), "ControlRight+KeyM");
-  held.add("ShiftLeft");
-  assert.equal(
-    desktopKeyboardBinding({ ...event, shiftKey: true, code: "NumpadEnter" }, held),
-    "ControlRight+ShiftLeft+NumpadEnter"
-  );
-  assert.equal(desktopMouseBinding({ ...event, button: 4 }, held), "ControlRight+Mouse5");
-  assert.equal(desktopKeyboardBinding({ ...event, ctrlKey: false, code: "Space" }, new Set()), "Space");
-  for (const code of ["KeyM", "Digit1", "Enter", "ArrowLeft", "Semicolon", "Numpad1", "NumpadDivide", "F24"]) {
-    assert.equal(desktopKeyboardBinding({ ...event, ctrlKey: false, code }), code);
-  }
-  for (const code of ["Escape", "Tab", "F25", "Unidentified"])
-    assert.equal(desktopKeyboardBinding({ ...event, code }), null);
+  assert.equal(bindingFor(["ControlRight", "KeyM"]), "ControlRight+KeyM");
+  assert.equal(bindingFor(["ControlRight", "ShiftLeft", "NumpadEnter"]), "ControlRight+ShiftLeft+NumpadEnter");
+  assert.equal(bindingFor(["ControlRight", "Mouse5"]), "ControlRight+Mouse5");
+  for (const code of ["Space", "KeyM", "Digit1", "Enter", "ArrowLeft", "Semicolon", "Numpad1", "NumpadDivide", "F24"])
+    assert.equal(bindingFor([code]), code);
+  for (const code of ["Escape", "Tab", "F25", "Unidentified"]) assert.equal(bindingFor([code]), "invalid");
   assert.equal(desktopBindingLabel("ControlRight+ShiftLeft+NumpadEnter"), "RCtrl + LShift + Numpad Enter");
 });
 
@@ -190,5 +167,119 @@ describe("a shortcut waiting for the member's confirmation in the Voxly window",
     assert.match(source, /error === "shortcut_pending"\)\s*return \(\s*<p className="muted small" role="status">/);
     assert.match(source, /if \(error !== "shortcut_pending"\) return;[\s\S]*addEventListener\("focus", refresh\)/);
     assert.notEqual(translate("en", "desktopSettings.pending"), translate("tr", "desktopSettings.pending"));
+  });
+});
+
+describe("the draft a recording saves", () => {
+  // The native hook keeps every key pressed since all keys were last released
+  // (`ShortcutCapture`) and commits only a binding that is exactly that chord
+  // (`matches_observed`). A draft built any other way is refused on Stop.
+  it("is the whole chord since every key was last released", async () => {
+    const press = (codes: [string, boolean][]) =>
+      codes.reduce((chord, [code, pressed]) => observeShortcutChord(chord, code, pressed), emptyShortcutChord);
+    // Ctrl held, Shift tapped, then M: Shift is part of what the hook saw.
+    const chord = press([
+      ["ControlLeft", true],
+      ["ShiftLeft", true],
+      ["ShiftLeft", false],
+      ["KeyM", true]
+    ]);
+    assert.deepEqual(shortcutChordBinding(chord.chord), { binding: "ControlLeft+ShiftLeft+KeyM" });
+    // A fumbled attempt, fully released, does not linger in the next one.
+    const retried = press([
+      ["KeyA", true],
+      ["KeyA", false],
+      ["AltRight", true],
+      ["ControlRight", true],
+      ["KeyM", true],
+      ["KeyM", false]
+    ]);
+    assert.deepEqual(shortcutChordBinding(retried.chord), { binding: "ControlRight+AltRight+KeyM" });
+    // A lone modifier stands alone; two with no key are still being chosen.
+    assert.deepEqual(shortcutChordBinding(press([["ControlRight", true]]).chord), { binding: "ControlRight" });
+    assert.equal(
+      shortcutChordBinding(
+        press([
+          ["ControlLeft", true],
+          ["ShiftLeft", true]
+        ]).chord
+      ),
+      "incomplete"
+    );
+    // Both sides of one modifier, in the order the native parser requires.
+    assert.deepEqual(
+      shortcutChordBinding(
+        press([
+          ["ShiftRight", true],
+          ["ShiftLeft", true],
+          ["KeyM", true]
+        ]).chord
+      ),
+      { binding: "ShiftLeft+ShiftRight+KeyM" }
+    );
+    // Two ordinary keys, or a key the desktop cannot bind, cannot be saved.
+    assert.equal(
+      shortcutChordBinding(
+        press([
+          ["KeyM", true],
+          ["KeyN", true]
+        ]).chord
+      ),
+      "invalid"
+    );
+    assert.equal(shortcutChordBinding(press([["CapsLock", true]]).chord), "invalid");
+    assert.equal(
+      shortcutChordBinding(
+        press([
+          ["ControlLeft", true],
+          ["PrintScreen", true]
+        ]).chord
+      ),
+      "invalid"
+    );
+    // Mouse buttons join the chord as the hook names them.
+    assert.equal(desktopMouseCode(0), null);
+    assert.equal(desktopMouseCode(1), "Mouse3");
+    assert.equal(desktopMouseCode(3), "Mouse4");
+    assert.equal(desktopMouseCode(4), "Mouse5");
+    assert.deepEqual(
+      shortcutChordBinding(
+        press([
+          ["AltLeft", true],
+          ["Mouse4", true]
+        ]).chord
+      ),
+      {
+        binding: "AltLeft+Mouse4"
+      }
+    );
+    assert.equal(shortcutChordBinding([]), "incomplete");
+  });
+});
+
+describe("stopping a shortcut recording", () => {
+  it("saves before it ends, so the desktop still holds the keys it checks", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/components/DesktopSettings.tsx", "utf8");
+    const stop = source.slice(source.indexOf("async function stop()"), source.indexOf("const warning ="));
+    // Ending the recording makes the desktop drop the keys; saving must come first.
+    assert.ok(stop.indexOf("await save(") < stop.indexOf("onRecording(null)"));
+    // A key the desktop cannot bind ends the recording and asks for nothing.
+    assert.match(stop, /if\s*\(\s*draft\s*&&\s*!invalid\s*\)\s*await save\(/);
+    // Modifiers alone clear the draft rather than leave the previous chord on it.
+    assert.match(source, /setDraft\(\s*result\s*===\s*"incomplete"\s*\?\s*undefined\s*:\s*result\.binding\s*\)/);
+  });
+
+  it("freezes at the desktop's own limit and says so in both languages", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { desktopRecordingLimitMs } = await import("../src/lib/desktopSettings.js");
+    const native = readFileSync("../desktop/src-tauri/src/shell/remote_shortcuts.rs", "utf8");
+    const seconds = Number(/RECORDING_LIMIT[^=]*=\s*std::time::Duration::from_secs\((\d+)\)/.exec(native)?.[1]);
+    assert.equal(desktopRecordingLimitMs, seconds * 1000);
+    const en = translate("en", "desktopSettings.recordingExpired");
+    const tr = translate("tr", "desktopSettings.recordingExpired");
+    assert.ok(en && tr);
+    assert.notEqual(en, tr);
+    assert.match(readFileSync("src/components/DesktopSettings.tsx", "utf8"), /desktopSettings\.recordingExpired/);
   });
 });

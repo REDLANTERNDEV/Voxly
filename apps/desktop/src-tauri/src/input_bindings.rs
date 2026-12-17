@@ -272,23 +272,33 @@ pub fn matches_observed(
     sides_present && nothing_else
 }
 
-/// The last chord pressed while a remote Installation records a shortcut: the
-/// keys held together since everything was last released. Fed by the native
-/// hook from real, non-injected input; a fresh press after a full release
-/// starts a new chord, so a fumbled attempt does not linger in it.
+/// The chords pressed while a remote Installation records a shortcut: the keys
+/// held together since everything was last released, plus the few before it.
+/// Fed by the native hook from real, non-injected input; a fresh press after a
+/// full release starts a new chord, so a fumbled attempt does not linger in it.
+/// The earlier ones are kept because reaching Stop by keyboard (Tab, then
+/// Enter or Space) is itself pressed after the shortcut, and the page, which
+/// leaves those keys alone, saves the chord before them.
 #[cfg(any(test, target_os = "windows"))]
 #[derive(Default)]
 pub struct ShortcutCapture {
     held: std::collections::BTreeSet<u16>,
     chord: std::collections::BTreeSet<u16>,
+    earlier: std::collections::VecDeque<std::collections::BTreeSet<u16>>,
 }
+
+/// How many chords before the latest one a recording keeps.
+#[cfg(any(test, target_os = "windows"))]
+const EARLIER_CHORDS: usize = 3;
 
 #[cfg(any(test, target_os = "windows"))]
 impl ShortcutCapture {
     pub fn observe(&mut self, key: u16, pressed: bool) {
         if pressed {
-            if self.held.is_empty() {
-                self.chord.clear();
+            if self.held.is_empty() && !self.chord.is_empty() {
+                let finished = std::mem::take(&mut self.chord);
+                self.earlier.push_front(finished);
+                self.earlier.truncate(EARLIER_CHORDS);
             }
             self.held.insert(key);
             self.chord.insert(key);
@@ -299,6 +309,15 @@ impl ShortcutCapture {
 
     pub fn chord(&self) -> &std::collections::BTreeSet<u16> {
         &self.chord
+    }
+
+    /// The latest chord first, then the earlier ones, newest to oldest.
+    pub fn chords(&self) -> Vec<std::collections::BTreeSet<u16>> {
+        std::iter::once(&self.chord)
+            .chain(self.earlier.iter())
+            .filter(|chord| !chord.is_empty())
+            .cloned()
+            .collect()
     }
 }
 
@@ -432,6 +451,41 @@ mod tests {
         capture.observe(0x1d, true);
         capture.observe(0x1d, false);
         assert_eq!(capture.chord(), &[0x1d].into_iter().collect());
+    }
+
+    #[test]
+    fn a_shortcut_stays_claimable_after_tab_and_enter_reach_stop() {
+        let set = |keys: &[u16]| {
+            keys.iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<u16>>()
+        };
+        let mut capture = ShortcutCapture::default();
+        // Ctrl+M, then Tab to the Stop button and Enter to press it.
+        for (key, pressed) in [
+            (0x1d, true),
+            (0x32, true),
+            (0x32, false),
+            (0x1d, false),
+            (0x0f, true),
+            (0x0f, false),
+            (0x1c, true),
+        ] {
+            capture.observe(key, pressed);
+        }
+        assert_eq!(capture.chord(), &set(&[0x1c]));
+        assert_eq!(
+            capture.chords(),
+            vec![set(&[0x1c]), set(&[0x0f]), set(&[0x1d, 0x32])]
+        );
+        // Only a few chords back: an old one is not claimable for long.
+        capture.observe(0x1c, false);
+        for key in [0x10, 0x11, 0x12, 0x13] {
+            capture.observe(key, true);
+            capture.observe(key, false);
+        }
+        assert_eq!(capture.chords().len(), 1 + EARLIER_CHORDS);
+        assert!(!capture.chords().contains(&set(&[0x1d, 0x32])));
     }
 
     #[test]

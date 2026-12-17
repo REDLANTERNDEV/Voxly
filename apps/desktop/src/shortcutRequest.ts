@@ -25,16 +25,23 @@ export function shortcutRequestText(request: ShortcutRequest, t: (key: Translati
   return `${sentence.replace("{action}", action).replace("{origin}", request.origin)} ${t("shortcutRequestHint")}`;
 }
 
+/** The member's answer: Confirm or not, and whether to stop asking this Installation. */
+export interface ShortcutRequestAnswer {
+  accept: boolean;
+  trust: boolean;
+}
+
 /**
  * Asks the member, then answers native code. Only the member's Confirm
- * accepts; closing the dialog any other way declines.
+ * accepts; closing the dialog any other way declines, and declining trusts
+ * nothing even with "don't ask again" ticked.
  */
 export async function presentShortcutRequest(
   request: ShortcutRequest,
-  ask: (text: string) => Promise<boolean>,
-  answer: (id: number, accept: boolean) => Promise<unknown>,
+  ask: (text: string) => Promise<ShortcutRequestAnswer>,
+  answer: (id: number, accept: boolean, trust: boolean) => Promise<unknown>,
   t: (key: TranslationKey) => string
 ) {
-  const accepted = await ask(shortcutRequestText(request, t));
-  return answer(request.id, accepted);
+  const { accept, trust } = await ask(shortcutRequestText(request, t));
+  return answer(request.id, accept, accept && trust);
 }

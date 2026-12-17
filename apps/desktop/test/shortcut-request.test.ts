@@ -31,12 +31,33 @@ test("only the member's Confirm accepts a remote shortcut request", async () => 
     const answers: unknown[] = [];
     await presentShortcutRequest(
       request,
-      async () => confirmed,
-      async (id, accept) => answers.push([id, accept]),
+      async () => ({ accept: confirmed, trust: false }),
+      async (id, accept, trust) => answers.push([id, accept, trust]),
       (key) => translate("en", key)
     );
-    assert.deepEqual(answers, [[4, confirmed]]);
+    assert.deepEqual(answers, [[4, confirmed, false]]);
   }
+});
+
+test("don't ask again travels only with a Confirm", async () => {
+  for (const [accept, expected] of [
+    [true, true],
+    [false, false]
+  ] as const) {
+    const answers: unknown[] = [];
+    await presentShortcutRequest(
+      request,
+      async () => ({ accept, trust: true }),
+      async (id, accepted, trust) => answers.push([id, accepted, trust]),
+      (key) => translate("en", key)
+    );
+    // Cancelling with the box ticked trusts nothing.
+    assert.deepEqual(answers, [[4, accept, expected]]);
+  }
+  for (const language of ["en", "tr"] as const)
+    assert.ok(translate(language, "shortcutRequestTrust") && translate(language, "shortcutTrustRevoke"));
+  assert.notEqual(translate("en", "shortcutRequestTrust"), translate("tr", "shortcutRequestTrust"));
+  assert.notEqual(translate("en", "shortcutTrustRevoke"), translate("tr", "shortcutTrustRevoke"));
 });
 
 test("the Home dialog shows request text as text and only the shell may answer", () => {
@@ -47,7 +68,9 @@ test("the Home dialog shows request text as text and only the shell may answer",
   );
   assert.match(dialog, /element\("shortcut-request-body"\)\.textContent = text;/);
   assert.doesNotMatch(dialog, /innerHTML|insertAdjacentHTML/);
-  assert.match(dialog, /resolve\(dialog\.returnValue === "confirm"\)/);
+  assert.match(dialog, /accept: dialog\.returnValue === "confirm"/);
+  // The box starts unticked on every request.
+  assert.match(dialog, /element<HTMLInputElement>\("shortcut-request-trust"\)\.checked = false;/);
   const html = readFileSync("index.html", "utf8");
   assert.match(html, /id="shortcut-request-dialog"[\s\S]*?<button\s+value="cancel"\s+autofocus/);
   const shell = JSON.parse(readFileSync("src-tauri/capabilities/shell.json", "utf8"));
@@ -55,5 +78,7 @@ test("the Home dialog shows request text as text and only the shell may answer",
   // The remote Installation's capability must never be able to answer itself.
   assert.doesNotMatch(readFileSync("src-tauri/src/platform.rs", "utf8"), /answer-shortcut-request/);
   const settings = readFileSync("src-tauri/src/shell/settings.rs", "utf8");
-  assert.match(settings, /return request_remote_shortcut\(&app, &shell, &action, binding\)\.await;/);
+  assert.match(settings, /if !trusted \{\s*return request_remote_shortcut\(&app, &shell, &action, binding\)\.await;/);
+  // Trust never skips the check that the keys were really pressed.
+  assert.match(settings, /authorize_remote_binding\(binding, recorded_chord\(\)\)\?;\s*let trusted/);
 });

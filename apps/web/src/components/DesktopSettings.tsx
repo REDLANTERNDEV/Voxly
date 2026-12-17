@@ -5,9 +5,11 @@ import {
   applyDesktopSettings,
   desktopSettingsAvailable,
   desktopBindingLabel,
-  desktopKeyboardBinding,
-  desktopMouseBinding,
-  isShortcutModifier,
+  desktopMouseCode,
+  desktopRecordingLimitMs,
+  emptyShortcutChord,
+  observeShortcutChord,
+  shortcutChordBinding,
   type DesktopAction,
   type DesktopSettingsOperation,
   type DesktopSettingsSnapshot
@@ -298,6 +300,7 @@ function ShortcutRow({
   const [draft, setDraft] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [recordError, setRecordError] = useState(false);
+  const [expired, setExpired] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const binding = snapshot?.preferences[`${action}Shortcut`];
@@ -325,22 +328,42 @@ function ShortcutRow({
           onRecording(null);
         }
       });
+    // The desktop stops watching keys at its limit and keeps what was pressed
+    // until then; the draft freezes with it so Stop saves what it saw.
+    let frozen = false;
+    const expiry = window.setTimeout(() => {
+      frozen = true;
+      if (live) setExpired(true);
+    }, desktopRecordingLimitMs);
+    let capture = emptyShortcutChord;
     let suppressed: number | null = null;
-    const heldModifiers = new Set<string>();
+    const observe = (code: string, pressed: boolean) => {
+      if (frozen) return;
+      capture = observeShortcutChord(capture, code, pressed);
+      if (!pressed) return;
+      const result = shortcutChordBinding(capture.chord);
+      if (result === "invalid") setInvalid(true);
+      else {
+        // Modifiers alone are a chord still being chosen, not the previous one.
+        setDraft(result === "incomplete" ? undefined : result.binding);
+        setInvalid(false);
+      }
+    };
     const mouse = (event: MouseEvent) => {
-      const value = desktopMouseBinding(event, heldModifiers);
-      if (!value) return;
+      const code = desktopMouseCode(event.button);
+      if (!code) return;
       event.preventDefault();
       event.stopPropagation();
       suppressed = event.button;
-      setDraft(value);
-      setInvalid(false);
+      observe(code, true);
     };
     const release = (event: MouseEvent) => {
       if (event.button === suppressed) {
         event.preventDefault();
         event.stopPropagation();
       }
+      const code = event.type === "mouseup" ? desktopMouseCode(event.button) : null;
+      if (code) observe(code, false);
     };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -353,14 +376,9 @@ function ShortcutRow({
       if (event.key === "Tab" || (event.target !== input.current && ["Enter", " "].includes(event.key))) return;
       event.preventDefault();
       event.stopPropagation();
-      if (isShortcutModifier(event.code)) heldModifiers.add(event.code);
-      const value = desktopKeyboardBinding(event, heldModifiers);
-      if (value) {
-        setDraft(value);
-        setInvalid(false);
-      } else if (!event.repeat && !/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(event.code)) setInvalid(true);
+      if (!event.repeat) observe(event.code, true);
     };
-    const keyRelease = (event: KeyboardEvent) => heldModifiers.delete(event.code);
+    const keyRelease = (event: KeyboardEvent) => observe(event.code, false);
     const blur = () => onRecording(null);
     window.addEventListener("keydown", key, true);
     window.addEventListener("keyup", keyRelease, true);
@@ -370,6 +388,7 @@ function ShortcutRow({
     window.addEventListener("blur", blur);
     return () => {
       live = false;
+      window.clearTimeout(expiry);
       void applyDesktopSettings({ kind: "recording", enabled: false }).catch(() => undefined);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("keyup", keyRelease, true);
@@ -380,12 +399,11 @@ function ShortcutRow({
     };
   }, [recording, onRecording]);
   async function stop() {
-    if (invalid) {
-      input.current?.focus();
-      return;
-    }
+    // Save while still recording: ending it first makes the desktop drop the
+    // keys it holds. A key the desktop cannot bind ends the recording rather
+    // than trapping the member in it, and nothing is asked for.
+    if (draft && !invalid) await save({ kind: "shortcut", action, binding: draft });
     onRecording(null);
-    if (draft) await save({ kind: "shortcut", action, binding: draft });
     edit.current?.focus();
   }
   const warning = recordError
@@ -448,6 +466,7 @@ function ShortcutRow({
                 setDraft(undefined);
                 setInvalid(false);
                 setRecordError(false);
+                setExpired(false);
                 onRecording(action);
               }
             }}
@@ -470,7 +489,7 @@ function ShortcutRow({
         {warning
           ? t(warning)
           : recording
-            ? t("desktopSettings.recordingHint")
+            ? t(expired ? "desktopSettings.recordingExpired" : "desktopSettings.recordingHint")
             : registration
               ? t("desktopSettings.active")
               : ""}

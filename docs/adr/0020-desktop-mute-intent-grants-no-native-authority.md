@@ -24,6 +24,32 @@
 > `shortcut_pending`. Second, a recording the page starts ends by itself without
 > saving after 15 seconds. The observed-chord check above stays as a second
 > layer, so the member is only ever asked about keys they really pressed.
+>
+> **Third amendment (December 2026).** Two parts of the second amendment cost
+> members more than they protected. First, expiry threw away the chord already
+> pressed while the page still showed a recording, so any Stop after 15 seconds
+> was refused as `shortcut_unobserved`. Expiry now only stops watching
+> (`pause_capture`); what was pressed inside the window waits `STOP_GRACE` (45
+> seconds) for the member's Stop and is then discarded (`abandon_recording`).
+> The page saves before it ends a recording, so an end that still finds keys
+> held is a cancel and discards them too. The bound matters: held forever, the
+> last key a member typed behind a page-started recording could be claimed at
+> any later time. The hook also keeps the three chords before the latest
+> (`ShortcutCapture::chords`), because reaching Stop by keyboard presses Tab and
+> Enter after the shortcut; every one is still a real press inside the window.
+> The page builds its draft from the whole chord the hook keeps
+> (`shortcutChordBinding`) and freezes it at the same limit
+> (`desktopRecordingLimitMs`, tested against `RECORDING_LIMIT`). Second, the
+> Home dialog asked on every save. It now offers "Don't ask again for this
+> installation", which counts only with Confirm. It is stored on the saved
+> Installation (`shortcutChangesTrusted`, never sent to the page) and revoked
+> from that Installation's menu in Home, which a page cannot reach
+> (`shortcutTrust` is refused to remote callers). A trusted Installation commits
+> without the dialog but keeps every other rule: the observed-chord check, the
+> 15-second window and its grace, and real, non-injected input with a Voxly
+> window in front. What a member gives up by trusting an Installation is the
+> confirm against a recording started behind their typing. An address they
+> never saved cannot be trusted, so it always asks.
 
 The Windows desktop needs global microphone mute without giving an
 installation control of OS shortcut registration. Use a version-1, top-frame,

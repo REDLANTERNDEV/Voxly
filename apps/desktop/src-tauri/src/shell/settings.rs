@@ -58,6 +58,11 @@ pub(super) enum Operation {
     Display {
         display: installations::DisplayPreferences,
     },
+    /// The member's local revocation of "don't ask again" for one Installation.
+    ShortcutTrust {
+        id: String,
+        trusted: bool,
+    },
     Shortcut {
         action: String,
         binding: Option<String>,
@@ -83,23 +88,28 @@ pub(super) enum Operation {
 /// key system-wide. Clearing a binding needs no evidence.
 fn authorize_remote_binding(
     binding: Option<String>,
-    pressed: Option<std::collections::BTreeSet<u16>>,
+    pressed: Option<Vec<std::collections::BTreeSet<u16>>>,
 ) -> Result<Option<String>, &'static str> {
     let Some(binding) = binding else {
         return Ok(None);
     };
     let parsed = crate::input_bindings::parse_physical(&binding)?;
-    match pressed {
-        Some(chord) if crate::input_bindings::matches_observed(&parsed, &chord) => {
-            Ok(Some(binding))
-        }
-        _ => Err("shortcut_unobserved"),
+    let observed = pressed.is_some_and(|chords| {
+        chords
+            .iter()
+            .any(|chord| crate::input_bindings::matches_observed(&parsed, chord))
+    });
+    if observed {
+        Ok(Some(binding))
+    } else {
+        Err("shortcut_unobserved")
     }
 }
 
-/// The chord the native hook captured for the remote Installation's recording,
-/// taken so it cannot be committed twice. Shortcuts exist only on Windows.
-fn recorded_chord() -> Option<std::collections::BTreeSet<u16>> {
+/// The chords the native hook captured for the remote Installation's
+/// recording, taken so they cannot be committed twice. Shortcuts exist only
+/// on Windows.
+fn recorded_chord() -> Option<Vec<std::collections::BTreeSet<u16>>> {
     #[cfg(target_os = "windows")]
     {
         crate::mouse_hook::take_capture()
@@ -108,6 +118,13 @@ fn recorded_chord() -> Option<std::collections::BTreeSet<u16>> {
     {
         None
     }
+}
+
+/// Stops watching keys but keeps the chord already pressed, so the member's
+/// Stop can still commit it after the recording window closed.
+fn pause_shortcut_capture() {
+    #[cfg(target_os = "windows")]
+    crate::mouse_hook::pause_capture();
 }
 
 /// Drops any capture in progress: the window it belonged to is gone or reset.
@@ -163,6 +180,7 @@ pub(super) async fn answer_shortcut_request(
     shell: tauri::State<'_, Shell>,
     id: u64,
     accept: bool,
+    trust: Option<bool>,
 ) -> Result<ShellSnapshot, &'static str> {
     trusted_shell(&window)?;
     let request = shell
@@ -172,8 +190,20 @@ pub(super) async fn answer_shortcut_request(
         .answer(id, shell.voice_generation.load(Ordering::Acquire));
     let result = match request {
         Some(request) if accept => {
-            super::voice::set_shortcut(app.clone(), window, shell, request.binding, request.action)
-                .await
+            let origin = request.origin.clone();
+            let saved = super::voice::set_shortcut(
+                app.clone(),
+                window,
+                shell.clone(),
+                request.binding,
+                request.action,
+            )
+            .await;
+            if saved.is_ok() && trust == Some(true) {
+                trust_active_installation(&shell, &origin).await
+            } else {
+                saved
+            }
         }
         _ => Ok(snapshot(&*shell.inner.lock().await)),
     };
@@ -185,6 +215,30 @@ pub(super) async fn answer_shortcut_request(
     result
 }
 
+/// Remembers "don't ask again" for the Installation the request came from. An
+/// address the member never saved stays one that asks.
+async fn trust_active_installation(
+    shell: &tauri::State<'_, Shell>,
+    origin: &str,
+) -> Result<ShellSnapshot, &'static str> {
+    let mut inner = shell.inner.lock().await;
+    let Some(id) = inner
+        .active
+        .as_ref()
+        .filter(|active| active.origin == origin)
+        .map(|active| active.id.clone())
+    else {
+        return Ok(snapshot(&inner));
+    };
+    let mut next = inner.preferences.clone();
+    if next.trust_shortcut_changes(&id, true).is_err() {
+        return Ok(snapshot(&inner));
+    }
+    persist(shell, &next)?;
+    inner.preferences = next;
+    Ok(snapshot(&inner))
+}
+
 /// Which operations the Installation in the remote window may ask for. Which
 /// Installations exist, what they are called and which opens at startup are
 /// the local shell's to change (ADR-0023); the page only reaches its own call
@@ -192,7 +246,10 @@ pub(super) async fn answer_shortcut_request(
 fn remote_permits(operation: &Operation) -> bool {
     !matches!(
         operation,
-        Operation::Default { .. } | Operation::Rename { .. } | Operation::Display { .. }
+        Operation::Default { .. }
+            | Operation::Rename { .. }
+            | Operation::Display { .. }
+            | Operation::ShortcutTrust { .. }
     )
 }
 
@@ -228,7 +285,21 @@ async fn apply(
                 // The F(c) chord check stays: the member is only ever asked
                 // about keys they actually pressed while recording.
                 let binding = authorize_remote_binding(binding, recorded_chord())?;
-                return request_remote_shortcut(&app, &shell, &action, binding).await;
+                let trusted = {
+                    let inner = shell.inner.lock().await;
+                    inner.active.as_ref().is_some_and(|active| {
+                        inner
+                            .preferences
+                            .shortcut_changes_trusted(&active.id, &active.origin)
+                    })
+                };
+                if !trusted {
+                    return request_remote_shortcut(&app, &shell, &action, binding).await;
+                }
+                // The member said not to ask again for this Installation; the
+                // observed-chord check above still holds it to real presses.
+                let action = super::remote_shortcuts::parse_action(&action)?;
+                return super::voice::set_shortcut(app, window, shell, binding, action).await;
             }
             return match action.as_str() {
                 "mute" => super::voice::set_mute_shortcut(app, window, shell, binding).await,
@@ -324,12 +395,13 @@ async fn apply(
             // The page's own key events are its word; the hook's are the
             // person's. Recording from the remote page captures the latter.
             #[cfg(target_os = "windows")]
-            if trusted_shell(&window).is_err() {
-                if enabled {
-                    crate::mouse_hook::begin_capture(&app)?;
-                } else {
-                    crate::mouse_hook::pause_capture();
-                }
+            if trusted_shell(&window).is_err() && enabled {
+                crate::mouse_hook::begin_capture(&app)?;
+            }
+            // The page saves before it stops recording, so a recording that
+            // ends with keys still held was cancelled: drop them.
+            if trusted_shell(&window).is_err() && !enabled {
+                discard_shortcut_capture();
             }
             return Ok(snapshot(&inner));
         }
@@ -354,6 +426,7 @@ async fn apply(
             };
         }
         Operation::Display { display } => next.display = display,
+        Operation::ShortcutTrust { id, trusted } => next.trust_shortcut_changes(&id, trusted)?,
         Operation::QuitOnClose { enabled } => next.quit_on_close = enabled,
         Operation::AuthenticationCompleted {} => {
             // Origin comes exclusively from the locally selected, current window.
@@ -374,9 +447,11 @@ async fn apply(
     Ok(snapshot(&inner))
 }
 
-/// A recording the page started ends by itself, without saving, once
+/// A recording the page started stops watching keys by itself once
 /// `RECORDING_LIMIT` passes: the page cannot leave capture running behind the
-/// member's typing.
+/// member's typing. What was pressed inside the window waits `STOP_GRACE` for
+/// the member's Stop; throwing it away at once refused every Stop pressed
+/// after the limit, and keeping it forever let a page claim it at leisure.
 fn expire_remote_recording(
     app: &tauri::AppHandle,
     shell: &Shell,
@@ -400,8 +475,18 @@ fn expire_remote_recording(
             .lock()
             .map(|mut remote| remote.expire_recording(recording))
             .unwrap_or(false);
-        if expired {
-            shell.recording_shortcut.store(false, Ordering::Release);
+        if !expired {
+            return;
+        }
+        shell.recording_shortcut.store(false, Ordering::Release);
+        pause_shortcut_capture();
+        tokio::time::sleep(super::remote_shortcuts::STOP_GRACE).await;
+        let abandoned = shell
+            .remote_shortcuts
+            .lock()
+            .map(|mut remote| remote.abandon_recording(recording))
+            .unwrap_or(false);
+        if abandoned {
             discard_shortcut_capture();
         }
     });
@@ -429,11 +514,10 @@ mod tests {
     #[test]
     fn an_installation_can_bind_only_keys_the_person_pressed_while_recording() {
         let pressed = |keys: &[u16]| {
-            Some(
-                keys.iter()
-                    .copied()
-                    .collect::<std::collections::BTreeSet<u16>>(),
-            )
+            Some(vec![keys
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<u16>>()])
         };
         assert_eq!(
             authorize_remote_binding(Some("ControlLeft+KeyM".into()), pressed(&[0x1d, 0x32])),
@@ -447,6 +531,20 @@ mod tests {
         assert_eq!(
             authorize_remote_binding(Some("Control+KeyC".into()), pressed(&[0x1d, 0x32])),
             Err("shortcut_unobserved")
+        );
+        // Any of the recent chords counts: Stop reached by Tab and Enter
+        // comes after the shortcut it saves.
+        let set = |keys: &[u16]| {
+            keys.iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<u16>>()
+        };
+        assert_eq!(
+            authorize_remote_binding(
+                Some("ControlLeft+KeyM".into()),
+                Some(vec![set(&[0x1c]), set(&[0x0f]), set(&[0x1d, 0x32])])
+            ),
+            Ok(Some("ControlLeft+KeyM".into()))
         );
         // Clearing a binding takes nothing away from the person.
         assert_eq!(authorize_remote_binding(None, None), Ok(None));
@@ -493,6 +591,9 @@ mod tests {
         for value in [
             r#"{"kind":"default","id":null,"enabled":false}"#,
             r#"{"kind":"rename","id":"saved","name":"Name"}"#,
+            // Only the member, in the Home shell, decides whether to be asked.
+            r#"{"kind":"shortcutTrust","id":"saved","trusted":true}"#,
+            r#"{"kind":"shortcutTrust","id":"saved","trusted":false}"#,
         ] {
             assert!(!remote_permits(
                 &serde_json::from_str::<Operation>(value).unwrap()

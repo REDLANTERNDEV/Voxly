@@ -92,13 +92,14 @@ pub fn pause_capture() {
     }
 }
 
-/// The recorded chord, once; the hook stops if nothing else needs it.
-pub fn take_capture() -> Option<BTreeSet<u16>> {
+/// The recorded chords, latest first, once; the hook stops if nothing else
+/// needs it.
+pub fn take_capture() -> Option<Vec<BTreeSet<u16>>> {
     let taken = CAPTURE.lock().ok()?.take();
     if let Ok(mut hook) = HOOK.get_or_init(|| Mutex::new(None)).lock() {
         let _ = stop_if_idle(&mut hook);
     }
-    taken.map(|capture| capture.keys.chord().clone())
+    taken.map(|capture| capture.keys.chords())
 }
 
 fn capturing() -> bool {

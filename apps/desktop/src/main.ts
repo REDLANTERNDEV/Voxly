@@ -10,12 +10,14 @@ import { installationMenus } from "./popover.js";
 import { desktopLinkNeedsConfirmation, startupInstallation } from "./home.js";
 import { installVerifiedUpdate, type UpdateSnapshot } from "./updates.js";
 import { mountShortcutSettings, type ShortcutSnapshot } from "./shortcuts.js";
-import { presentShortcutRequest, type ShortcutRequest } from "./shortcutRequest.js";
+import { presentShortcutRequest, type ShortcutRequest, type ShortcutRequestAnswer } from "./shortcutRequest.js";
 
 interface Installation {
   id: string;
   origin: string;
   name?: string | null;
+  /** Its page may change global shortcuts without asking (ADR-0020). */
+  shortcutChangesTrusted?: boolean;
 }
 interface DesktopLink extends Installation {
   launchId: string | null;
@@ -369,6 +371,18 @@ function renderInstallations() {
         }),
       menuItems
     );
+    if (saved.shortcutChangesTrusted)
+      add(
+        "shortcutTrustRevoke",
+        () =>
+          void run(async () => {
+            menu.open = false;
+            state = await invoke<Snapshot>("desktop_settings", {
+              operation: { kind: "shortcutTrust", id: saved.id, trusted: false }
+            });
+          }),
+        menuItems
+      );
     add(
       "forget",
       () =>
@@ -473,12 +487,13 @@ function confirmOpenLink(target: DesktopLink): Promise<boolean> {
 }
 
 /** The local answer to a remote Installation's shortcut change (ADR-0020). */
-function confirmShortcutRequest(text: string): Promise<boolean> {
+function confirmShortcutRequest(text: string): Promise<ShortcutRequestAnswer> {
   const dialog = element<HTMLDialogElement>("shortcut-request-dialog");
   const opener = document.activeElement as HTMLElement | null;
   // A newer request replaces the one on screen; its old answer is ignored natively.
   if (dialog.open) dialog.close("cancel");
   element("shortcut-request-body").textContent = text;
+  element<HTMLInputElement>("shortcut-request-trust").checked = false;
   dialog.returnValue = "cancel";
   dialog.showModal();
   return new Promise((resolve) =>
@@ -486,7 +501,10 @@ function confirmShortcutRequest(text: string): Promise<boolean> {
       "close",
       () => {
         opener?.focus();
-        resolve(dialog.returnValue === "confirm");
+        resolve({
+          accept: dialog.returnValue === "confirm",
+          trust: element<HTMLInputElement>("shortcut-request-trust").checked
+        });
       },
       { once: true }
     )
@@ -924,7 +942,7 @@ async function start() {
         void presentShortcutRequest(
           event.payload,
           confirmShortcutRequest,
-          (id, accept) => invoke<Snapshot>("answer_shortcut_request", { id, accept }),
+          (id, accept, trust) => invoke<Snapshot>("answer_shortcut_request", { id, accept, trust }),
           t
         )
           .then((next) => {

@@ -109,6 +109,8 @@ export const english = {
   shortcutRequestClear: "{origin} asks to remove the “{action}” shortcut.",
   shortcutRequestHint: "Global shortcuts work in every app. Confirm only if you just chose this in Voxly Settings.",
   shortcutRequestConfirm: "Change shortcut",
+  shortcutRequestTrust: "Don't ask again for this installation",
+  shortcutTrustRevoke: "Ask before shortcut changes",
   shortcuts: "Global shortcuts",
   microphoneMode: "Microphone mode",
   pushToTalkDelayEnabled: "Enable push-to-talk release delay",
@@ -300,6 +302,8 @@ export const turkish: Record<TranslationKey, string> = {
   shortcutRequestHint:
     "Genel kısayollar her uygulamada çalışır. Yalnızca bunu az önce Voxly Ayarları’nda seçtiyseniz onaylayın.",
   shortcutRequestConfirm: "Kısayolu değiştir",
+  shortcutRequestTrust: "Bu kurulum için bir daha sorma",
+  shortcutTrustRevoke: "Kısayol değişikliklerinde sor",
   shortcuts: "Genel kısayollar",
   microphoneMode: "Mikrofon modu",
   pushToTalkDelayEnabled: "Bas konuş bırakma gecikmesini etkinleştir",

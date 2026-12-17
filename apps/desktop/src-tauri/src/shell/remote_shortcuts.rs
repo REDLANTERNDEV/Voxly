@@ -7,6 +7,11 @@ use serde::Serialize;
 /// How long a recording the page started may watch the person's keys.
 pub(super) const RECORDING_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// How long after `RECORDING_LIMIT` the keys already pressed wait for the
+/// member's Stop. Unwatched keys held forever would let a page start a
+/// recording behind the member's typing and claim the last key at leisure.
+pub(super) const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
+
 /// One remote request waiting for the member's answer in the Home shell.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +50,10 @@ pub(super) struct RemoteShortcuts {
     next_request: u64,
     pending: Option<ShortcutRequest>,
     recording: u64,
+    /// Still watching keys.
     recording_active: bool,
+    /// Still holding what was pressed, for the Stop that commits it.
+    recording_open: bool,
 }
 
 impl RemoteShortcuts {
@@ -83,26 +91,42 @@ impl RemoteShortcuts {
     pub fn discard(&mut self) {
         self.pending = None;
         self.recording_active = false;
+        self.recording_open = false;
     }
 
     /// Starts a remote recording and names it for its expiry.
     pub fn begin_recording(&mut self) -> u64 {
         self.recording += 1;
         self.recording_active = true;
+        self.recording_open = true;
         self.recording
     }
 
+    /// The page ended the recording: nothing it pressed is kept past this.
     pub fn end_recording(&mut self) {
         self.recording_active = false;
+        self.recording_open = false;
     }
 
-    /// True once, when this recording is still the one running at its limit.
+    /// True once, when this recording is still watching at its limit. The keys
+    /// pressed so far stay for the member's Stop.
     pub fn expire_recording(&mut self, recording: u64) -> bool {
         let expired = self.recording_active && self.recording == recording;
         if expired {
             self.recording_active = false;
         }
         expired
+    }
+
+    /// True once, when this recording still holds its keys after
+    /// `STOP_GRACE`: nobody pressed Stop, so they are thrown away.
+    pub fn abandon_recording(&mut self, recording: u64) -> bool {
+        let abandoned = self.recording_open && self.recording == recording;
+        if abandoned {
+            self.recording_active = false;
+            self.recording_open = false;
+        }
+        abandoned
     }
 }
 
@@ -146,6 +170,31 @@ mod tests {
         recordings.discard();
         assert!(!recordings.expire_recording(third));
         assert_eq!(RECORDING_LIMIT.as_secs(), 15);
+    }
+
+    #[test]
+    fn keys_outlive_the_watching_only_until_stop_or_the_grace() {
+        let mut recordings = RemoteShortcuts::default();
+        // Expired but not stopped: held for Stop, then thrown away once.
+        let first = recordings.begin_recording();
+        assert!(recordings.expire_recording(first));
+        assert!(recordings.abandon_recording(first));
+        assert!(!recordings.abandon_recording(first));
+        // Stopped (or cancelled) by the page: nothing left to abandon.
+        let second = recordings.begin_recording();
+        assert!(recordings.expire_recording(second));
+        recordings.end_recording();
+        assert!(!recordings.abandon_recording(second));
+        // A newer recording is never thrown away by an older one's grace.
+        let third = recordings.begin_recording();
+        let fourth = recordings.begin_recording();
+        assert!(!recordings.abandon_recording(third));
+        assert!(recordings.abandon_recording(fourth));
+        // A window reset drops it too.
+        let fifth = recordings.begin_recording();
+        recordings.discard();
+        assert!(!recordings.abandon_recording(fifth));
+        assert!(STOP_GRACE.as_secs() > 0 && STOP_GRACE.as_secs() <= 60);
     }
 
     #[test]

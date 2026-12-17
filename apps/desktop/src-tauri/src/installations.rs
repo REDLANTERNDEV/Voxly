@@ -11,6 +11,14 @@ pub struct Installation {
     pub origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The member chose not to be asked again before this Installation's page
+    /// changes a global shortcut (ADR-0020, third amendment).
+    #[serde(
+        default,
+        rename = "shortcutChangesTrusted",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub shortcut_changes_trusted: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -93,6 +101,26 @@ impl Preferences {
         }
         self.open_on_startup = enabled && id.is_some();
         self.default_installation_id = id;
+        Ok(())
+    }
+
+    /// Whether the saved Installation with this id and origin may change
+    /// global shortcuts without the Home shell asking first.
+    pub fn shortcut_changes_trusted(&self, id: &str, origin: &str) -> bool {
+        self.installations
+            .iter()
+            .any(|entry| entry.id == id && entry.origin == origin && entry.shortcut_changes_trusted)
+    }
+
+    /// Records the member's answer for one saved Installation. An address that
+    /// was never saved cannot be trusted: there is nowhere to revoke it from.
+    pub fn trust_shortcut_changes(&mut self, id: &str, trusted: bool) -> Result<(), &'static str> {
+        let entry = self
+            .installations
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .ok_or("installation_missing")?;
+        entry.shortcut_changes_trusted = trusted;
         Ok(())
     }
 
@@ -200,6 +228,7 @@ pub fn installation(input: &str) -> Result<Installation, &'static str> {
         id,
         origin,
         name: None,
+        shortcut_changes_trusted: false,
     })
 }
 
@@ -280,6 +309,40 @@ pub fn save(path: &Path, preferences: &Preferences) -> Result<(), &'static str> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trusting_an_installation_for_shortcut_changes_is_saved_per_entry_and_revocable() {
+        let mut preferences = Preferences::default();
+        let chat = installation("https://chat.example.com").unwrap();
+        let other = installation("https://other.example.org").unwrap();
+        preferences.installations = vec![chat.clone(), other.clone()];
+        // Older files and untouched entries ask, and write no flag.
+        let old: Installation =
+            serde_json::from_str(r#"{"id":"a","origin":"https://chat.example.com"}"#).unwrap();
+        assert!(!old.shortcut_changes_trusted);
+        assert!(!serde_json::to_string(&chat)
+            .unwrap()
+            .contains("shortcutChangesTrusted"));
+        assert!(!preferences.shortcut_changes_trusted(&chat.id, &chat.origin));
+
+        preferences.trust_shortcut_changes(&chat.id, true).unwrap();
+        assert!(preferences.shortcut_changes_trusted(&chat.id, &chat.origin));
+        assert!(!preferences.shortcut_changes_trusted(&other.id, &other.origin));
+        // The id alone is not enough: the origin must be the one trusted.
+        assert!(!preferences.shortcut_changes_trusted(&chat.id, &other.origin));
+        let json = serde_json::to_value(&preferences.installations[0]).unwrap();
+        assert_eq!(json["shortcutChangesTrusted"], serde_json::json!(true));
+
+        // An address the member never saved has nowhere to be revoked from.
+        let unsaved = installation("https://unsaved.example.net").unwrap();
+        assert_eq!(
+            preferences.trust_shortcut_changes(&unsaved.id, true),
+            Err("installation_missing")
+        );
+
+        preferences.trust_shortcut_changes(&chat.id, false).unwrap();
+        assert!(!preferences.shortcut_changes_trusted(&chat.id, &chat.origin));
+    }
 
     #[test]
     fn close_preference_defaults_off_and_persists_both_choices() {

@@ -44,45 +44,61 @@ export async function applyDesktopSettings(operation: DesktopSettingsOperation):
   if (!desktopSettingsAvailable(window)) throw new Error("unavailable");
   return window.__VOXLY_DESKTOP_SETTINGS_V1__!.apply(operation);
 }
-const modifierGroups = [
-  ["Control", "ControlLeft", "ControlRight", "ctrlKey"],
-  ["Alt", "AltLeft", "AltRight", "altKey"],
-  ["Shift", "ShiftLeft", "ShiftRight", "shiftKey"],
-  ["Super", "MetaLeft", "MetaRight", "metaKey"]
-] as const;
 export function isShortcutModifier(code: string): boolean {
   return /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code);
 }
-function recordedModifiers(
-  event: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey">,
-  held?: ReadonlySet<string>
-): string[] {
-  return modifierGroups.flatMap(([generic, left, right, flag]) => {
-    if (!event[flag]) return [];
-    const sides = held ? [left, right].filter((code) => held.has(code)) : [];
-    return sides.length ? sides : [generic];
-  });
+/** How long the desktop watches keys for one recording (`RECORDING_LIMIT`, ADR-0020). */
+export const desktopRecordingLimitMs = 15_000;
+
+const bindableKey =
+  /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|IntlBackslash|Semicolon|Quote|Comma|Period|Slash|Numpad([0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)|Mouse[345])$/;
+const modifierOrder = [
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "ShiftLeft",
+  "ShiftRight",
+  "MetaLeft",
+  "MetaRight"
+] as const;
+
+/** The name the desktop hook gives a mouse button, or null for one it ignores. */
+export function desktopMouseCode(button: number): string | null {
+  return [1, 3, 4].includes(button) ? `Mouse${button === 1 ? 3 : button + 1}` : null;
 }
-export function desktopKeyboardBinding(
-  event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "repeat">,
-  held?: ReadonlySet<string>
-): string | null {
-  if (event.repeat) return null;
-  if (isShortcutModifier(event.code)) return event.code;
-  if (
-    !/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|IntlBackslash|Semicolon|Quote|Comma|Period|Slash|Numpad([0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter))$/.test(
-      event.code
-    )
-  )
-    return null;
-  return [...recordedModifiers(event, held), event.code].join("+");
+
+export interface ShortcutChord {
+  held: readonly string[];
+  chord: readonly string[];
 }
-export function desktopMouseBinding(
-  event: Pick<MouseEvent, "button" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">,
-  held?: ReadonlySet<string>
-): string | null {
-  if (![1, 3, 4].includes(event.button)) return null;
-  return [...recordedModifiers(event, held), `Mouse${event.button === 1 ? 3 : event.button + 1}`].join("+");
+
+/**
+ * Mirrors the desktop's `ShortcutCapture`: a press after every key was
+ * released starts a new chord, and the chord keeps every key pressed since.
+ */
+export const emptyShortcutChord: ShortcutChord = { held: [], chord: [] };
+
+export function observeShortcutChord(state: ShortcutChord, code: string, pressed: boolean): ShortcutChord {
+  if (!pressed) return { held: state.held.filter((held) => held !== code), chord: state.chord };
+  const chord = state.held.length ? state.chord : [];
+  return {
+    held: state.held.includes(code) ? state.held : [...state.held, code],
+    chord: chord.includes(code) ? chord : [...chord, code]
+  };
+}
+
+/**
+ * The binding the desktop accepts for exactly this chord (`matches_observed`):
+ * one bindable key or mouse button with the modifier sides held, or a lone
+ * modifier. Modifiers alone are still being chosen.
+ */
+export function shortcutChordBinding(chord: readonly string[]): { binding: string } | "incomplete" | "invalid" {
+  const keys = chord.filter((code) => !isShortcutModifier(code));
+  const modifiers = modifierOrder.filter((code) => chord.includes(code));
+  if (keys.length > 1 || keys.some((code) => !bindableKey.test(code))) return "invalid";
+  if (!keys.length) return modifiers.length === 1 ? { binding: modifiers[0] } : "incomplete";
+  return { binding: [...modifiers, keys[0]].join("+") };
 }
 export function desktopBindingLabel(binding: string, mouseName = "Mouse"): string {
   const names: Record<string, string> = {
