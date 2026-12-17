@@ -307,10 +307,6 @@ impl ShortcutCapture {
         }
     }
 
-    pub fn chord(&self) -> &std::collections::BTreeSet<u16> {
-        &self.chord
-    }
-
     /// The latest chord first, then the earlier ones, newest to oldest.
     pub fn chords(&self) -> Vec<std::collections::BTreeSet<u16>> {
         std::iter::once(&self.chord)
@@ -445,12 +441,15 @@ mod tests {
         for key in [0x32, 0x2a, 0x1d] {
             capture.observe(key, false);
         }
-        assert_eq!(capture.chord(), &[0x1d, 0x2a, 0x32].into_iter().collect());
+        assert_eq!(
+            capture.chords()[0],
+            [0x1d, 0x2a, 0x32].into_iter().collect()
+        );
         // A repeat of a held key is not a new chord.
         capture.observe(0x1d, true);
         capture.observe(0x1d, true);
         capture.observe(0x1d, false);
-        assert_eq!(capture.chord(), &[0x1d].into_iter().collect());
+        assert_eq!(capture.chords()[0], [0x1d].into_iter().collect());
     }
 
     #[test]
@@ -473,7 +472,6 @@ mod tests {
         ] {
             capture.observe(key, pressed);
         }
-        assert_eq!(capture.chord(), &set(&[0x1c]));
         assert_eq!(
             capture.chords(),
             vec![set(&[0x1c]), set(&[0x0f]), set(&[0x1d, 0x32])]
