@@ -11,7 +11,7 @@ import { NotificationViewport, useNotificationCenter } from "../../components/ui
 import type { AppNotification } from "../../lib/notifications.js";
 import { contextMenuReducer, createContextMenuDescriptor } from "../../lib/contextMenu.js";
 import { type TranslationKey } from "../../lib/i18n.js";
-import { channelAudience, countPeople } from "../../lib/memberDirectory.js";
+import { channelAudience } from "../../lib/memberDirectory.js";
 import { settingsRequestEvent, type RequestedSettingsSection } from "../../lib/settingsNavigation.js";
 import { ChannelRail } from "./ChannelRail.js";
 import { MemberPanel } from "./MemberPanel.js";
@@ -107,13 +107,6 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
     props.presenceChoice.status,
     props.onlineUsers.find((member) => member.userId === props.user.id)?.status
   );
-  const onlineCount = countPeople(props.onlineUsers) || 1;
-  const voiceConnectedCount =
-    props.activeVoiceRoomId && props.voiceSnapshots[props.activeVoiceRoomId]
-      ? props.voiceSnapshots[props.activeVoiceRoomId].members.length
-      : props.activeVoiceRoomId
-        ? 1
-        : 0;
 
   useEffect(() => {
     closeActionMenu();
@@ -245,8 +238,6 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
               <VoiceDock
                 {...props}
                 surface="drawer"
-                connectedCount={voiceConnectedCount}
-                onlineCount={onlineCount}
                 onOpenSettings={() => openSettings()}
                 onOpenAudioSettings={() => openSettings("audio")}
                 onOpenProfile={openProfile}
@@ -429,7 +420,6 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
         onLogout={props.onLogout}
         onNavigate={props.onNavigate}
         onToggleControl={props.onToggleControl}
-        connectedCount={voiceConnectedCount}
       />
       <NotificationViewport
         items={notifications.notifications}

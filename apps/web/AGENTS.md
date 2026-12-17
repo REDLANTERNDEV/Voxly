@@ -963,8 +963,9 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   controls remain aligned at the top with 44px targets and 8px insets. The
   field's heading goes off screen but stays in the document, the send control keeps its mark and drops its word, and the
   error line collapses while it is empty.
-- On mobile, account, room/connection status, ping, diagnostics, update status
-  and member count live in the left drawer. The bottom dock contains only a
+- On mobile, account, room/connection status, ping, diagnostics and update
+  status live in the left drawer. It shows no online count: the member panel
+  already does, and the drawer's copy only repeated it. The bottom dock contains only a
   compact call-control row during calls; outside calls it reserves no space.
   Keep Join available in the voice surface or drawer. Dock height variables,
   composer spacing and safe areas must agree. Download desktop is a labeled

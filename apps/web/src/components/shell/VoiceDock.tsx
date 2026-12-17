@@ -45,12 +45,10 @@ type VoiceDockProps = Pick<
     ShellActions,
     "onJoinVoice" | "onLeaveVoice" | "onLogout" | "onNavigate" | "onToggleControl" | "onPresenceChoiceChange"
   > & {
-    connectedCount: number;
     onOpenSettings: () => void;
     onOpenProfile: () => void;
     onOpenAudioSettings?: () => void;
     surface?: "dock" | "drawer";
-    onlineCount?: number;
   };
 
 export function VoiceDock(props: VoiceDockProps) {
@@ -97,11 +95,6 @@ export function VoiceDock(props: VoiceDockProps) {
           </span>
         ) : null}
         <ApplicationUpdateStatus t={props.t} />
-        {props.surface === "drawer" ? (
-          <span className="small muted">
-            {props.t("common.connected", { count: props.onlineCount ?? props.connectedCount })}
-          </span>
-        ) : null}
       </div>
       <div className={`dock-controls ${canJoinCurrentVoice ? "is-join-only" : ""}`}>
         {canJoinCurrentVoice ? (

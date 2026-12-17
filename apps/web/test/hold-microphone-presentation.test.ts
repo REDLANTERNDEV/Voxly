@@ -43,7 +43,6 @@ function fixture(mic: boolean, manualMic = true) {
     },
     connectionHealth: { quality: "good", rttMs: 10 },
     voiceQuality: { grade: "measuring", symptom: "none" },
-    connectedCount: 1,
     remoteStreams: [],
     localPreviews: [],
     visualTargets: [],

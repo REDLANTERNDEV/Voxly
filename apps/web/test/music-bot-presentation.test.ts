@@ -41,7 +41,7 @@ describe("bot member counts", () => {
     assert.equal(countPeople(grouped.online), 1);
   });
 
-  it("counts the member badges and the mobile subtitle by people", () => {
+  it("counts the member badges by people", () => {
     assert.match(
       memberPanel,
       /<span\s+className="badge">\s*\{\s*countPeople\(\s*onlineGroups\.rest\s*\)\s*\}\s*<\/span>\s*/
@@ -50,7 +50,8 @@ describe("bot member counts", () => {
       memberPanel,
       /<span\s+className="badge">\s*\{\s*countPeople\(\s*visibleOffline\s*\)\s*\}\s*<\/span>\s*/
     );
-    assert.match(appChrome, /const\s+onlineCount\s+=\s+countPeople\(\s*props\.onlineUsers\s*\)\s+\|\|\s+1;/);
+    // The drawer carries no online count: the member panel already shows it.
+    assert.doesNotMatch(appChrome, /onlineCount/);
   });
 });
 
