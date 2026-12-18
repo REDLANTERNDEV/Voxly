@@ -50,6 +50,19 @@
 > window in front. What a member gives up by trusting an Installation is the
 > confirm against a recording started behind their typing. An address they
 > never saved cannot be trusted, so it always asks.
+>
+> **Fourth amendment (December 2026).** The observed-chord check never worked
+> on Windows: every recording made in Voxly's own window was refused as
+> `shortcut_unobserved`, because the hook saw no key at all. tao registers the
+> process for raw keyboard and mouse input by default, and while a window of
+> such a process is in front, Windows stops calling its `WH_KEYBOARD_LL` hook;
+> mouse buttons still arrived, so Mouse 3 recorded and Ctrl+M did not. The same
+> silence kept left/right (physical) bindings from firing while Voxly was in
+> front. The shell now builds with `DeviceEventFilter::Always`, which removes
+> that registration; Voxly reads no device events. A traced Windows run then
+> recorded Ctrl+M and fired it with Voxly in front and behind. Reported upstream
+> as wry#1761. Replacing the hook with our own raw input, or recording in Home
+> instead of the page, were not needed once the hook could see the keys.
 
 The Windows desktop needs global microphone mute without giving an
 installation control of OS shortcut registration. Use a version-1, top-frame,

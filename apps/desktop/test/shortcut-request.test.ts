@@ -82,3 +82,13 @@ test("the Home dialog shows request text as text and only the shell may answer",
   // Trust never skips the check that the keys were really pressed.
   assert.match(settings, /authorize_remote_binding\(binding, recorded_chord\(\)\)\?;\s*let trusted/);
 });
+
+test("Voxly's own window does not hide keys from the shortcut hook", () => {
+  // While a process registered for raw keyboard input is in front, Windows
+  // skips its low-level keyboard hook: a recording in Voxly saw no keys.
+  const runtime = readFileSync("src-tauri/src/shell/runtime.rs", "utf8");
+  assert.match(
+    runtime,
+    /tauri::Builder::default\(\)(?:\s*\/\/[^\n]*)*\s*\.device_event_filter\(tauri::DeviceEventFilter::Always\)/
+  );
+});

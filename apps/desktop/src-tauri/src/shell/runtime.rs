@@ -14,6 +14,12 @@ use tokio::sync::Mutex;
 
 pub(super) fn run() {
     tauri::Builder::default()
+        // tao registers the process for raw keyboard and mouse input by
+        // default, and while a window of a process so registered is in front,
+        // Windows stops calling its low-level keyboard hook (wry#1761). The
+        // shortcut hook must see keys pressed in Voxly itself; nothing here
+        // reads device events.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .manage(deep_links::PendingLink::default())
         .manage(super::update_commands::TrayUpdateRequest::default())
         // Register first, before any other plugin initializes a webview.
