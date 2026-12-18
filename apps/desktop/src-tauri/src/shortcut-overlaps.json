@@ -1,0 +1,17 @@
+[
+  { "first": "ControlLeft+KeyM", "second": "ControlLeft+KeyM", "overlaps": true },
+  { "first": "ControlLeft+KeyM", "second": "ControlRight+KeyM", "overlaps": false },
+  { "first": "Control+KeyM", "second": "ControlRight+KeyM", "overlaps": true },
+  { "first": "ControlLeft+ControlRight+KeyM", "second": "ControlLeft+KeyM", "overlaps": true },
+  { "first": "ControlLeft+KeyM", "second": "ControlLeft+ShiftLeft+KeyM", "overlaps": false },
+  { "first": "Control+Shift+KeyM", "second": "ControlLeft+ShiftRight+KeyM", "overlaps": true },
+  { "first": "ControlLeft+KeyM", "second": "ControlLeft+KeyN", "overlaps": false },
+  { "first": "KeyM", "second": "ControlLeft+KeyM", "overlaps": false },
+  { "first": "AltRight", "second": "AltRight", "overlaps": true },
+  { "first": "Alt", "second": "AltRight", "overlaps": true },
+  { "first": "AltLeft", "second": "AltRight", "overlaps": false },
+  { "first": "AltRight", "second": "AltRight+KeyK", "overlaps": false },
+  { "first": "Super", "second": "MetaLeft", "overlaps": true },
+  { "first": "AltLeft+Mouse4", "second": "Alt+Mouse4", "overlaps": true },
+  { "first": "Enter", "second": "NumpadEnter", "overlaps": false }
+]

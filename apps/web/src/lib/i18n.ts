@@ -161,6 +161,7 @@ const translations = {
     "desktopSettings.stopRecording": "Stop recording",
     "desktopSettings.recordingHint": "Press a shortcut, then stop to save. Esc cancels.",
     "desktopSettings.recordingExpired": "Time's up. Stop saves the shortcut you pressed; Esc cancels.",
+    "desktopSettings.recordingExpiredRetry": "Time's up. Select Stop recording, then Edit keybind to try again.",
     "desktopSettings.local": "Saved on this computer.",
     "desktopSettings.default": "Default installation",
     "desktopSettings.none": "None",
@@ -1470,6 +1471,8 @@ const translations = {
     "desktopSettings.stopRecording": "Kaydı durdur",
     "desktopSettings.recordingHint": "Kısayola bas, ardından durdurarak kaydet. Esc iptal eder.",
     "desktopSettings.recordingExpired": "Süre doldu. Durdur bastığın kısayolu kaydeder; Esc iptal eder.",
+    "desktopSettings.recordingExpiredRetry":
+      "Süre doldu. Yeniden denemek için önce Kaydı durdur’u, ardından Kısayolu düzenle’yi seçin.",
     "desktopSettings.local": "Bu bilgisayarda kaydedilir.",
     "desktopSettings.default": "Varsayılan kurulum",
     "desktopSettings.none": "Yok",

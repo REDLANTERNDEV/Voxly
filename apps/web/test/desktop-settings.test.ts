@@ -3,11 +3,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "node:test";
 import {
+  bindingsOverlap,
+  defaultShortcuts,
   desktopSettingsAvailable,
   desktopBindingLabel,
   desktopMouseCode,
   emptyShortcutChord,
   observeShortcutChord,
+  requestedBinding,
   shortcutChordBinding,
   shortcutOwner,
   rememberCompletedDesktopAuthentication,
@@ -266,7 +269,8 @@ describe("stopping a shortcut recording", () => {
     // Ending the recording makes the desktop drop the keys; saving must come first.
     assert.ok(stop.indexOf("await save(") < stop.indexOf("onRecording(null)"));
     // A key the desktop cannot bind ends the recording and asks for nothing.
-    assert.match(stop, /if\s*\(\s*draft\s*&&\s*!invalid\s*\)\s*await save\(/);
+    const guard = stop.search(/if\s*\(\s*draft\s*&&\s*!invalid\s*\)/);
+    assert.ok(guard > 0 && guard < stop.indexOf("await save("));
     // Modifiers alone clear the draft rather than leave the previous chord on it.
     assert.match(source, /setDraft\(\s*result\s*===\s*"incomplete"\s*\?\s*undefined\s*:\s*result\.binding\s*\)/);
   });
@@ -314,10 +318,46 @@ describe("a shortcut another action already uses", () => {
     }
   });
 
-  it("is refused in its own row without asking the desktop to save it", async () => {
+  it("agrees with the desktop on the cases both are tested against", async () => {
+    const { readFileSync } = await import("node:fs");
+    const cases = JSON.parse(readFileSync("../desktop/src-tauri/src/shortcut-overlaps.json", "utf8")) as {
+      first: string;
+      second: string;
+      overlaps: boolean;
+    }[];
+    assert.ok(cases.length > 0);
+    for (const { first, second, overlaps } of cases) {
+      assert.equal(bindingsOverlap(first, second), overlaps, `${first} / ${second}`);
+      assert.equal(bindingsOverlap(second, first), overlaps, `${second} / ${first}`);
+    }
+  });
+
+  it("can be named when a reset is what collided, from the desktop's own defaults", async () => {
+    const { readFileSync } = await import("node:fs");
+    const native = readFileSync("../desktop/src-tauri/src/shortcuts.rs", "utf8");
+    const body = native.slice(native.indexOf("fn default_binding"), native.indexOf("pub fn index"));
+    const restored = [...body.matchAll(/Self::(\w+)\s*=>\s*Some\("([^"]+)"\)/g)].map(([, name, binding]) => [
+      name.toLowerCase(),
+      binding
+    ]);
+    assert.deepEqual(
+      restored,
+      Object.entries(defaultShortcuts).filter(([, binding]) => binding)
+    );
+    const wanted = requestedBinding({ kind: "resetShortcut", action: "mute" });
+    assert.ok(wanted);
+    assert.equal(
+      shortcutOwner({ ...preferences, deafenShortcut: "ControlLeft+ShiftLeft+KeyM" }, "mute", wanted),
+      "deafen"
+    );
+    assert.equal(requestedBinding({ kind: "shortcut", action: "mute", binding: null }), null);
+  });
+
+  it("is refused before the desktop is asked to save it", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("src/components/DesktopSettings.tsx", "utf8");
-    assert.match(source, /if \(owner\) setRefused\(true\);\s*else if \(draft && !invalid\) await save\(/);
-    assert.match(source, /error=\{changed === action \? error : ""\}/);
+    const stop = source.slice(source.indexOf("async function stop()"), source.indexOf("function submit("));
+    const refusal = stop.indexOf("shortcut_duplicate");
+    assert.ok(refusal > 0 && refusal < stop.indexOf("await save("));
   });
 });

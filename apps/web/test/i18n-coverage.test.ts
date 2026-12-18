@@ -79,6 +79,8 @@ function readableEnglish(value: string) {
   if (domKeyNames.test(value) || httpMethods.test(value) || svgPath.test(value)) return false;
   // Standard hardware key labels, distinct from interface prose.
   if (/^(Mouse|Numpad |Intl \\+)$/.test(value)) return false;
+  // A shortcut binding in the desktop's own notation: `Control+Shift+KeyM`.
+  if (/^(Control|Alt|Shift|Meta|Super)(Left|Right)?\+\S+$/.test(value)) return false;
   // Anything already carrying Turkish characters is not a leftover.
   if (/[çğıöşüÇĞİÖŞÜ]/.test(value)) return false;
   // A sentence opens with a capital and goes on in lower case; an identifier

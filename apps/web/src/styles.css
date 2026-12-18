@@ -7290,8 +7290,7 @@ button.reply-quote:focus-visible .reply-quote-body {
   margin: 0;
 }
 .desktop-shortcut-status:empty,
-.desktop-shortcut-feedback:empty,
-.desktop-shortcut-row.has-error .desktop-shortcut-status {
+.desktop-shortcut-feedback:empty {
   display: none;
 }
 .desktop-shortcut-feedback {

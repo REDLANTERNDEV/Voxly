@@ -392,6 +392,21 @@ mod tests {
         assert_ne!(key_code("Digit1"), key_code("Numpad1"));
         assert_eq!(key_code("F24"), Some(observed_key(0, true, 0x87)));
     }
+    /// The web client names the conflicting action by its own copy of `overlaps`
+    /// and is tested against the same cases.
+    #[test]
+    fn overlaps_agrees_with_the_cases_shared_with_the_web_client() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("shortcut-overlaps.json")).unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let first = parse_physical(case["first"].as_str().unwrap()).unwrap();
+            let second = parse_physical(case["second"].as_str().unwrap()).unwrap();
+            let expected = case["overlaps"].as_bool().unwrap();
+            assert_eq!(overlaps(first, second), expected, "{case}");
+            assert_eq!(overlaps(second, first), expected, "{case}");
+        }
+    }
     #[test]
     fn plain_keys_and_cleanup() {
         let mut gates = PhysicalShortcutGates::default();

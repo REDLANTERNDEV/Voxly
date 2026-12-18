@@ -7,13 +7,17 @@ import {
   desktopBindingLabel,
   desktopMouseCode,
   desktopRecordingLimitMs,
+  desktopActions,
   emptyShortcutChord,
+  isShortcutModifier,
   observeShortcutChord,
+  requestedBinding,
   shortcutChordBinding,
   shortcutOwner,
   type DesktopAction,
   type DesktopSettingsOperation,
-  type DesktopSettingsSnapshot
+  type DesktopSettingsSnapshot,
+  type ShortcutOperation
 } from "../lib/desktopSettings.js";
 
 function useDesktopSettings() {
@@ -69,10 +73,7 @@ function useDesktopSettings() {
       if (live.current) setPending(false);
     }
   }
-  function dismissError() {
-    setError("");
-  }
-  return { snapshot, pending, error, save, dismissError, refresh: setSnapshot };
+  return { snapshot, setSnapshot, pending, error, setError, save };
 }
 function Feedback({ error, t }: { error: string; t: Translate }) {
   // Not a failure: the Home window is asking the member to confirm.
@@ -281,35 +282,32 @@ export function DesktopMicrophoneSettings({ t, onShortcuts }: { t: Translate; on
     </div>
   );
 }
-const actions = ["mute", "deafen", "pushToTalk", "pushToMute"] as const;
 function ShortcutRow({
   action,
-  snapshot,
-  pending,
-  error,
-  save,
-  onSnapshot,
+  settings,
+  attempted,
+  onAttempt,
   t,
   recording,
-  onEdit,
   onRecording,
   onAudio
 }: {
   action: DesktopAction;
-  snapshot: DesktopSettingsSnapshot | null;
-  pending: boolean;
-  error: string;
-  save: (operation: DesktopSettingsOperation) => Promise<boolean>;
-  onSnapshot: (snapshot: DesktopSettingsSnapshot) => void;
+  settings: ReturnType<typeof useDesktopSettings>;
+  /** The change the current error is about, when it was made in this row. */
+  attempted: ShortcutOperation | null;
+  onAttempt: (operation: ShortcutOperation | null) => void;
   t: Translate;
   recording: boolean;
-  onEdit: () => void;
   onRecording: (action: DesktopAction | null) => void;
   onAudio: () => void;
 }) {
+  const { snapshot, setSnapshot, pending, setError, save } = settings;
+  const error = attempted ? settings.error : "";
   const [draft, setDraft] = useState<string>();
+  // A modifier still held alone may be the start of a longer chord.
+  const [choosing, setChoosing] = useState(false);
   const [invalid, setInvalid] = useState(false);
-  const [refused, setRefused] = useState(false);
   const [recordError, setRecordError] = useState(false);
   const [expired, setExpired] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -334,7 +332,7 @@ function ShortcutRow({
       .then((next) => {
         if (!live) return;
         // Home may have changed a binding since this page last read them.
-        onSnapshot(next);
+        setSnapshot(next);
         input.current?.focus();
       })
       .catch(() => {
@@ -348,13 +346,17 @@ function ShortcutRow({
     let frozen = false;
     const expiry = window.setTimeout(() => {
       frozen = true;
-      if (live) setExpired(true);
+      if (live) {
+        setExpired(true);
+        setChoosing(false);
+      }
     }, desktopRecordingLimitMs);
     let capture = emptyShortcutChord;
     let suppressed: number | null = null;
     const observe = (code: string, pressed: boolean) => {
       if (frozen) return;
       capture = observeShortcutChord(capture, code, pressed);
+      setChoosing(capture.held.length > 0 && capture.chord.every(isShortcutModifier));
       if (!pressed) return;
       const result = shortcutChordBinding(capture.chord);
       if (result === "invalid") setInvalid(true);
@@ -412,21 +414,26 @@ function ShortcutRow({
       window.removeEventListener("auxclick", release, true);
       window.removeEventListener("blur", blur);
     };
-  }, [recording, onRecording, onSnapshot]);
-  const owner = draft && !invalid && snapshot ? shortcutOwner(snapshot.preferences, action, draft) : null;
+  }, [recording, onRecording, setSnapshot]);
+  const ownerOf = (wanted: string | null | undefined) =>
+    wanted && snapshot ? shortcutOwner(snapshot.preferences, action, wanted) : null;
   async function stop() {
     // Save while still recording: ending it first makes the desktop drop the
     // keys it holds. A key the desktop cannot bind ends the recording rather
     // than trapping the member in it, and nothing is asked for.
     // One another action holds is refused here, before Home asks about a change
     // the desktop would turn down anyway.
-    if (owner) setRefused(true);
-    else if (draft && !invalid) await save({ kind: "shortcut", action, binding: draft });
+    if (draft && !invalid) {
+      const operation = { kind: "shortcut", action, binding: draft } as const;
+      onAttempt(operation);
+      if (ownerOf(draft)) setError("shortcut_duplicate");
+      else await save(operation);
+    }
     onRecording(null);
     edit.current?.focus();
   }
-  function change(operation: DesktopSettingsOperation) {
-    setRefused(false);
+  function submit(operation: ShortcutOperation) {
+    onAttempt(operation);
     void save(operation);
   }
   const warning = recordError
@@ -436,15 +443,38 @@ function ShortcutRow({
       : binding && !registration
         ? "desktopSettings.conflict"
         : null;
+  // While recording, the chord so far; afterwards, the change that was refused.
+  const contested = recording
+    ? invalid || choosing
+      ? null
+      : draft
+    : error === "shortcut_duplicate" && attempted
+      ? requestedBinding(attempted)
+      : null;
+  const owner = ownerOf(contested);
   const duplicate =
-    draft && owner && (recording || refused)
+    contested && owner
       ? t("desktopSettings.duplicateOf", {
-          shortcut: desktopBindingLabel(draft),
+          shortcut: desktopBindingLabel(contested),
           action: t(`desktopSettings.${owner}`)
         })
       : null;
   const failed = error !== "" && error !== "shortcut_pending";
   const alerting = Boolean(duplicate) || (!recording && failed);
+  // Past the limit no other key is heard, so a chord that cannot be saved needs
+  // a new recording: say so even beside the alert.
+  const mustRetry = recording && expired && (invalid || Boolean(duplicate));
+  const status = mustRetry
+    ? `${warning && !duplicate ? `${t(warning)} ` : ""}${t("desktopSettings.recordingExpiredRetry")}`
+    : alerting
+      ? ""
+      : warning
+        ? t(warning)
+        : recording
+          ? t(expired ? "desktopSettings.recordingExpired" : "desktopSettings.recordingHint")
+          : registration
+            ? t("desktopSettings.active")
+            : "";
   return (
     <div className={`desktop-shortcut-row ${recording ? "is-recording" : ""} ${alerting ? "has-error" : ""}`}>
       <div className="desktop-shortcut-description">
@@ -481,7 +511,7 @@ function ShortcutRow({
               disabled={pending}
               aria-label={`${t("desktopSettings.clear")}: ${t(`desktopSettings.${action}`)}`}
               title={t("desktopSettings.clear")}
-              onClick={() => change({ kind: "shortcut", action, binding: null })}
+              onClick={() => submit({ kind: "shortcut", action, binding: null })}
             >
               <CloseIcon />
             </button>
@@ -499,10 +529,11 @@ function ShortcutRow({
               else {
                 setDraft(undefined);
                 setInvalid(false);
-                setRefused(false);
+                setChoosing(false);
                 setRecordError(false);
                 setExpired(false);
-                onEdit();
+                setError("");
+                onAttempt(null);
                 onRecording(action);
               }
             }}
@@ -515,20 +546,14 @@ function ShortcutRow({
             disabled={!snapshot || pending || recording}
             title={t("desktopSettings.reset")}
             aria-label={`${t("desktopSettings.reset")}: ${t(`desktopSettings.${action}`)}`}
-            onClick={() => change({ kind: "resetShortcut", action })}
+            onClick={() => submit({ kind: "resetShortcut", action })}
           >
             <RefreshIcon />
           </button>
         </div>
       </div>
       <p className={`desktop-shortcut-status small ${warning ? "error-text" : "muted"}`} role="status">
-        {warning
-          ? t(warning)
-          : recording
-            ? t(expired ? "desktopSettings.recordingExpired" : "desktopSettings.recordingHint")
-            : registration
-              ? t("desktopSettings.active")
-              : ""}
+        {status}
       </p>
       <div id={alertId} className="desktop-shortcut-feedback">
         {duplicate ? (
@@ -543,37 +568,31 @@ function ShortcutRow({
   );
 }
 export function DesktopShortcutSettings({ t, onAudio }: { t: Translate; onAudio: () => void }) {
-  const { snapshot, pending, error, save, dismissError, refresh } = useDesktopSettings();
+  const settings = useDesktopSettings();
   const [recordingAction, setRecordingAction] = useState<DesktopAction | null>(null);
-  // The row whose change the current error is about: it is shown there, beside
+  // The change the current error is about: it is shown in its row, beside
   // the control the member just used, not at the end of the list.
-  const [changed, setChanged] = useState<DesktopAction | null>(null);
+  const [attempted, setAttempted] = useState<ShortcutOperation | null>(null);
   if (typeof window === "undefined" || !desktopSettingsAvailable(window)) return null;
   return (
     <section className="desktop-shortcut-settings">
       <p className="muted small">{t("desktopSettings.shortcutHint")}</p>
       <div className="desktop-shortcut-list">
-        {actions.map((action) => (
+        {desktopActions.map((action) => (
           <ShortcutRow
             key={action}
             action={action}
-            snapshot={snapshot}
-            pending={pending}
-            error={changed === action ? error : ""}
-            save={(operation) => {
-              setChanged(action);
-              return save(operation);
-            }}
-            onSnapshot={refresh}
+            settings={settings}
+            attempted={attempted?.action === action ? attempted : null}
+            onAttempt={setAttempted}
             t={t}
             recording={recordingAction === action}
-            onEdit={dismissError}
             onRecording={setRecordingAction}
             onAudio={onAudio}
           />
         ))}
       </div>
-      {changed ? null : <Feedback error={error} t={t} />}
+      {attempted ? null : <Feedback error={settings.error} t={t} />}
     </section>
   );
 }

@@ -1,4 +1,5 @@
-export type DesktopAction = "mute" | "deafen" | "pushToTalk" | "pushToMute";
+export const desktopActions = ["mute", "deafen", "pushToTalk", "pushToMute"] as const;
+export type DesktopAction = (typeof desktopActions)[number];
 export interface DesktopSettingsSnapshot {
   preferences: {
     installations: { id: string; origin: string; name?: string | null }[];
@@ -21,11 +22,13 @@ export interface DesktopSettingsSnapshot {
   pushToTalkShortcutError: string | null;
   pushToMuteShortcutError: string | null;
 }
+export type ShortcutOperation =
+  | { kind: "resetShortcut"; action: DesktopAction }
+  | { kind: "shortcut"; action: DesktopAction; binding: string | null };
 export type DesktopSettingsOperation =
   | { kind: "read" | "ready" | "home" | "authenticationCompleted" }
   | { kind: "default"; id: string | null; enabled: boolean }
-  | { kind: "resetShortcut"; action: DesktopAction }
-  | { kind: "shortcut"; action: DesktopAction; binding: string | null }
+  | ShortcutOperation
   | { kind: "microphone"; mode: DesktopSettingsSnapshot["preferences"]["microphoneMode"] }
   | { kind: "delay"; milliseconds: number }
   | { kind: "quitOnClose"; enabled: boolean }
@@ -102,28 +105,39 @@ export function shortcutChordBinding(chord: readonly string[]): { binding: strin
 }
 
 const modifierGroups = ["Control", "Alt", "Shift", "Meta"];
+// The desktop's own values for which side of a modifier a binding names. Both
+// sides together are 3; a binding saved without a side takes either.
+const namedSide: Record<string, number> = { Left: 1, Right: 2 };
+const eitherSide = 4;
 
-/** Each modifier's sides as bits (left 1, right 2, either 4), then the key. */
+/** The sides each modifier group names (0 when absent), and the key. */
 function bindingParts(binding: string): { key: string; sides: number[] } {
   const sides = [0, 0, 0, 0];
   let key = "";
   for (const part of binding.split("+")) {
     const [, name, side] = /^(Control|Alt|Shift|Meta|Super)(Left|Right)?$/.exec(part) ?? [];
-    if (name) sides[modifierGroups.indexOf(name === "Super" ? "Meta" : name)] |= side ? (/^L/.test(side) ? 1 : 2) : 4;
+    if (name) sides[modifierGroups.indexOf(name === "Super" ? "Meta" : name)] |= namedSide[side] ?? eitherSide;
     else key = part;
   }
   return { key, sides };
 }
 
-/** Mirrors the desktop's `overlaps`: whether one press could trigger both. */
-function bindingsOverlap(first: string, second: string): boolean {
+/**
+ * Mirrors the desktop's `overlaps`: the same key with modifiers one press could
+ * satisfy for both. A lone modifier and a longer chord using it may coexist.
+ * `shortcut-overlaps.json` holds the cases both sides are tested against.
+ */
+export function bindingsOverlap(first: string, second: string): boolean {
   const a = bindingParts(first);
   const b = bindingParts(second);
   return (
     a.key === b.key &&
     a.sides.every((side, group) => {
       const other = b.sides[group];
-      return side === other || (side !== 0 && other !== 0 && (side === 4 || other === 4 || (side & other) !== 0));
+      return (
+        side === other ||
+        (side !== 0 && other !== 0 && (side === eitherSide || other === eitherSide || (side & other) !== 0))
+      );
     })
   );
 }
@@ -138,11 +152,24 @@ export function shortcutOwner(
   binding: string
 ): DesktopAction | null {
   return (
-    (["mute", "deafen", "pushToTalk", "pushToMute"] as const).find((other) => {
+    desktopActions.find((other) => {
       const held = preferences[`${other}Shortcut`];
       return other !== action && held !== null && bindingsOverlap(held, binding);
     }) ?? null
   );
+}
+
+/** What the desktop's reset restores (`default_binding`). */
+export const defaultShortcuts: Record<DesktopAction, string | null> = {
+  mute: "Control+Shift+KeyM",
+  deafen: "Control+Shift+KeyD",
+  pushToTalk: null,
+  pushToMute: null
+};
+
+/** The binding an operation tries to give its action, or null when it clears it. */
+export function requestedBinding(operation: ShortcutOperation): string | null {
+  return operation.kind === "resetShortcut" ? defaultShortcuts[operation.action] : operation.binding;
 }
 export function desktopBindingLabel(binding: string, mouseName = "Mouse"): string {
   const names: Record<string, string> = {
