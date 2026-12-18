@@ -100,6 +100,50 @@ export function shortcutChordBinding(chord: readonly string[]): { binding: strin
   if (!keys.length) return modifiers.length === 1 ? { binding: modifiers[0] } : "incomplete";
   return { binding: [...modifiers, keys[0]].join("+") };
 }
+
+const modifierGroups = ["Control", "Alt", "Shift", "Meta"];
+
+/** Each modifier's sides as bits (left 1, right 2, either 4), then the key. */
+function bindingParts(binding: string): { key: string; sides: number[] } {
+  const sides = [0, 0, 0, 0];
+  let key = "";
+  for (const part of binding.split("+")) {
+    const [, name, side] = /^(Control|Alt|Shift|Meta|Super)(Left|Right)?$/.exec(part) ?? [];
+    if (name) sides[modifierGroups.indexOf(name === "Super" ? "Meta" : name)] |= side ? (/^L/.test(side) ? 1 : 2) : 4;
+    else key = part;
+  }
+  return { key, sides };
+}
+
+/** Mirrors the desktop's `overlaps`: whether one press could trigger both. */
+function bindingsOverlap(first: string, second: string): boolean {
+  const a = bindingParts(first);
+  const b = bindingParts(second);
+  return (
+    a.key === b.key &&
+    a.sides.every((side, group) => {
+      const other = b.sides[group];
+      return side === other || (side !== 0 && other !== 0 && (side === 4 || other === 4 || (side & other) !== 0));
+    })
+  );
+}
+
+/**
+ * The other action already holding this binding, so the refusal can name it.
+ * The desktop still makes the decision for whatever is sent to it.
+ */
+export function shortcutOwner(
+  preferences: Pick<DesktopSettingsSnapshot["preferences"], `${DesktopAction}Shortcut`>,
+  action: DesktopAction,
+  binding: string
+): DesktopAction | null {
+  return (
+    (["mute", "deafen", "pushToTalk", "pushToMute"] as const).find((other) => {
+      const held = preferences[`${other}Shortcut`];
+      return other !== action && held !== null && bindingsOverlap(held, binding);
+    }) ?? null
+  );
+}
 export function desktopBindingLabel(binding: string, mouseName = "Mouse"): string {
   const names: Record<string, string> = {
     Control: "Ctrl",

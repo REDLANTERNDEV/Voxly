@@ -168,6 +168,8 @@ const translations = {
     "desktopSettings.home": "Home",
     "desktopSettings.failed": "Could not save desktop settings. Try again.",
     "desktopSettings.pending": "Confirm the change in the Voxly window to save this shortcut.",
+    "desktopSettings.duplicateOf":
+      "{shortcut} is already used by “{action}”, so it can’t be saved here. Choose a different shortcut.",
     "desktopSettings.duplicate": "Each action needs a different shortcut. Your previous binding is retained.",
     "desktopSettings.required":
       "This microphone mode needs a shortcut. Switch to Open mic in Audio before clearing or resetting it.",
@@ -1475,6 +1477,8 @@ const translations = {
     "desktopSettings.home": "Ana sayfa",
     "desktopSettings.failed": "Masaüstü ayarları kaydedilemedi. Yeniden deneyin.",
     "desktopSettings.pending": "Bu kısayolu kaydetmek için değişikliği Voxly penceresinde onaylayın.",
+    "desktopSettings.duplicateOf":
+      "{shortcut} zaten “{action}” için kullanılıyor, bu yüzden buraya kaydedilemez. Farklı bir kısayol seçin.",
     "desktopSettings.duplicate": "Her işlev farklı bir kısayol gerektirir. Önceki birleşiminiz korundu.",
     "desktopSettings.required":
       "Bu mikrofon modu için kısayol gerekli. Silmeden veya sıfırlamadan önce Ses bölümünde Açık mikrofonu seçin.",

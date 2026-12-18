@@ -9,6 +9,7 @@ import {
   emptyShortcutChord,
   observeShortcutChord,
   shortcutChordBinding,
+  shortcutOwner,
   rememberCompletedDesktopAuthentication,
   type DesktopSettingsBridge
 } from "../src/lib/desktopSettings.js";
@@ -281,5 +282,42 @@ describe("stopping a shortcut recording", () => {
     assert.ok(en && tr);
     assert.notEqual(en, tr);
     assert.match(readFileSync("src/components/DesktopSettings.tsx", "utf8"), /desktopSettings\.recordingExpired/);
+  });
+});
+
+describe("a shortcut another action already uses", () => {
+  const preferences = {
+    muteShortcut: "ControlLeft+KeyM",
+    deafenShortcut: "Control+KeyD",
+    pushToTalkShortcut: null,
+    pushToMuteShortcut: "AltRight"
+  };
+
+  it("names the action that holds it, by the desktop's own overlap rule", () => {
+    assert.equal(shortcutOwner(preferences, "deafen", "ControlLeft+KeyM"), "mute");
+    // Recording an action's own shortcut again is not a conflict.
+    assert.equal(shortcutOwner(preferences, "mute", "ControlLeft+KeyM"), null);
+    // A binding saved without a side answers to either one.
+    assert.equal(shortcutOwner(preferences, "mute", "ControlRight+KeyD"), "deafen");
+    assert.equal(shortcutOwner(preferences, "deafen", "ControlLeft+ControlRight+KeyM"), "mute");
+    assert.equal(shortcutOwner(preferences, "mute", "AltRight"), "pushToMute");
+    for (const free of ["ControlRight+KeyM", "ControlLeft+ShiftLeft+KeyM", "KeyM", "AltLeft", "AltRight+KeyM"])
+      assert.equal(shortcutOwner(preferences, "pushToTalk", free), null, free);
+  });
+
+  it("says which action it is, in both languages", () => {
+    for (const language of ["en", "tr"] as const) {
+      const action = translate(language, "desktopSettings.mute");
+      const message = translate(language, "desktopSettings.duplicateOf", { shortcut: "LCtrl + M", action });
+      assert.ok(message.includes("LCtrl + M") && message.includes(action));
+      assert.doesNotMatch(message, /[{}]/);
+    }
+  });
+
+  it("is refused in its own row without asking the desktop to save it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/components/DesktopSettings.tsx", "utf8");
+    assert.match(source, /if \(owner\) setRefused\(true\);\s*else if \(draft && !invalid\) await save\(/);
+    assert.match(source, /error=\{changed === action \? error : ""\}/);
   });
 });

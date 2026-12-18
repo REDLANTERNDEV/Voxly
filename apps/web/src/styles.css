@@ -7289,8 +7289,16 @@ button.reply-quote:focus-visible .reply-quote-body {
   grid-column: 1 / -1;
   margin: 0;
 }
-.desktop-shortcut-status:empty {
+.desktop-shortcut-status:empty,
+.desktop-shortcut-feedback:empty,
+.desktop-shortcut-row.has-error .desktop-shortcut-status {
   display: none;
+}
+.desktop-shortcut-feedback {
+  grid-column: 1 / -1;
+}
+.desktop-shortcut-feedback p {
+  margin: 0;
 }
 .desktop-settings-link {
   align-self: start;

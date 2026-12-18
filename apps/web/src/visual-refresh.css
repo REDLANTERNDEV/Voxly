@@ -3650,6 +3650,19 @@ select {
 .desktop-shortcut-binding .icon-btn:hover {
   color: var(--fg);
 }
+.desktop-shortcut-status.error-text,
+.desktop-shortcut-feedback .error-text {
+  padding: 10px 12px;
+  border-left: 3px solid var(--danger);
+  border-radius: 4px;
+  background: var(--danger-soft);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.desktop-shortcut-row.has-error .input {
+  border-color: var(--danger);
+}
 .desktop-shortcut-row.is-recording .input {
   border-color: var(--danger);
 }
