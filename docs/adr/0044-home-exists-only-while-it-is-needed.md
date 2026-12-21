@@ -23,10 +23,11 @@ either.
 **Home exists while it is visible, or while no Installation is ready.** Once an
 Installation shows itself, or the member closes Home while one is open, Home's
 window is destroyed and its browser processes end with it. Answering a shortcut
-confirmation returns to the Installation and releases Home the same way. The
-tray, a shortcut confirmation, an update review, a `voxly://` link, or Quit
-builds it again. Bringing the Installation forward from the tray or a
-notification leaves a Home the member still has open.
+confirmation returns to the Installation, and releases Home if it came back
+only to ask; a Home the member had open stays. The tray, a shortcut
+confirmation, an update review, a `voxly://` link, or Quit builds it again.
+Bringing the Installation forward from the tray or a notification leaves a Home
+the member still has open.
 
 An Installation whose page never reported ready does not count as open:
 launching it again replaces its window, and Home stays.

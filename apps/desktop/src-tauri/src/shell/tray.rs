@@ -13,13 +13,19 @@ pub(super) struct TrayMenu {
 }
 
 pub(super) fn show_shell(app: &tauri::AppHandle) {
+    ask_for_home(app);
+    super::home::reveal(app);
+}
+
+/// Keeps an Installation that is still loading from taking the screen, and
+/// clears an open Home's loading view. The caller reveals Home.
+pub(super) fn ask_for_home(app: &tauri::AppHandle) {
     if let Some(shell) = app.try_state::<super::Shell>() {
         shell
             .home_requested
             .store(true, std::sync::atomic::Ordering::Release);
     }
     let _ = app.emit_to("shell", "shell:show-home", ());
-    super::home::reveal(app);
 }
 
 pub(super) fn show_current(app: &tauri::AppHandle) {

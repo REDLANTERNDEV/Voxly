@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { translate } from "../src/i18n.js";
 import { presentShortcutRequest, shortcutRequestText, type ShortcutRequest } from "../src/shortcutRequest.js";
 
@@ -91,4 +93,52 @@ test("Voxly's own window does not hide keys from the shortcut hook", () => {
     runtime,
     /tauri::Builder::default\(\)(?:\s*\/\/[^\n]*)*\s*\.device_event_filter\(tauri::DeviceEventFilter::Always\)/
   );
+});
+
+test("a request that replaces an open one stays on screen until the member answers it", async () => {
+  const source = readFileSync("src/main.ts", "utf8");
+  const start = source.indexOf("let cancelShortcutRequest");
+  const javascript = transpileModule(source.slice(start, source.indexOf("\n}\n", start) + 3), {
+    compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.None }
+  }).outputText;
+  const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const trust = { checked: false };
+  const dialog = Object.assign(new EventTarget(), {
+    open: false,
+    returnValue: "",
+    showModal() {
+      this.open = true;
+    },
+    // Like a browser, which reports a close in a later task.
+    close(value: string) {
+      this.open = false;
+      this.returnValue = value;
+      setImmediate(() => dialog.dispatchEvent(new Event("close")));
+    }
+  });
+  const context: Record<string, any> = {
+    document: { activeElement: null },
+    element: (id: string) =>
+      id === "shortcut-request-dialog" ? dialog : id === "shortcut-request-trust" ? trust : { textContent: "" }
+  };
+  runInNewContext(javascript, context);
+  const answers: unknown[] = [];
+  const ask = (name: string) =>
+    void context
+      .confirmShortcutRequest(name)
+      .then((answer: { accept: boolean; trust: boolean }) => answers.push([name, answer.accept, answer.trust]));
+
+  ask("first");
+  trust.checked = true;
+  ask("second");
+  await settled();
+  await settled();
+  assert.deepEqual(answers, [["first", false, false]]);
+  assert.ok(dialog.open);
+  assert.equal(trust.checked, false);
+
+  dialog.close("confirm");
+  await settled();
+  await settled();
+  assert.deepEqual(answers.slice(1), [["second", true, false]]);
 });

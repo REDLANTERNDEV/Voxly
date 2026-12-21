@@ -1099,7 +1099,9 @@ machine; do not claim a saving without both.
 - Close Home and reopen it at once. It returns where it was left.
 - Change a shortcut from Voxly Settings, review an update, and open a
   `voxly://` link, each with Home absent. Each prompt appears. Answering the
-  shortcut prompt returns to the Installation and Home's processes end.
+  shortcut prompt returns to the Installation and Home's processes end. With
+  Home already open, it stays. Asking for a second shortcut before answering
+  the first shows the second prompt.
 - Cancel Quit during a call: the call continues. Confirm it: Voxly exits.
 - Switch Installations from Home and close Home while it connects. Voxly keeps
   running and the new Installation opens.

@@ -492,29 +492,36 @@ function confirmOpenLink(target: DesktopLink): Promise<boolean> {
   );
 }
 
+let cancelShortcutRequest: (() => void) | null = null;
 /** The local answer to a remote Installation's shortcut change (ADR-0020). */
 function confirmShortcutRequest(text: string): Promise<ShortcutRequestAnswer> {
   const dialog = element<HTMLDialogElement>("shortcut-request-dialog");
-  const opener = document.activeElement as HTMLElement | null;
   // A newer request replaces the one on screen; its old answer is ignored natively.
+  cancelShortcutRequest?.();
   if (dialog.open) dialog.close("cancel");
+  const opener = document.activeElement as HTMLElement | null;
   element("shortcut-request-body").textContent = text;
   element<HTMLInputElement>("shortcut-request-trust").checked = false;
   dialog.returnValue = "cancel";
   dialog.showModal();
-  return new Promise((resolve) =>
-    dialog.addEventListener(
-      "close",
-      () => {
-        opener?.focus();
-        resolve({
-          accept: dialog.returnValue === "confirm",
-          trust: element<HTMLInputElement>("shortcut-request-trust").checked
-        });
-      },
-      { once: true }
-    )
-  );
+  return new Promise((resolve) => {
+    const settle = (answer: ShortcutRequestAnswer) => {
+      dialog.removeEventListener("close", closed);
+      cancelShortcutRequest = null;
+      resolve(answer);
+    };
+    const closed = () => {
+      // The replaced dialog's close event arrives once this one is open.
+      if (dialog.open) return;
+      opener?.focus();
+      settle({
+        accept: dialog.returnValue === "confirm",
+        trust: element<HTMLInputElement>("shortcut-request-trust").checked
+      });
+    };
+    cancelShortcutRequest = () => settle({ accept: false, trust: false });
+    dialog.addEventListener("close", closed);
+  });
 }
 
 // Reached only for a saved Installation or after the member's local Open.

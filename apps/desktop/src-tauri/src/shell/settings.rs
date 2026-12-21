@@ -165,8 +165,7 @@ async fn request_remote_shortcut(
             origin,
             shell.voice_generation.load(Ordering::Acquire),
         );
-    super::tray::show_shell(app);
-    let _ = app.emit_to("shell", "shell:shortcut-request", ());
+    super::home::request_shortcut_confirmation(app);
     Err("shortcut_pending")
 }
 
@@ -189,6 +188,7 @@ pub(super) async fn answer_shortcut_request(
         .lock()
         .map_err(|_| "shortcut_failed")?
         .answer(id, shell.voice_generation.load(Ordering::Acquire));
+    let answered = request.is_some();
     let result = match request {
         Some(request) if accept => {
             let origin = request.origin.clone();
@@ -208,13 +208,23 @@ pub(super) async fn answer_shortcut_request(
         }
         _ => Ok(snapshot(&*shell.inner.lock().await)),
     };
+    // A newer request keeps Home in front: its dialog cancels the one it
+    // replaced, and it can also arrive while this answer is being saved. An
+    // answer to a request whose window was replaced has no page to return to.
+    let waiting = shell
+        .remote_shortcuts
+        .lock()
+        .is_ok_and(|remote| remote.is_pending());
+    if !answered || waiting {
+        return result;
+    }
     // Back to the page that asked; it re-reads its settings when focused.
     if let Some(remote) = super::installation::remote_window(&app) {
         let _ = remote.show();
         let _ = remote.set_focus();
         // A refusal is reported in Home, which stays to show it.
         if result.is_ok() {
-            super::home::release_when_settled(&app, seen);
+            super::home::release_after_shortcut(&app, seen);
         }
     }
     result

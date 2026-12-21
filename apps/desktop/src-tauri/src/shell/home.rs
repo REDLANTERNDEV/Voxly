@@ -53,13 +53,27 @@ struct Lifetime {
     reveals: u64,
     /// Asked for while the old window was still closing.
     wanted: bool,
+    /// Home was gone and came back only for a shortcut confirmation.
+    for_shortcut: bool,
     quit: bool,
     review_update: bool,
 }
 
 impl Lifetime {
+    /// Like `reveal`, but remembers when nothing else wanted Home.
+    fn reveal_for_shortcut(&mut self) -> Step {
+        let alone = self.for_shortcut
+            || self.stage == Stage::Absent
+            || (self.stage == Stage::Closing && !self.wanted);
+        let step = self.reveal();
+        self.for_shortcut = alone;
+        step
+    }
+
     fn reveal(&mut self) -> Step {
         self.reveals += 1;
+        // Any other reason to open Home means the member wants it to stay.
+        self.for_shortcut = false;
         match self.stage {
             Stage::Open => Step::Show,
             Stage::Absent => {
@@ -82,6 +96,7 @@ impl Lifetime {
             return false;
         }
         self.stage = Stage::Closing;
+        self.for_shortcut = false;
         true
     }
 
@@ -117,6 +132,10 @@ impl Lifetime {
 /// Shows Home, building it again if it was released.
 pub(super) fn reveal(app: &AppHandle) {
     let step = app.state::<Home>().lock().reveal();
+    take_step(app, step);
+}
+
+fn take_step(app: &AppHandle, step: Step) {
     match step {
         Step::Nothing => {}
         Step::Show => {
@@ -168,6 +187,14 @@ pub(super) fn close(window: &WebviewWindow) {
     release_when_settled(app, seen);
 }
 
+/// The member answered a shortcut confirmation. A Home that came back only to
+/// ask goes away again; one the member opened stays.
+pub(super) fn release_after_shortcut(app: &AppHandle, seen: u64) {
+    if app.state::<Home>().lock().for_shortcut {
+        release_when_settled(app, seen);
+    }
+}
+
 /// How often Home has been revealed, for `release_when_settled`.
 pub(super) fn reveals(app: &AppHandle) -> u64 {
     app.state::<Home>().lock().reveals
@@ -176,7 +203,7 @@ pub(super) fn reveals(app: &AppHandle) -> u64 {
 /// Releases Home unless it was revealed again after `seen`. Waits for any
 /// connection under way: a switch destroys the old window before the new one
 /// exists, and Home must be there in between.
-pub(super) fn release_when_settled(app: &AppHandle, seen: u64) {
+fn release_when_settled(app: &AppHandle, seen: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let shell = app.state::<Shell>();
@@ -264,6 +291,14 @@ pub(super) fn request_quit(app: &AppHandle) {
     let _ = app.emit_to("shell", "shell:quit-requested", ());
 }
 
+/// The request itself waits in `RemoteShortcuts`.
+pub(super) fn request_shortcut_confirmation(app: &AppHandle) {
+    super::tray::ask_for_home(app);
+    let step = app.state::<Home>().lock().reveal_for_shortcut();
+    take_step(app, step);
+    let _ = app.emit_to("shell", "shell:shortcut-request", ());
+}
+
 pub(super) fn request_update_review(app: &AppHandle) {
     app.state::<Home>().lock().review_update = true;
     super::tray::show_shell(app);
@@ -344,6 +379,34 @@ mod tests {
         home.stage = Stage::Open;
         assert!(home.release(None));
         assert_eq!(home.closed(), Step::Nothing);
+    }
+
+    #[test]
+    fn home_leaves_after_a_shortcut_answer_only_if_it_came_back_for_it() {
+        let mut home = Lifetime {
+            stage: Stage::Absent,
+            ..Default::default()
+        };
+        assert_eq!(home.reveal_for_shortcut(), Step::Build);
+        home.stage = Stage::Open;
+        // A newer request replaces the question, not the reason.
+        assert_eq!(home.reveal_for_shortcut(), Step::Show);
+        assert!(home.for_shortcut);
+        // Opening Home from the tray meanwhile means it stays.
+        home.reveal();
+        home.reveal_for_shortcut();
+        assert!(!home.for_shortcut);
+
+        assert!(home.release(None));
+        home.reveal_for_shortcut();
+        assert!(home.for_shortcut);
+        assert_eq!(home.closed(), Step::Build);
+
+        let mut wanted = open();
+        assert!(wanted.release(None));
+        wanted.reveal();
+        wanted.reveal_for_shortcut();
+        assert!(!wanted.for_shortcut);
     }
 
     #[test]

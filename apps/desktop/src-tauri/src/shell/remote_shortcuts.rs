@@ -105,6 +105,10 @@ impl RemoteShortcuts {
         (request.generation == generation).then_some(request)
     }
 
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn discard(&mut self) {
         self.pending = None;
         self.recording_active = false;
@@ -161,7 +165,11 @@ mod tests {
         assert_eq!(remote.present(3), None);
         // Presenting is not answering.
         assert_eq!(remote.answer(request.id, 3), Some(request));
+        assert!(!remote.is_pending());
+        let replaced = remote.propose(Action::Mute, None, origin.clone(), 3);
         remote.propose(Action::Mute, None, origin.clone(), 3);
+        assert_eq!(remote.answer(replaced.id, 3), None);
+        assert!(remote.is_pending());
         remote.discard();
         assert_eq!(remote.present(3), None);
         remote.propose(Action::Mute, None, origin, 3);
