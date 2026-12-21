@@ -68,7 +68,9 @@ describe("desktop native trust boundary", () => {
       assert.match(body, /report_caller_matches/);
       assert.ok(build.includes(`"${name}"`));
     }
-    const review = native.slice(native.indexOf("async fn review_desktop_update"), native.indexOf("fn review_update"));
+    const review = native
+      .slice(native.indexOf("async fn review_desktop_update"))
+      .split("pub(crate) fn publish_update_state")[0];
     assert.match(review, /read_desktop_update\(window, shell, updates\)\.await\?/);
     assert.doesNotMatch(review, /installer|confirmed|download/);
     assert.ok(build.includes('"review_desktop_update"'));
@@ -91,6 +93,12 @@ describe("desktop native trust boundary", () => {
     // Refused before any work, and every answer to a remote caller redacted.
     assert.match(command, /if remote && !remote_permits\(&operation\)/);
     assert.match(command, /result\.map\(for_remote\)/);
+  });
+
+  it("hands waiting requests only to the local Home", () => {
+    const home = readFileSync("src-tauri/src/shell/home.rs", "utf8");
+    assert.match(home, /async fn take_home_requests\([\s\S]*?\{\s*trusted_shell\(&window\)\?;/);
+    assert.doesNotMatch(readFileSync("src-tauri/src/platform.rs", "utf8"), /home-requests/);
   });
 
   it("keeps the voice intent bridge separate from native authority", () => {

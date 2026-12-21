@@ -177,6 +177,17 @@ pub fn open_installation(
                 .state::<crate::native_notifications::Notifications>()
                 .clear(close_window.label());
         }
+        // Focus and size change when the window is minimized, restored or shown.
+        if matches!(
+            event,
+            tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)
+        ) {
+            close_window
+                .app_handle()
+                .state::<crate::shell::Shell>()
+                .window_changed
+                .notify_one();
+        }
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             crate::shell::close_requested(&close_window);

@@ -49,6 +49,8 @@ pub(super) fn parse_action(action: &str) -> Result<Action, &'static str> {
 pub(super) struct RemoteShortcuts {
     next_request: u64,
     pending: Option<ShortcutRequest>,
+    /// Home has already been handed the pending request.
+    presented: bool,
     recording: u64,
     /// Still watching keys.
     recording_active: bool,
@@ -74,7 +76,22 @@ impl RemoteShortcuts {
             generation,
         };
         self.pending = Some(request.clone());
+        self.presented = false;
         request
+    }
+
+    /// The pending request, handed to Home once. It stays pending for the
+    /// member's answer.
+    pub fn present(&mut self, generation: u64) -> Option<ShortcutRequest> {
+        if self.presented {
+            return None;
+        }
+        let request = self
+            .pending
+            .as_ref()
+            .filter(|request| request.generation == generation)?;
+        self.presented = true;
+        Some(request.clone())
     }
 
     /// The pending request the member answered, once. An answer to an older
@@ -133,6 +150,23 @@ impl RemoteShortcuts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_is_presented_once_and_only_for_its_own_window() {
+        let mut remote = RemoteShortcuts::default();
+        let origin = "https://chat.example".to_owned();
+        let request = remote.propose(Action::Mute, None, origin.clone(), 3);
+        assert_eq!(remote.present(4), None);
+        assert_eq!(remote.present(3), Some(request.clone()));
+        assert_eq!(remote.present(3), None);
+        // Presenting is not answering.
+        assert_eq!(remote.answer(request.id, 3), Some(request));
+        remote.propose(Action::Mute, None, origin.clone(), 3);
+        remote.discard();
+        assert_eq!(remote.present(3), None);
+        remote.propose(Action::Mute, None, origin, 3);
+        assert!(remote.present(3).is_some());
+    }
 
     #[test]
     fn only_the_latest_request_from_the_current_window_can_be_answered() {

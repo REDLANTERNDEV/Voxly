@@ -64,6 +64,14 @@ loading. A startup failure offers Retry and Choose another installation. A web i
 that does not report readiness within 20 seconds reveals Home for recovery;
 the replacement window is retained until the member chooses to retry or switch.
 
+Home closes completely once an Installation is showing, which frees the browser
+processes it used. Opening it again from the tray or Settings takes a moment,
+and anything typed there but not submitted is gone. While an Installation
+window is in the tray or minimized and you are not in a call, Voxly asks
+WebView2 to use less memory; messages and notifications keep arriving. Neither
+changes a call. See
+[ADR-0044](adr/0044-home-exists-only-while-it-is-needed.md).
+
 Home contains display preferences and the native updater. Settings → Audio
 contains microphone mode and push-to-talk release delay; Settings → Shortcuts
 contains all four bindings. These controls require both the updated desktop
@@ -203,7 +211,7 @@ expired, do not run `owner:create` again. With the same `DATABASE_PATH`, run
 `npm run owner:claim -w @voxly/server -- --base-url http://127.0.0.1:5173`
 and open its new one-use link.
 
-Close hides a window to the tray by default. Desktop Settings → General
+Close hides an Installation window to the tray by default. Desktop Settings → General
 contains **Quit Voxly when closing the window**, a device-wide preference that
 starts off, including when upgrading an existing installation. When enabled,
 closing Home or an Installation window (including Alt+F4) requests the same
@@ -227,12 +235,15 @@ rechecks after replacement health checks, so a join started during the check
 cannot rely on an earlier idle report. Cancelling keeps capture; confirming
 ends chooser checks before native work. Failed replacement health checks keep
 the old installation and call. Quit destroys the webview before exit; hiding
-keeps it alive and is subject to Windows acceptance testing.
+keeps it alive and is subject to Windows acceptance testing. If Home cannot be
+opened to ask, Quit exits without a prompt.
 
 Rebuild the Windows shell and deploy the updated web client for this flow.
 The separate [state bridge](adr/0022-desktop-call-reports-grant-no-actions.md)
 grants only finite reporting to the current exact origin and unique window
 generation. It carries no identities or native actions and persists no report.
+While the window is hidden, the shell also asks every 15 seconds, only to choose
+that window's memory target.
 Shortcut and installation management and updater trust remain local. The
 Installation page never sees your other saved Installations, and cannot rename
 them, change the default, or change which one opens at startup.

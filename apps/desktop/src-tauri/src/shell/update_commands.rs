@@ -1,4 +1,5 @@
 //! Local update authority and read-only Installation update presentation.
+use super::home;
 use super::installation::{query_call_state, remote_window};
 use super::tray::show_shell;
 use super::trust::{report_caller_matches, trusted_shell};
@@ -44,13 +45,8 @@ pub(super) async fn review_desktop_update(
     updates: tauri::State<'_, updates::Updates>,
 ) -> Result<(), &'static str> {
     read_desktop_update(window, shell, updates).await?;
-    review_update(&app);
+    home::request_update_review(&app);
     Ok(())
-}
-
-pub(super) fn review_update(app: &tauri::AppHandle) {
-    show_shell(app);
-    let _ = app.emit_to("shell", "shell:review-update", ());
 }
 
 pub(crate) fn publish_update_state(app: &tauri::AppHandle) {
@@ -119,9 +115,10 @@ fn flush_tray_check(app: &tauri::AppHandle) {
 pub(super) async fn take_tray_update_check(
     window: WebviewWindow,
     request: tauri::State<'_, TrayUpdateRequest>,
+    home: tauri::State<'_, home::Home>,
 ) -> Result<bool, &'static str> {
     trusted_shell(&window)?;
-    Ok(request.take_review())
+    Ok(home.hand_over(|| request.take_review()).unwrap_or(false))
 }
 
 // The button and tray share native authority; neither installs or resets a download.

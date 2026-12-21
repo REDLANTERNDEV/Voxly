@@ -32,7 +32,9 @@ credential URLs, paths, queries, fragments, and local-shell aliases. Each
 Windows origin owns its own persistent WebView2 data directory. Only one remote
 window is open at a time; switching or retrying destroys the old webview after
 explicit confirmation. Closing the window hides it; explicit Quit destroys it
-and exits. The local chooser remains available through the tray for recovery.
+and exits. The local chooser remains available through the tray for recovery,
+though its window exists only while it is needed
+([ADR-0044](0044-home-exists-only-while-it-is-needed.md)).
 
 Allow same-origin installation navigation. Send HTTP(S) new-window link
 requests to the system browser; refuse arbitrary protocols and general native

@@ -1,11 +1,10 @@
 //! Tauri startup: plugins, managed state, and background tasks.
 use super::installation::offer_desktop_link;
 use super::tray::{self, show_current};
-use super::trust::shell_navigation;
 use super::voice::{handle_shortcut, start_delivery, VoiceEvent};
 use super::{Inner, Shell};
 use crate::{
-    appearance, call_state, deep_links, installations, native_notifications, shortcuts,
+    call_state, deep_links, installations, memory, native_notifications, shortcuts,
     update_installer, updates, window_placement,
 };
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64};
@@ -22,6 +21,7 @@ pub(super) fn run() {
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .manage(deep_links::PendingLink::default())
         .manage(super::update_commands::TrayUpdateRequest::default())
+        .manage(super::home::Home::default())
         // Register first, before any other plugin initializes a webview.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(target) = deep_links::from_args(&args) {
@@ -58,6 +58,7 @@ pub(super) fn run() {
             super::settings::desktop_settings,
             super::settings::answer_shortcut_request,
             super::installation::take_desktop_link,
+            super::home::take_home_requests,
             super::installation::transition_state,
             super::installation::report_call_state,
             super::installation::save_installation,
@@ -150,6 +151,8 @@ pub(super) fn run() {
                 voice_generation: AtomicU64::new(0),
                 voice_target: std::sync::RwLock::new(None),
                 push_to_talk_release_delay_ms: AtomicU16::new(release_delay_ms),
+                call_query: Default::default(),
+                window_changed: Default::default(),
                 remote_shortcuts: Default::default(),
             });
             // Like Discord, a plain start shows the card while it checks, and Home
@@ -189,13 +192,63 @@ pub(super) fn run() {
             start_delivery(app.handle(), events);
             #[cfg(target_os = "windows")]
             start_system_activity(app.handle().clone());
+            start_memory_checks(app.handle().clone());
             if !home_waits {
                 open_shell(app.handle())?;
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("could not start Voxly desktop");
+        .build(tauri::generate_context!())
+        .expect("could not start Voxly desktop")
+        .run(|app, event| {
+            // The last window closed without a Quit. Voxly lives in the tray, so
+            // it stays, with Home as the window to recover from.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+                tray::show_shell(app);
+            }
+        });
+}
+
+/// Keeps the Installation window's memory target in step with whether it can be
+/// seen and whether it is in a call.
+fn start_memory_checks(app: tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    tauri::async_runtime::spawn(async move {
+        let mut applied = (0, memory::Target::Normal);
+        loop {
+            let shell = app.state::<Shell>();
+            let _ = tokio::time::timeout(memory::RECHECK, shell.window_changed.notified()).await;
+            let generation = shell.voice_generation.load(Ordering::Acquire);
+            let Some(remote) = super::installation::remote_window(&app) else {
+                continue;
+            };
+            if applied.0 != generation {
+                applied = (generation, memory::Target::Normal);
+            }
+            // A loading window is hidden too, and must not be slowed down.
+            let ready = shell.ready_generation.load(Ordering::Acquire) == generation;
+            let in_call = if ready && memory::hidden(&remote) {
+                super::installation::query_call_state(&app, &shell)
+                    .await
+                    .map(|report| report.needs_confirmation())
+            } else {
+                None
+            };
+            if shell.voice_generation.load(Ordering::Acquire) != generation {
+                continue;
+            }
+            // The member may have come back while the page answered.
+            let target = memory::target(memory::hidden(&remote), in_call);
+            if applied.1 != target {
+                memory::apply(&remote, target);
+                applied.1 = target;
+            }
+        }
+    });
 }
 
 /// Polls Windows for machine-wide input and a locked session for as long as the
@@ -219,38 +272,9 @@ fn start_system_activity(app: tauri::AppHandle) {
         });
 }
 
-/// Home opens at setup, or once the launch card has finished with it.
+/// The first Home, opened at setup or once the launch card has finished with it.
 pub(super) fn open_shell(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
-        // Shown once it is where the member left it.
-        .visible(false)
-        .background_color(tauri::window::Color(15, 19, 25, 255))
-        .on_navigation(shell_navigation)
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .on_download(|_, _| false)
-        .build()?;
-    let _ = appearance::apply(&window, appearance::WindowTheme::Welcome);
-    match window_placement::apply(&window, window_placement::HOME) {
-        Some(true) => {
-            let _ = window.maximize();
-        }
-        Some(false) => {}
-        None => {
-            let _ = window.center();
-        }
-    }
-    window.show()?;
-    window_placement::track(&window, window_placement::HOME.to_owned());
-    let close_window = window.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Focused(true)) {
-            let _ = appearance::apply(&close_window, appearance::WindowTheme::Welcome);
-        }
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            super::close_requested(&close_window);
-        }
-    });
+    super::home::open(app)?;
     super::update_commands::initialize_tray_check(app);
     // Validate the original, bounded URI rather than a plugin-normalized
     // URL. The same parser handles single-instance forwarded arguments.

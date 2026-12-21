@@ -47,6 +47,7 @@ pub(super) async fn query_call_state(
     app: &tauri::AppHandle,
     shell: &Shell,
 ) -> Option<call_state::CallState> {
+    let _query = shell.call_query.lock().await;
     let remote = remote_window(app)?;
     let target = shell.voice_target.read().ok()?.clone()?;
     if !installations::same_origin(&target.origin, &remote.url().ok()?) {
@@ -139,9 +140,10 @@ pub(super) async fn shell_state(
 pub(super) async fn take_desktop_link(
     window: WebviewWindow,
     pending: tauri::State<'_, deep_links::PendingLink>,
+    home: tauri::State<'_, super::home::Home>,
 ) -> Result<Option<deep_links::DesktopLink>, &'static str> {
     trusted_shell(&window)?;
-    Ok(pending.take())
+    Ok(home.hand_over(|| pending.take()).flatten())
 }
 
 #[tauri::command]
@@ -270,6 +272,8 @@ pub(super) async fn connect_installation(
     };
     if !reload
         && !(inner.loading && desktop_launch.is_some())
+        // A page that never reported ready is opened again, not shown.
+        && (inner.loading || shell.installation_ready())
         && inner
             .active
             .as_ref()
@@ -282,7 +286,7 @@ pub(super) async fn connect_installation(
             if !inner.loading {
                 remote.show().map_err(|_| "window_failed")?;
                 remote.set_focus().map_err(|_| "window_failed")?;
-                let _ = window.hide();
+                super::home::release(&app);
             }
 
             return Ok(snapshot(&inner));

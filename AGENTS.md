@@ -104,6 +104,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | How Roles combine into Permissions, what rank decides, and who may give a Role      | ADR-0038, ADR-0041; server Membership and Moderation; web Member and Owner Surfaces and Context Menus and Layering; shared Contract Rules           |
 | What a Server's Audit log records, who reads it, and what each reader may not see   | ADR-0039, ADR-0042; `apps/server/src/auditLog.ts`; `packages/shared` `auditLogActions`                                                              |
 | What a badge counts, what a mute silences, and Notification levels                  | ADR-0043; server Personal Message Notifications; web Server Message Notifications; shared Personal Message Notification Contracts                   |
+| When the desktop Home window exists, and the memory target of a hidden window       | ADR-0044; `docs/desktop.md` — Home and desktop settings                                                                                             |
 
 ## Repository Map
 

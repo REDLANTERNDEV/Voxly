@@ -1,5 +1,6 @@
 //! Desktop shell orchestration. Platform adapters remain at the crate root.
 mod diagnostics;
+mod home;
 mod installation;
 mod launch;
 mod notification_commands;
@@ -38,8 +39,25 @@ pub(crate) struct Shell {
     pub(crate) voice_generation: AtomicU64,
     voice_target: std::sync::RwLock<Option<Installation>>,
     push_to_talk_release_delay_ms: AtomicU16,
+    /// One call-state question at a time: a newer one replaces the older.
+    call_query: Mutex<()>,
+    /// Wakes the memory check when the Installation window's visibility changes.
+    pub(crate) window_changed: tokio::sync::Notify,
     /// A remote Installation's shortcut request and recording; see ADR-0020.
     remote_shortcuts: std::sync::Mutex<remote_shortcuts::RemoteShortcuts>,
+}
+
+impl Shell {
+    /// Whether an Installation is open and its page has reported ready.
+    fn installation_ready(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        self.ready_generation.load(Ordering::Acquire)
+            == self.voice_generation.load(Ordering::Acquire)
+            && self
+                .voice_target
+                .read()
+                .is_ok_and(|target| target.is_some())
+    }
 }
 
 pub(crate) struct Inner {
@@ -140,8 +158,15 @@ pub(crate) fn close_requested(window: &tauri::WebviewWindow) {
         .quit_on_close
         .load(Ordering::Acquire)
     {
-        tray::request_quit(window.app_handle());
+        home::request_quit(window.app_handle());
+    } else if window.label() == "shell" {
+        home::close(window);
     } else {
         let _ = window.hide();
+        window
+            .app_handle()
+            .state::<Shell>()
+            .window_changed
+            .notify_one();
     }
 }

@@ -155,7 +155,7 @@ async fn request_remote_shortcut(
         let inner = shell.inner.lock().await;
         inner.active.as_ref().ok_or("forbidden")?.origin.clone()
     };
-    let request = shell
+    shell
         .remote_shortcuts
         .lock()
         .map_err(|_| "shortcut_failed")?
@@ -166,7 +166,7 @@ async fn request_remote_shortcut(
             shell.voice_generation.load(Ordering::Acquire),
         );
     super::tray::show_shell(app);
-    let _ = app.emit_to("shell", "shell:shortcut-request", &request);
+    let _ = app.emit_to("shell", "shell:shortcut-request", ());
     Err("shortcut_pending")
 }
 
@@ -183,6 +183,7 @@ pub(super) async fn answer_shortcut_request(
     trust: Option<bool>,
 ) -> Result<ShellSnapshot, &'static str> {
     trusted_shell(&window)?;
+    let seen = super::home::reveals(&app);
     let request = shell
         .remote_shortcuts
         .lock()
@@ -211,6 +212,10 @@ pub(super) async fn answer_shortcut_request(
     if let Some(remote) = super::installation::remote_window(&app) {
         let _ = remote.show();
         let _ = remote.set_focus();
+        // A refusal is reported in Home, which stays to show it.
+        if result.is_ok() {
+            super::home::release_when_settled(&app, seen);
+        }
     }
     result
 }
@@ -377,9 +382,7 @@ async fn apply(
                 }
                 window.show().map_err(|_| "window_failed")?;
                 window.set_focus().map_err(|_| "window_failed")?;
-                if let Some(home) = app.get_webview_window("shell") {
-                    let _ = home.hide();
-                }
+                super::home::release(&app);
             }
             let _ = app.emit_to("shell", "shell:ready", &snapshot(&inner));
             return Ok(snapshot(&inner));

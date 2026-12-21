@@ -19,11 +19,7 @@ pub(super) fn show_shell(app: &tauri::AppHandle) {
             .store(true, std::sync::atomic::Ordering::Release);
     }
     let _ = app.emit_to("shell", "shell:show-home", ());
-    if let Some(window) = app.get_webview_window("shell") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    super::home::reveal(app);
 }
 
 pub(super) fn show_current(app: &tauri::AppHandle) {
@@ -35,10 +31,7 @@ pub(super) fn show_current(app: &tauri::AppHandle) {
                 .voice_generation
                 .load(std::sync::atomic::Ordering::Acquire)
         {
-            if let Some(window) = app.get_webview_window("shell") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            super::home::reveal(app);
             return;
         }
     }
@@ -109,15 +102,10 @@ pub(super) fn create(
             "installations" => show_shell(app),
             "update" => check_from_tray(app),
             "quit" => {
-                request_quit(app);
+                super::home::request_quit(app);
             }
             _ => {}
         })
         .build(app)?;
     Ok(tray_menu)
-}
-
-pub(super) fn request_quit(app: &tauri::AppHandle) {
-    show_shell(app);
-    let _ = app.emit_to("shell", "shell:quit-requested", ());
 }

@@ -22,6 +22,12 @@ interface Installation {
 interface DesktopLink extends Installation {
   launchId: string | null;
 }
+/** What native code held for Home while it was closed or still loading. */
+interface HomeRequests {
+  quit: boolean;
+  reviewUpdate: boolean;
+  shortcut: ShortcutRequest | null;
+}
 interface Snapshot extends ShortcutSnapshot {
   preferences: {
     installations: Installation[];
@@ -630,7 +636,14 @@ async function connect(saved: Installation, reload = false) {
     status("checking");
     const open = (confirmed: boolean) =>
       openConnection(saved, { id: saved.id, address: saved.origin, confirmLeave: confirmed, reload });
-    const next = changing || !state?.active ? await transition(open) : await open(false);
+    const next =
+      changing || !state?.active
+        ? await transition(open)
+        : await open(false).catch((error: unknown) => {
+            // Its page never became ready, so native code replaces the window.
+            if (error !== "confirmation_required") throw error;
+            return transition(open);
+          });
     if (next) {
       state = next;
       failedConnection = null;
@@ -908,6 +921,41 @@ async function start() {
       element("updates-heading").scrollIntoView({ block: "center" });
       element("update-check").focus();
     };
+    const reviewUpdate = () => {
+      updateRevision++;
+      void invoke<UpdateSnapshot>("shell_update_state")
+        .then((next) => {
+          updateState = next;
+          renderUpdates();
+          element("updates-heading").scrollIntoView({ block: "center" });
+          if (next.phase === "ready" && !confirmPending) element("update-install").click();
+        })
+        .catch((error: unknown) => status(errorKey(error)));
+    };
+    // Native code hands each request over once, so an event and the read at
+    // startup cannot both act on it (ADR-0044).
+    const takeRequests = async (): Promise<boolean> => {
+      const { quit: quitting, reviewUpdate: reviewing, shortcut } = await invoke<HomeRequests>("take_home_requests");
+      if (!quitting && !reviewing && !shortcut) return false;
+      booting = false;
+      renderLoading();
+      if (shortcut)
+        void presentShortcutRequest(
+          shortcut,
+          confirmShortcutRequest,
+          (id, accept, trust) => invoke<Snapshot>("answer_shortcut_request", { id, accept, trust }),
+          t
+        )
+          .then((next) => {
+            state = next as Snapshot;
+            renderInstallations();
+          })
+          .catch((error: unknown) => status(errorKey(error)));
+      if (reviewing) reviewUpdate();
+      if (quitting) void quit();
+      return true;
+    };
+    const requested = () => void takeRequests().catch((error: unknown) => status(errorKey(error)));
     await Promise.all([
       listen<Snapshot>("shell:ready", (event) => {
         state = event.payload;
@@ -938,19 +986,7 @@ async function start() {
           })
           .catch((error) => status(errorKey(error)));
       }),
-      listen<ShortcutRequest>("shell:shortcut-request", (event) => {
-        void presentShortcutRequest(
-          event.payload,
-          confirmShortcutRequest,
-          (id, accept, trust) => invoke<Snapshot>("answer_shortcut_request", { id, accept, trust }),
-          t
-        )
-          .then((next) => {
-            state = next as Snapshot;
-            renderInstallations();
-          })
-          .catch((error: unknown) => status(errorKey(error)));
-      }),
+      listen("shell:shortcut-request", requested),
       listen("shell:preferences", () => {
         void invoke<Snapshot>("shell_state")
           .then((next) => {
@@ -959,23 +995,13 @@ async function start() {
           })
           .catch((error) => status(errorKey(error)));
       }),
-      listen("shell:quit-requested", () => void quit()),
+      listen("shell:quit-requested", requested),
       listen<UpdateSnapshot>("shell:updates", (event) => {
         updateRevision++;
         updateState = event.payload;
         renderUpdates();
       }),
-      listen("shell:review-update", () => {
-        updateRevision++;
-        void invoke<UpdateSnapshot>("shell_update_state")
-          .then((next) => {
-            updateState = next;
-            renderUpdates();
-            element("updates-heading").scrollIntoView({ block: "center" });
-            if (next.phase === "ready" && !confirmPending) element("update-install").click();
-          })
-          .catch((error: unknown) => status(errorKey(error)));
-      })
+      listen("shell:review-update", requested)
     ]);
     // Updater presentation is optional and must not hold up Installation startup.
     // Subscribe first; a newer published state wins over this initial read.
@@ -998,12 +1024,13 @@ async function start() {
         };
         renderUpdates();
       });
+    const requestTaken = await takeRequests();
     const handoffReceived = await receiveDesktopLink();
     const trayCheckRequested = await invoke<boolean>("take_tray_update_check");
     if (trayCheckRequested) showUpdater();
     const preferred = startupInstallation(
       state,
-      handoffReceived || pendingDesktopLink || trayCheckRequested || trayUpdateRequested
+      requestTaken || handoffReceived || pendingDesktopLink || trayCheckRequested || trayUpdateRequested
     );
     if (preferred) await connect(preferred);
     booting = false;

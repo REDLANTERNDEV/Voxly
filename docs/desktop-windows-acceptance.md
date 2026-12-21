@@ -154,8 +154,8 @@ a genuine toast click; that finite permission is intentional (ADR-0024).
 ## Resource measurements
 
 Measure the **entire process tree**, not only `voxly-desktop.exe`. A WebView2
-renderer, GPU process, browser process, and the retained local shell all consume
-resources. Use Windows Task Manager's Details view to obtain the shell process
+renderer, GPU process and browser process all consume resources, and so does
+Home's own set of them while Home is open (ADR-0044). Use Windows Task Manager's Details view to obtain the shell process
 ID (and the root process of a dedicated browser baseline), then run:
 
 ```powershell
@@ -177,14 +177,17 @@ room size, devices, display resolution, source content, and noise suppression.
 Include foreground and hidden voice; do not run the browser baseline and desktop
 workload simultaneously because each changes the other's CPU/memory budget.
 
-| Workload                                | Desktop private MiB / working-set MiB / CPU % | Browser baseline | Result  |
-| --------------------------------------- | --------------------------------------------- | ---------------- | ------- |
-| Installation idle with chooser retained | unmeasured                                    | unmeasured       | not run |
-| Two-peer voice, foreground              | unmeasured                                    | unmeasured       | not run |
-| Two-peer voice, hidden                  | unmeasured                                    | unmeasured       | not run |
-| Voice + camera                          | unmeasured                                    | unmeasured       | not run |
-| Voice + screen + computer audio         | unmeasured                                    | unmeasured       | not run |
-| Representative maximum group            | unmeasured                                    | unmeasured       | not run |
+| Workload                              | Desktop private MiB / working-set MiB / CPU % | Browser baseline | Result  |
+| ------------------------------------- | --------------------------------------------- | ---------------- | ------- |
+| Installation idle, foreground         | unmeasured                                    | unmeasured       | not run |
+| Installation idle, Home also open     | unmeasured                                    | unmeasured       | not run |
+| Installation in tray, no call (2 min) | unmeasured                                    | unmeasured       | not run |
+| Watching one screen share             | unmeasured                                    | unmeasured       | not run |
+| Two-peer voice, foreground            | unmeasured                                    | unmeasured       | not run |
+| Two-peer voice, hidden                | unmeasured                                    | unmeasured       | not run |
+| Voice + camera                        | unmeasured                                    | unmeasured       | not run |
+| Voice + screen + computer audio       | unmeasured                                    | unmeasured       | not run |
+| Representative maximum group          | unmeasured                                    | unmeasured       | not run |
 
 Set budgets after measuring; do not invent a resource advantage or treat the
 Tauri binary size as a runtime memory measurement.
@@ -1080,3 +1083,32 @@ passes with the two existing repository lint exceptions (`too_many_arguments`
 and `field_reassign_with_default`); formatting checks pass on changed Rust files.
 The WebView2 reset API compiles in a temporary Windows-target harness.
 Installed Windows recovery remains unverified on this macOS host.
+
+### Home lifetime and hidden memory
+
+Pending installed Windows verification for
+[ADR-0044](adr/0044-home-exists-only-while-it-is-needed.md). Record the
+measurements above for the previous release and for this build on the same
+machine; do not claim a saving without both.
+
+- Open an Installation. Home's WebView2 processes end within a few seconds and
+  the Installation keeps working.
+- From the tray, open Home, Quit, and Check for updates. Repeat each with Home
+  absent, with Home open, and by clicking twice quickly. Each opens one Home,
+  shows its prompt once, and never reconnects the Installation.
+- Close Home and reopen it at once. It returns where it was left.
+- Change a shortcut from Voxly Settings, review an update, and open a
+  `voxly://` link, each with Home absent. Each prompt appears. Answering the
+  shortcut prompt returns to the Installation and Home's processes end.
+- Cancel Quit during a call: the call continues. Confirm it: Voxly exits.
+- Switch Installations from Home and close Home while it connects. Voxly keeps
+  running and the new Installation opens.
+- Let an Installation miss its 20-second limit, then choose Launch on its row.
+  It is opened again, and Home stays until it is ready.
+- Choose Quit with Home absent and close Home before its prompt appears. Open
+  Home again: Voxly does not quit.
+- Click the tray icon while the launch card is showing. Home still opens once.
+- Hide the window in a call for five minutes: no audio gaps. Leave the call
+  while hidden, then check that memory falls within about 15 seconds.
+- Hide the window without a call for ten minutes: messages still notify, and
+  reopening the window shows current messages.

@@ -1,5 +1,11 @@
 # ADR-0022 — Desktop call reports grant no native actions
 
+> **Amendment (December 2026).** [ADR-0044](0044-home-exists-only-while-it-is-needed.md)
+> allows one exception. While the Installation window is hidden, native code
+> also asks for a report every 15 seconds, and the answer may set that window's
+> own WebView2 memory target. Reports still grant nothing else: every other
+> "never trigger a native action" and "no heartbeat" below stands.
+
 Disconnect, switch, retry and Quit need to distinguish idle windows from calls,
 retained capture and pending media work. Extend [ADR-0019](0019-desktop-keeps-native-authority-local.md)
 and [ADR-0020](0020-desktop-mute-intent-grants-no-native-authority.md) with one

@@ -7,6 +7,7 @@ fn main() {
             "answer_shortcut_request",
             "save_voice_diagnostics",
             "take_desktop_link",
+            "take_home_requests",
             "transition_state",
             "report_call_state",
             "activate_installation",

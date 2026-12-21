@@ -5,6 +5,7 @@ mod call_state;
 mod deep_links;
 mod input_bindings;
 mod installations;
+mod memory;
 #[cfg(target_os = "windows")]
 mod mouse_hook;
 mod native_notifications;
