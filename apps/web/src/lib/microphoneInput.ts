@@ -9,7 +9,7 @@ import {
   noiseSuppressorProcessorName,
   stepNoiseGate
 } from "./noiseGate.js";
-import { voiceActivitySampleMs } from "./voiceActivity.js";
+import { startSampleClock, type SampleClock } from "./sampleClock.js";
 import { volumeGain } from "./voiceVolume.js";
 
 export interface MicrophoneInput {
@@ -40,8 +40,7 @@ type AudioContextFactory = () => AudioContext;
 export interface MicrophoneInputOptions {
   createContext?: AudioContextFactory;
   noiseSuppression?: boolean;
-  setInterval?: (handler: () => void, ms: number) => unknown;
-  clearInterval?: (handle: unknown) => void;
+  startClock?: SampleClock;
   /** Set false to keep the graph on the expander fallback, for tests. */
   spectralSuppression?: boolean;
 }
@@ -63,9 +62,7 @@ export function createMicrophoneInput(
   options: MicrophoneInputOptions = {}
 ): MicrophoneInput {
   const createContext = options.createContext ?? createBrowserAudioContext;
-  const schedule = options.setInterval ?? ((handler: () => void, ms: number) => setInterval(handler, ms));
-  const unschedule =
-    options.clearInterval ?? ((handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>));
+  const startClock = options.startClock ?? startSampleClock;
   let context: AudioContext | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let highPass: BiquadFilterNode | null = null;
@@ -129,7 +126,7 @@ export function createMicrophoneInput(
     }
   };
 
-  const timer = schedule(() => {
+  const stopClock = startClock(() => {
     if (disposed || suppressor) return;
     analyser.getFloatTimeDomainData(samples);
     let sum = 0;
@@ -138,7 +135,7 @@ export function createMicrophoneInput(
     }
     gateState = stepNoiseGate(gateState, Math.sqrt(sum / samples.length), Date.now());
     applyGateGain(noiseGateTargetGain(noiseSuppression, gateState.open), gateState.open);
-  }, voiceActivitySampleMs);
+  });
 
   // The worklet is loaded after the graph is already carrying audio, so capture
   // is never delayed by it and a browser without one simply keeps the fallback.
@@ -225,7 +222,7 @@ export function createMicrophoneInput(
     dispose() {
       if (disposed) return;
       disposed = true;
-      unschedule(timer);
+      stopClock();
       source.disconnect();
       highPass.disconnect();
       suppressor?.disconnect();

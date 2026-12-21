@@ -42,9 +42,7 @@ pub(super) fn show_current(app: &tauri::AppHandle) {
         }
     }
     if let Some(window) = remote_window(app) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        let _ = super::reveal_installation(&window);
     } else {
         show_shell(app);
     }

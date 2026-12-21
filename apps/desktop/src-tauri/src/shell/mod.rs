@@ -41,7 +41,8 @@ pub(crate) struct Shell {
     push_to_talk_release_delay_ms: AtomicU16,
     /// One call-state question at a time: a newer one replaces the older.
     call_query: Mutex<()>,
-    /// Wakes the memory check when the Installation window's visibility changes.
+    /// Wakes the visibility check when the Installation window is hidden, shown,
+    /// minimized or restored.
     pub(crate) window_changed: tokio::sync::Notify,
     /// A remote Installation's shortcut request and recording; see ADR-0020.
     remote_shortcuts: std::sync::Mutex<remote_shortcuts::RemoteShortcuts>,
@@ -49,10 +50,17 @@ pub(crate) struct Shell {
 
 impl Shell {
     /// Whether an Installation is open and its page has reported ready.
-    fn installation_ready(&self) -> bool {
+    /// Whether the current window's page has reported ready. Takes no lock, so
+    /// window events may ask on the main thread: commands hold `voice_target`
+    /// while they wait for that thread, and waiting on them there would hang.
+    fn page_ready(&self) -> bool {
         use std::sync::atomic::Ordering;
         self.ready_generation.load(Ordering::Acquire)
             == self.voice_generation.load(Ordering::Acquire)
+    }
+
+    fn installation_ready(&self) -> bool {
+        self.page_ready()
             && self
                 .voice_target
                 .read()
@@ -163,10 +171,24 @@ pub(crate) fn close_requested(window: &tauri::WebviewWindow) {
         home::close(window);
     } else {
         let _ = window.hide();
-        window
-            .app_handle()
-            .state::<Shell>()
-            .window_changed
-            .notify_one();
+        visibility_changed(window);
     }
+}
+
+/// The Installation window was hidden, shown, minimized or restored.
+pub(crate) fn visibility_changed(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    let shell = window.app_handle().state::<Shell>();
+    crate::memory::sync_drawing(window, shell.page_ready());
+    shell.window_changed.notify_one();
+}
+
+/// Brings the Installation window to the front. It draws again first, so it
+/// doesn't come back blank.
+fn reveal_installation(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    crate::memory::resume_drawing(window);
+    window.unminimize()?;
+    window.show()?;
+    visibility_changed(window);
+    window.set_focus()
 }

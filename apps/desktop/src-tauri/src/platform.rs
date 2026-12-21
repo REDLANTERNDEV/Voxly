@@ -182,11 +182,7 @@ pub fn open_installation(
             event,
             tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)
         ) {
-            close_window
-                .app_handle()
-                .state::<crate::shell::Shell>()
-                .window_changed
-                .notify_one();
+            crate::shell::visibility_changed(&close_window);
         }
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();

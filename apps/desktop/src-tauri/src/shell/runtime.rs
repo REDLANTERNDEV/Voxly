@@ -192,7 +192,7 @@ pub(super) fn run() {
             start_delivery(app.handle(), events);
             #[cfg(target_os = "windows")]
             start_system_activity(app.handle().clone());
-            start_memory_checks(app.handle().clone());
+            start_visibility_checks(app.handle().clone());
             if !home_waits {
                 open_shell(app.handle())?;
             }
@@ -213,9 +213,9 @@ pub(super) fn run() {
         });
 }
 
-/// Keeps the Installation window's memory target in step with whether it can be
-/// seen and whether it is in a call.
-fn start_memory_checks(app: tauri::AppHandle) {
+/// Keeps what WebView2 is told in step with whether the Installation window can
+/// be seen and whether it is in a call.
+fn start_visibility_checks(app: tauri::AppHandle) {
     use std::sync::atomic::Ordering;
     tauri::async_runtime::spawn(async move {
         let mut applied = (0, memory::Target::Normal);
@@ -231,6 +231,7 @@ fn start_memory_checks(app: tauri::AppHandle) {
             }
             // A loading window is hidden too, and must not be slowed down.
             let ready = shell.ready_generation.load(Ordering::Acquire) == generation;
+            memory::sync_drawing(&remote, ready);
             let in_call = if ready && memory::hidden(&remote) {
                 super::installation::query_call_state(&app, &shell)
                     .await

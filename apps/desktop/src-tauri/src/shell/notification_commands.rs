@@ -24,9 +24,7 @@ pub(super) async fn activate_installation(
     if inner.loading {
         return Err("window_loading");
     }
-    window.show().map_err(|_| "window_failed")?;
-    window.unminimize().map_err(|_| "window_failed")?;
-    window.set_focus().map_err(|_| "window_failed")
+    super::reveal_installation(&window).map_err(|_| "window_failed")
 }
 
 #[tauri::command]

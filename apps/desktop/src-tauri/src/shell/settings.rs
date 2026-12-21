@@ -220,8 +220,7 @@ pub(super) async fn answer_shortcut_request(
     }
     // Back to the page that asked; it re-reads its settings when focused.
     if let Some(remote) = super::installation::remote_window(&app) {
-        let _ = remote.show();
-        let _ = remote.set_focus();
+        let _ = super::reveal_installation(&remote);
         // A refusal is reported in Home, which stays to show it.
         if result.is_ok() {
             super::home::release_after_shortcut(&app, seen);
@@ -390,8 +389,7 @@ async fn apply(
                 }) {
                     let _ = window.maximize();
                 }
-                window.show().map_err(|_| "window_failed")?;
-                window.set_focus().map_err(|_| "window_failed")?;
+                super::reveal_installation(&window).map_err(|_| "window_failed")?;
                 super::home::release(&app);
             }
             let _ = app.emit_to("shell", "shell:ready", &snapshot(&inner));

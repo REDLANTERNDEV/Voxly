@@ -67,9 +67,10 @@ the replacement window is retained until the member chooses to retry or switch.
 Home closes completely once an Installation is showing, which frees the browser
 processes it used. Opening it again from the tray or Settings takes a moment,
 and anything typed there but not submitted is gone. While an Installation
-window is in the tray or minimized and you are not in a call, Voxly asks
-WebView2 to use less memory; messages and notifications keep arriving. Neither
-changes a call. See
+window is in the tray or minimized, Voxly stops drawing it, and outside a call
+it also asks WebView2 to use less memory. Calls, shared audio, messages and
+notifications continue. Update the server before the desktop app: with an older
+web client, the speaking ring can lag while the window is hidden. See
 [ADR-0044](adr/0044-home-exists-only-while-it-is-needed.md).
 
 Home contains display preferences and the native updater. Settings → Audio

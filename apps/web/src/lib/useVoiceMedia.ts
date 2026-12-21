@@ -80,7 +80,8 @@ import {
   type RemoteMediaKind,
   type RemoteStreamState
 } from "./voiceStreams.js";
-import { createAudibleActivityState, updateAudibleActivity, voiceActivitySampleMs } from "./voiceActivity.js";
+import { startSampleClock } from "./sampleClock.js";
+import { createAudibleActivityState, updateAudibleActivity } from "./voiceActivity.js";
 import { createMicrophoneInput, type MicrophoneInput } from "./microphoneInput.js";
 import { volumeGain } from "./voiceVolume.js";
 
@@ -390,7 +391,7 @@ export function useVoiceMedia({
         const samples = new Float32Array(analyser.fftSize || 2048);
         let activity = createAudibleActivityState();
 
-        const interval = window.setInterval(() => {
+        const stopClock = startSampleClock(() => {
           const micIsLive =
             localStreamsRef.current.mic
               ?.getAudioTracks()
@@ -408,10 +409,10 @@ export function useVoiceMedia({
           const outputRms = Math.sqrt(sum / samples.length) * volumeGain(microphoneVolumeRef.current);
           activity = updateAudibleActivity(activity, outputRms, Date.now());
           setLocalSpeaking(activity.speaking);
-        }, voiceActivitySampleMs);
+        });
 
         speakingCleanupRef.current = () => {
-          window.clearInterval(interval);
+          stopClock();
         };
         return;
       }
@@ -431,7 +432,7 @@ export function useVoiceMedia({
         let activity = createAudibleActivityState();
         source.connect(analyser);
 
-        const interval = window.setInterval(() => {
+        const stopClock = startSampleClock(() => {
           const micIsLive =
             localStreamsRef.current.mic
               ?.getAudioTracks()
@@ -449,10 +450,10 @@ export function useVoiceMedia({
           const outputRms = Math.sqrt(sum / samples.length) * volumeGain(microphoneVolumeRef.current);
           activity = updateAudibleActivity(activity, outputRms, Date.now());
           setLocalSpeaking(activity.speaking);
-        }, voiceActivitySampleMs);
+        });
 
         speakingCleanupRef.current = () => {
-          window.clearInterval(interval);
+          stopClock();
           source.disconnect();
           void context.close().catch(() => undefined);
         };

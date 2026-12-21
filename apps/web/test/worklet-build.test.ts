@@ -22,3 +22,18 @@ it("emits the microphone worklet at a hashed asset URL referenced by the bundle"
   );
   assert.ok(result.output.some((entry) => entry.type === "chunk" && entry.code.includes(asset.fileName)));
 });
+
+it("emits the sample clock as its own file, which the page's policy lets a worker load", async () => {
+  const result = await build({
+    logLevel: "silent",
+    build: {
+      write: false,
+      sourcemap: false,
+      rollupOptions: { input: resolve("src/lib/sampleClock.ts"), preserveEntrySignatures: "strict" }
+    }
+  });
+  assert.ok(!Array.isArray(result) && "output" in result);
+  const worker = result.output.find((entry) => /^assets\/sample-clock\.worker-[\w-]+\.js$/.test(entry.fileName));
+  assert.ok(worker, "a small worker must not be inlined as a data: URL");
+  assert.ok(result.output.some((entry) => entry.type === "chunk" && entry.code.includes(worker.fileName)));
+});

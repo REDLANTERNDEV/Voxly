@@ -139,11 +139,10 @@ function audioGraph() {
     voice,
     options: {
       createContext: () => context as unknown as AudioContext,
-      setInterval: (handler: () => void) => {
+      startClock: (handler: () => void) => {
         ticks.push(handler);
-        return ticks.length;
-      },
-      clearInterval: () => undefined
+        return () => undefined;
+      }
     }
   };
 }

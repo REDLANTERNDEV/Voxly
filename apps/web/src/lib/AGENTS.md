@@ -317,6 +317,9 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - The analysis window must be longer than the sampling interval, so consecutive
   reads overlap. A short window sampled infrequently leaves most of the signal
   unexamined and drops out between syllables.
+- Samplers that need the 25 ms interval run on `startSampleClock`, never on a
+  page timer. A hidden page's timers can slow to one a second, and both a
+  background tab and a desktop window out of sight (ADR-0044) are hidden pages.
 - The member ring identifies whose microphone is carrying sound, not only who
   is speaking. Keep a low absolute audibility guard so steady background hiss
   remains attributable instead of being learned away as room noise. Apply the

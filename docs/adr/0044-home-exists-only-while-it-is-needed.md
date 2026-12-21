@@ -16,7 +16,8 @@ Opening an Installation only hid Home, so a second browser engine kept running
 behind a window nobody was looking at, in calls and in games alike.
 
 Nothing told WebView2 that a window hidden in the tray could use less memory,
-either.
+either. Nor that it was hidden at all: hiding or minimizing a window doesn't
+reach the webview inside it, so the page went on being drawn in the tray.
 
 ## Decision
 
@@ -36,6 +37,13 @@ launching it again replaces its window, and Home stays.
 to a page that is still loading is lost, so events only say that something is
 waiting. Each request is taken once, and never by a Home that is closing. A
 Quit or update review the member closes Home on is dropped, not kept for later.
+
+**A hidden Installation stops drawing, in a call too.** Once its page has
+reported ready, Voxly sets WebView2's `IsVisible` to follow the window: off in
+the tray or minimized, on again when it is shown. This reads only the native
+window, so it asks the page nothing. A watched screen share stays subscribed,
+because its audio and picture share one subscription and the member may still be
+listening.
 
 **A hidden Installation outside a call asks WebView2 for its low memory
 target.** Hidden means in the tray or minimized. The target returns to normal
@@ -66,6 +74,13 @@ without asking.
 
 ## Consequences
 
+- A page that isn't drawn counts as hidden, and its timers can slow to one a
+  second. Microphone sampling therefore keeps time in a worker. An Installation
+  whose server has not been updated to that web client works, but while the
+  window is hidden its speaking ring can lag, and if its noise suppressor could
+  not load, the fallback gate can open late and clip the start of speech.
+- A window that is only covered, by a game for example, is not hidden and is
+  still drawn.
 - Home opens with a short delay when an Installation is already open.
 - Text typed into Home and not submitted is gone once Home closes.
 - The low memory target is best effort. The first moment after the window

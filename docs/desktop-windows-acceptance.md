@@ -166,8 +166,13 @@ ID (and the root process of a dedicated browser baseline), then run:
 
 Replace `1234` with the actual root process ID. For a baseline with multiple
 independent roots, pass a comma-separated array. The sampler reads process IDs,
-parents, CPU time and memory; it never reads command lines or window titles.
-It records machine-normalized CPU, aggregate working set and private bytes.
+parents, names, CPU time and memory; it never reads command lines or window titles.
+It records machine-normalized CPU, aggregate working set, private bytes and
+private working set, the last also per process by name. Private working set is
+the figure Task Manager shows as Memory, so use it to compare with Task Manager.
+Its total is empty for a sample in which any process had no figure. A window
+that a game only covers is still drawn, so send Voxly to the tray or minimize it
+before measuring a hidden workload.
 Working sets may double-count shared pages and short-lived processes can be
 missed, so compare like-for-like and keep the stated limitations with results.
 
@@ -185,6 +190,7 @@ workload simultaneously because each changes the other's CPU/memory budget.
 | Watching one screen share             | unmeasured                                    | unmeasured       | not run |
 | Two-peer voice, foreground            | unmeasured                                    | unmeasured       | not run |
 | Two-peer voice, hidden                | unmeasured                                    | unmeasured       | not run |
+| Two-peer voice, in tray, game running | unmeasured                                    | unmeasured       | not run |
 | Voice + camera                        | unmeasured                                    | unmeasured       | not run |
 | Voice + screen + computer audio       | unmeasured                                    | unmeasured       | not run |
 | Representative maximum group          | unmeasured                                    | unmeasured       | not run |
@@ -1110,6 +1116,15 @@ machine; do not claim a saving without both.
 - Choose Quit with Home absent and close Home before its prompt appears. Open
   Home again: Voxly does not quit.
 - Click the tray icon while the launch card is showing. Home still opens once.
+- Hide the Installation to the tray, then minimize it, in and out of a call.
+  Return from the tray, the taskbar, a notification and a shortcut prompt. The
+  page is never blank, and typing works at once.
+- In a hidden call, stay silent for a minute, then speak. Others hear the first
+  word and see the speaking ring at once.
+- Hide while watching a screen share. Its audio continues, and the picture is
+  back on return without reconnecting.
+- Leave it hidden for 10 minutes outside a call. Messages and notifications
+  still arrive.
 - Hide the window in a call for five minutes: no audio gaps. Leave the call
   while hidden, then check that memory falls within about 15 seconds.
 - Hide the window without a call for ten minutes: messages still notify, and

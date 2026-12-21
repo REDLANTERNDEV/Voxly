@@ -284,8 +284,7 @@ pub(super) async fn connect_installation(
                 inner.loading_attempt = attempt;
             }
             if !inner.loading {
-                remote.show().map_err(|_| "window_failed")?;
-                remote.set_focus().map_err(|_| "window_failed")?;
+                super::reveal_installation(&remote).map_err(|_| "window_failed")?;
                 super::home::release(&app);
             }
 
