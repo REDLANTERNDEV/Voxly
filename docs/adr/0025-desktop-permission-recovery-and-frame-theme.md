@@ -20,3 +20,7 @@ generation under the Installation replacement lock, extending ADR-0022/0024.
 They grant no navigation, filesystem, shortcut, media or update authority.
 Installed Windows 11 permission recovery, toast delivery and appearance remain
 acceptance requirements, beyond portable tests and macOS compilation.
+
+[ADR-0045](0045-desktop-grants-capture-to-the-chosen-installation.md) grants
+microphone and camera requests from the chosen Installation. The Notification
+rules above are unchanged.

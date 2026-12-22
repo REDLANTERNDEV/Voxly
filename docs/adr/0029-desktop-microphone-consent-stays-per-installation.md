@@ -1,5 +1,5 @@
 ---
-status: deprecated
+status: superseded by ADR-0045
 ---
 
 # Desktop microphone consent stays per Installation

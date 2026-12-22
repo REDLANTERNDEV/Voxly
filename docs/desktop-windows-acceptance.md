@@ -66,7 +66,7 @@ subset.
 | Case                         | Evidence required                                                                                                                                                                          | Result                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | Microphone, camera           | Local live tracks, correct remote presentation, audible/visible browser peer, effective stop state                                                                                         | Voice reported pass; camera/remaining cases not run            |
-| Capture permissions          | First consent, denial, persistent denial/reset, Windows privacy denial, recoverable retry                                                                                                  | Denial errors reported pass; remaining cases not run           |
+| Capture permissions          | No prompt, earlier blocks lifted, reset, Windows privacy denial, recoverable retry                                                                                                         | Denial errors reported pass; remaining cases not run           |
 | Screen capture               | Monitor and application window; picker cancellation, source closure, stop/restart, source minimize                                                                                         | Sharing reported pass; source variants/remaining cases not run |
 | Computer audio               | Monitor/window tested independently; returned live audio track **and audible browser-peer reception**                                                                                      | Sharing reported pass; source variants/track evidence pending  |
 | Call-audio exclusion         | Sharing member hears the call, viewer hears game/content without their own voice returning through screen audio; test desktop and web sharers and record actual `restrictOwnAudio` setting | Optional request implemented; Windows audible test not run     |
@@ -1008,6 +1008,10 @@ is hidden and cannot intercept composer clicks; occupied connection/account
 cards and active voice controls keep their interactions. The fixture renders the
 real chat panel and voice dock and checks alignment as well as pointer focus.
 
+The microphone prompt described here is superseded by
+[ADR-0045](adr/0045-desktop-grants-capture-to-the-chosen-installation.md); use the
+gates in [Browser shortcuts, page menus and capture without a prompt](#browser-shortcuts-page-menus-and-capture-without-a-prompt).
+
 The custom microphone consent handler, reset command/bridge and Audio reset
 action have been removed after reports of repeated prompts. Joins and microphone
 tests use the original WebView2 permission flow in each Installation's isolated
@@ -1019,16 +1023,16 @@ sharing bar may still have its own icon/taskbar entry.
 General's device-wide close preference remains default-off, including older
 preference files; older shells show an update-required disabled switch.
 
-| Installed Windows/WebView2 gate                                                                                                                | Result  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Original microphone consent flow, repeated joins/actions and saved decisions across relaunch                                                   | Pending |
-| Windows privacy denial, separate camera permission and Installation profile isolation                                                          | Pending |
-| Home and Installation windows group with the installed Voxly shortcut, including hide/restore                                                  | Pending |
-| Existing screen chooser, stop sharing and runtime sharing bar                                                                                  | Pending |
-| Missing close preference defaults off; saved preference survives relaunch                                                                      | Pending |
-| Home and Installation X/Alt+F4 hide with preference off and request Quit with it on                                                            | Pending |
-| Active-call cancellation preserves call; repeated close requests show one confirmation; explicit Home/tray Quit works with either value        | Pending |
-| Quiet composer bottom alignment, edge/padding focus and Send across voice transitions, replies and multiline drafts at Windows display scaling | Pending |
+| Installed Windows/WebView2 gate                                                                                                                | Result                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Original microphone consent flow, repeated joins/actions and saved decisions across relaunch                                                   | Superseded by ADR-0045 |
+| Windows privacy denial, separate camera permission and Installation profile isolation                                                          | Pending                |
+| Home and Installation windows group with the installed Voxly shortcut, including hide/restore                                                  | Pending                |
+| Existing screen chooser, stop sharing and runtime sharing bar                                                                                  | Pending                |
+| Missing close preference defaults off; saved preference survives relaunch                                                                      | Pending                |
+| Home and Installation X/Alt+F4 hide with preference off and request Quit with it on                                                            | Pending                |
+| Active-call cancellation preserves call; repeated close requests show one confirmation; explicit Home/tray Quit works with either value        | Pending                |
+| Quiet composer bottom alignment, edge/padding focus and Send across voice transitions, replies and multiline drafts at Windows display scaling | Pending                |
 
 Rebuild the Windows shell and deploy the web client together before performing
 these gates. Local browser fixtures cannot certify Windows permission dialogs,
@@ -1071,7 +1075,11 @@ warning.
 
 ### Explicit media permission recovery
 
-Pending installed Windows/WebView2 verification after the reset-only actions were
+Superseded by [ADR-0045](adr/0045-desktop-grants-capture-to-the-chosen-installation.md):
+nothing prompts after a reset now. Use the gates in
+[Browser shortcuts, page menus and capture without a prompt](#browser-shortcuts-page-menus-and-capture-without-a-prompt).
+
+The earlier gate, after the reset-only actions were
 added: deny microphone and camera separately; use each Audio recovery action;
 confirm the next matching media action offers the ordinary permission prompt,
 while the other permission, login and other Installation profiles remain intact.
@@ -1129,3 +1137,28 @@ machine; do not claim a saving without both.
   while hidden, then check that memory falls within about 15 seconds.
 - Hide the window without a call for ten minutes: messages still notify, and
   reopening the window shows current messages.
+
+### Browser shortcuts, page menus and capture without a prompt
+
+Pending installed Windows verification for
+[ADR-0045](adr/0045-desktop-grants-capture-to-the-chosen-installation.md) and the
+browser features turned off in Home and Installation windows.
+
+- Directly after each window first opens, press Ctrl+J, Ctrl+R, F5, Ctrl+P,
+  Ctrl+F, F3 and F12. Nothing opens or reloads. Microsoft's list of affected keys
+  does not name Ctrl+J, so check it in particular.
+- Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Alt+Left, Alt+Right and the mute and
+  deafen shortcuts work. Ctrl+J can be recorded as a Voxly shortcut.
+- Press F5 during a call: the call continues.
+- From Home, choose Disconnect and launch the Installation again: its page loads
+  afresh.
+- Right-click an empty part of the page: no menu. In the composer, paste and
+  spelling suggestions are offered. On selected text, a link and an image, no
+  Reload, Print or Save as remains and no stray separator is left. Voxly's own
+  menus are unchanged.
+- With a new profile, join voice and turn on the camera: no prompt. Repeat with
+  profiles where each was blocked in an earlier version.
+- Reset each permission in Settings → Audio, then use it again: no prompt.
+- Turn the microphone off in Windows privacy settings: Voxly shows its permission
+  error. Screen sharing still opens its picker.
+- Enabling desktop notifications still needs a click.

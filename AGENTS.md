@@ -105,6 +105,8 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | What a Server's Audit log records, who reads it, and what each reader may not see   | ADR-0039, ADR-0042; `apps/server/src/auditLog.ts`; `packages/shared` `auditLogActions`                                                              |
 | What a badge counts, what a mute silences, and Notification levels                  | ADR-0043; server Personal Message Notifications; web Server Message Notifications; shared Personal Message Notification Contracts                   |
 | When the desktop Home window exists, and what a hidden window stops doing           | ADR-0044; `docs/desktop.md` — Home and desktop settings                                                                                             |
+| Which browser shortcuts and menu items the desktop turns off                        | `docs/desktop.md` — Browser shortcuts and menus                                                                                                     |
+| Who is granted the microphone and camera on the desktop                             | ADR-0045; `docs/desktop.md` — Windows microphone permissions and taskbar identity                                                                   |
 
 ## Repository Map
 

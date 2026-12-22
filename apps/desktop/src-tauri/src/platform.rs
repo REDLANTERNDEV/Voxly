@@ -6,10 +6,31 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 use webview2_com::{
     take_pwstr,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        ICoreWebView2, COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_STATE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
     },
-    PermissionRequestedEventHandler,
+    PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
 };
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+enum Requested {
+    MicrophoneOrCamera,
+    Notification,
+}
+
+/// Choosing an Installation is the consent to its calls (ADR-0045). A
+/// reconnect or a changed device asks without a click, so none is needed.
+#[cfg(any(windows, test))]
+fn grants(requested: Requested, origin: &str, requester: &str, user_initiated: bool) -> bool {
+    url::Url::parse(requester).is_ok_and(|url| crate::installations::same_origin(origin, &url))
+        && match requested {
+            Requested::MicrophoneOrCamera => true,
+            Requested::Notification => user_initiated,
+        }
+}
 
 pub fn installation_label(generation: u64) -> String {
     format!("installation-{generation}")
@@ -130,7 +151,7 @@ pub fn open_installation(
         .map_err(|_| "window_failed")?;
     #[cfg(windows)]
     {
-        let notification_origin = saved.origin.clone();
+        let permission_origin = saved.origin.clone();
         let notification_window = window.clone();
         window
             .with_webview(move |webview| unsafe {
@@ -141,22 +162,48 @@ pub fn open_installation(
                     &notification_window,
                     &core,
                 );
+                // A block saved by the browser prompt of an earlier version would
+                // otherwise answer before the handler below is asked.
+                for kind in [
+                    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                    COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                ] {
+                    let outcome = save_permission(
+                        &core,
+                        kind,
+                        &permission_origin,
+                        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                        |result| {
+                            if result.is_err() {
+                                eprintln!("Could not save a capture permission");
+                            }
+                        },
+                    );
+                    if outcome.is_err() {
+                        eprintln!("Could not reach the saved capture permissions");
+                    }
+                }
                 let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     let mut kind = Default::default();
                     args.PermissionKind(&mut kind)?;
-                    if kind != COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS {
-                        return Ok(());
-                    }
+                    let requested = match kind {
+                        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                        | COREWEBVIEW2_PERMISSION_KIND_CAMERA => Requested::MicrophoneOrCamera,
+                        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => Requested::Notification,
+                        _ => return Ok(()),
+                    };
                     let mut uri = windows::core::PWSTR::null();
                     args.Uri(&mut uri)?;
-                    let request_url = take_pwstr(uri);
+                    let requester = take_pwstr(uri);
                     let mut initiated = windows::core::BOOL(0);
                     args.IsUserInitiated(&mut initiated)?;
-                    let same_installation = url::Url::parse(&request_url).is_ok_and(|url| {
-                        crate::installations::same_origin(&notification_origin, &url)
-                    });
-                    if initiated.as_bool() && same_installation {
+                    if grants(
+                        requested,
+                        &permission_origin,
+                        &requester,
+                        initiated.as_bool(),
+                    ) {
                         args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
                     }
                     Ok(())
@@ -166,6 +213,7 @@ pub fn open_installation(
             })
             .map_err(|_| "window_failed")?;
     }
+    crate::browser_surface::apply(&window);
     // Still hidden: maximizing waits for the reveal once the page is ready.
     crate::window_placement::apply(&window, &saved.id);
     crate::window_placement::track(&window, saved.id.clone());
@@ -192,6 +240,32 @@ pub fn open_installation(
     Ok(window)
 }
 
+/// Replaces the saved answer for one origin in this webview's own profile.
+#[cfg(windows)]
+unsafe fn save_permission(
+    core: &ICoreWebView2,
+    kind: COREWEBVIEW2_PERMISSION_KIND,
+    origin: &str,
+    state: COREWEBVIEW2_PERMISSION_STATE,
+    done: impl FnOnce(windows::core::Result<()>) + 'static,
+) -> Result<(), &'static str> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Profile4, ICoreWebView2_13};
+    use windows::core::{Interface, HSTRING};
+
+    let view: ICoreWebView2_13 = core.cast().map_err(|_| "unsupported_platform")?;
+    let profile: ICoreWebView2Profile4 = view
+        .Profile()
+        .and_then(|profile| profile.cast())
+        .map_err(|_| "unsupported_platform")?;
+    let completion = SetPermissionStateCompletedHandler::create(Box::new(move |result| {
+        done(result);
+        Ok(())
+    }));
+    profile
+        .SetPermissionState(kind, &HSTRING::from(origin), state, &completion)
+        .map_err(|_| "permission_failed")
+}
+
 pub enum PermissionToReset {
     Notification,
     Microphone,
@@ -205,14 +279,7 @@ pub async fn reset_permission(
 ) -> Result<(), &'static str> {
     #[cfg(windows)]
     {
-        use webview2_com::{
-            Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
-                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
-            },
-            SetPermissionStateCompletedHandler,
-        };
-        use windows::core::{Interface, HSTRING, PWSTR};
+        use windows::core::PWSTR;
 
         let (send, receive) = tokio::sync::oneshot::channel();
         window
@@ -229,32 +296,24 @@ pub async fn reset_permission(
                     {
                         return Err("forbidden");
                     }
-                    let view: ICoreWebView2_13 = core.cast().map_err(|_| "unsupported_platform")?;
-                    let profile: ICoreWebView2Profile4 = unsafe { view.Profile() }
-                        .and_then(|profile| profile.cast())
-                        .map_err(|_| "unsupported_platform")?;
-                    let completion =
-                        SetPermissionStateCompletedHandler::create(Box::new(move |result| {
-                            let _ = send.send(result.map_err(|_| "permission_failed"));
-                            Ok(())
-                        }));
+                    let kind = match permission {
+                        PermissionToReset::Notification => {
+                            COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
+                        }
+                        PermissionToReset::Microphone => COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                        PermissionToReset::Camera => COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                    };
                     unsafe {
-                        profile.SetPermissionState(
-                            match permission {
-                                PermissionToReset::Notification => {
-                                    COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
-                                }
-                                PermissionToReset::Microphone => {
-                                    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
-                                }
-                                PermissionToReset::Camera => COREWEBVIEW2_PERMISSION_KIND_CAMERA,
-                            },
-                            &HSTRING::from(origin),
+                        save_permission(
+                            &core,
+                            kind,
+                            &origin,
                             COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
-                            &completion,
+                            move |result| {
+                                let _ = send.send(result.map_err(|_| "permission_failed"));
+                            },
                         )
                     }
-                    .map_err(|_| "permission_failed")
                 })();
             })
             .map_err(|_| "permission_failed")?;
@@ -329,4 +388,38 @@ pub(crate) fn hide_single_instance_window(app: &AppHandle) {
     }
     #[cfg(not(windows))]
     let _ = app;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORIGIN: &str = "https://chat.example";
+
+    #[test]
+    fn capture_is_granted_to_the_chosen_origin_alone_without_a_click() {
+        for clicked in [true, false] {
+            let capture = |url| grants(Requested::MicrophoneOrCamera, ORIGIN, url, clicked);
+            assert!(capture("https://chat.example/"));
+            for other in [
+                "http://chat.example/",
+                "https://chat.example:8443/",
+                "https://sub.chat.example/",
+                "https://example/",
+                "https://user@chat.example/",
+                "null",
+                "",
+            ] {
+                assert!(!capture(other), "{other}");
+            }
+        }
+    }
+
+    #[test]
+    fn notifications_still_need_a_click_from_the_chosen_origin() {
+        let alert = |url, clicked| grants(Requested::Notification, ORIGIN, url, clicked);
+        assert!(alert("https://chat.example/", true));
+        assert!(!alert("https://chat.example/", false));
+        assert!(!alert("https://evil.example/", true));
+    }
 }

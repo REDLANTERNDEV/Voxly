@@ -101,6 +101,18 @@ describe("desktop native trust boundary", () => {
     assert.doesNotMatch(readFileSync("src-tauri/src/platform.rs", "utf8"), /home-requests/);
   });
 
+  it("turns off browser shortcuts and menu items in both windows without swallowing keys", () => {
+    for (const file of ["platform.rs", "shell/home.rs"]) {
+      assert.match(readFileSync(`src-tauri/src/${file}`, "utf8"), /browser_surface::apply\(&window\)/);
+    }
+    const surface = readFileSync("src-tauri/src/browser_surface.rs", "utf8");
+    assert.match(surface, /SetAreBrowserAcceleratorKeysEnabled\(false\)/);
+    const keys = surface.split("unsafe fn disable_shortcuts(")[1].split("unsafe fn trim_menu(")[0];
+    assert.match(keys, /SetIsBrowserAcceleratorKeyEnabled\(false\)/);
+    // A handled key never reaches the page, which records shortcuts itself.
+    assert.doesNotMatch(keys, /SetHandled/);
+  });
+
   it("keeps the voice intent bridge separate from native authority", () => {
     const source = readFileSync("src-tauri/src/platform.rs", "utf8");
     assert.match(source, /\.data_directory\(data\.join\("profiles"\)\.join\(&saved.id\)\)/);

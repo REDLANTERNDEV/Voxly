@@ -551,12 +551,13 @@ aliases the native API only in its test configuration; production uses real IPC.
 
 ## Windows microphone permissions and taskbar identity
 
-Voice joins and microphone tests use the original WebView2 permission flow in
-that Installation's isolated profile. The custom Voxly microphone dialog
-has been removed following repeated permission
-prompts in installed Windows use. Windows privacy restrictions and separate
-camera permission remain effective. Existing profiles and sign-in data are kept.
-See [ADR-0029](adr/0029-desktop-microphone-consent-stays-per-installation.md).
+Voxly does not ask before using the microphone or camera. Choosing an
+Installation is the consent: requests from its exact origin are granted in its
+own isolated profile, and a block saved by an earlier version is lifted when the
+Installation opens. No other origin is granted. **The operator of an Installation
+can therefore open your microphone or camera without a prompt, so connect only to
+Installations you trust.** Windows privacy settings still apply and are the way to
+refuse. See [ADR-0045](adr/0045-desktop-grants-capture-to-the-chosen-installation.md).
 
 Screen capture uses the existing WebView2 chooser and runtime-owned sharing bar.
 Home and Installation windows use the configured `app.voxly.desktop` application
@@ -566,20 +567,34 @@ own icon or taskbar entry; the host does not rewrite that runtime window.
 The Windows identity API is described in the [Microsoft reference](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-setcurrentprocessexplicitappusermodelid).
 
 Rebuild the Windows shell and deploy the updated web client together. Verify
-permission reuse, Windows privacy denial and taskbar grouping in the
+prompt-free capture, Windows privacy denial and taskbar grouping in the
 [acceptance record](desktop-windows-acceptance.md).
 
 ### Recovering accidentally blocked media permissions
 
-Desktop **Settings → Audio** offers **Ask for microphone permission again** and
-**Ask for camera permission again**. Each action clears only that permission for
-the current Installation's origin and WebView2 profile. It does not acquire media
-or grant access: the next microphone test, voice join or camera action uses the
-ordinary WebView2 permission flow. Other Installations, login data, notification
-permission and the other media permission are untouched. Older shells show
-disabled actions with an update-required explanation. Windows privacy restrictions
-remain effective. Notifications already have their own reset action; screen
-sharing opens its source picker again on each attempt.
+Desktop **Settings → Audio** offers **Reset microphone permission** and
+**Reset camera permission**. Each action clears only that permission for the
+current Installation's origin and WebView2 profile, without acquiring media. The
+next microphone test, voice join or camera action is then granted without asking;
+older shells show WebView2's prompt instead. Other Installations, login data,
+notification permission and the other media permission are untouched. Shells too
+old to reset show disabled actions with an update-required explanation. Windows
+privacy restrictions remain effective. Notifications have their own reset action;
+screen sharing opens its source picker again on each attempt.
+
+### Browser shortcuts and menus
+
+Home and Installation windows turn off WebView2's own browser shortcuts, such as
+downloads (Ctrl+J), reload (Ctrl+R, F5), print (Ctrl+P) and find (Ctrl+F, F3).
+Reloading used to drop a call. Copy, cut, paste, select all and undo still work,
+and the page still receives every key, so any of these can be recorded as a Voxly
+shortcut. If an Installation's page stops responding, open Home from the tray,
+choose **Disconnect**, then launch the Installation again.
+
+Right-clicking an empty part of the page shows no menu. Elsewhere the menu keeps
+its text, link and image actions and spelling suggestions, without browser items
+such as Reload, Print and Save as. Voxly's own menus are unchanged. A WebView2
+runtime without these APIs keeps its default behavior.
 
 ### Modifier-only voice shortcuts
 

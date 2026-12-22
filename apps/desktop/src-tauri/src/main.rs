@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appearance;
+mod browser_surface;
 mod call_state;
 mod deep_links;
 mod input_bindings;

@@ -4,7 +4,7 @@
 use super::remote_shortcuts::ShortcutRequest;
 use super::trust::{shell_navigation, trusted_shell};
 use super::Shell;
-use crate::{appearance, window_placement};
+use crate::{appearance, browser_surface, window_placement};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
@@ -249,6 +249,7 @@ pub(super) fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .on_download(|_, _| false)
         .build()?;
+    browser_surface::apply(&window);
     app.state::<Home>().lock().stage = Stage::Open;
     let _ = appearance::apply(&window, appearance::WindowTheme::Welcome);
     match window_placement::apply(&window, window_placement::HOME) {

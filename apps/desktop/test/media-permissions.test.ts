@@ -57,11 +57,15 @@ describe("desktop media recovery boundary", () => {
   });
 });
 
-it("does not acquire media or override microphone/camera permission requests", () => {
+it("keeps the page bridge to resets while the host answers only the chosen origin", () => {
   assert.doesNotMatch(source, /getUserMedia|requestPermission|PermissionRequested/);
   const platform = readFileSync("src-tauri/src/platform.rs", "utf8");
   assert.match(platform, /PermissionToReset::Microphone =>\s*\{?\s*COREWEBVIEW2_PERMISSION_KIND_MICROPHONE/);
   assert.match(platform, /PermissionToReset::Camera => COREWEBVIEW2_PERMISSION_KIND_CAMERA/);
   assert.match(platform, /COREWEBVIEW2_PERMISSION_STATE_DEFAULT/);
   assert.match(platform, /same_origin\(&origin, &url\)/);
+  assert.match(platform, /if grants\(\s*requested,\s*&permission_origin,\s*&requester,/);
+  assert.match(platform, /COREWEBVIEW2_PERMISSION_KIND_CAMERA\s*=>\s*\{?\s*Requested::MicrophoneOrCamera/);
+  // Home is not an Installation, so nothing there is granted for it.
+  assert.doesNotMatch(readFileSync("src-tauri/src/shell/home.rs", "utf8"), /PermissionRequested|PERMISSION_STATE/);
 });

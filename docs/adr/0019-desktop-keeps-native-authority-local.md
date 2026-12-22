@@ -102,3 +102,6 @@ remains local.
 [ADR-0024](0024-desktop-alert-activation-only-reveals-its-window.md) permits one
 separate parameterless action to reveal the current Installation window.
 Notification routing remains in its authenticated web document.
+
+[ADR-0045](0045-desktop-grants-capture-to-the-chosen-installation.md) grants the
+chosen Installation's exact origin the microphone and camera without a prompt.

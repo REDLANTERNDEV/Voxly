@@ -1208,13 +1208,13 @@ const translations = {
     "desktopNotifications.denied":
       "Notification permission is blocked. Use Reset notification permission below. If the button is missing, install the latest Voxly desktop build.",
     "desktopNotifications.unavailable": "This desktop runtime does not support silent notifications.",
-    "desktopSettings.microphoneReset": "Ask for microphone permission again",
-    "desktopSettings.cameraReset": "Ask for camera permission again",
+    "desktopSettings.microphoneReset": "Reset microphone permission",
+    "desktopSettings.cameraReset": "Reset camera permission",
     "desktopSettings.permissionResetHint":
-      "Accidentally blocked access? Clear the saved decision for this Installation only. The next microphone test, voice join or camera action can ask again. Windows privacy settings still apply.",
+      "Accidentally blocked access? Clear the saved decision for this Installation only, then try the microphone test, voice or camera again. Windows privacy settings still apply.",
     "desktopSettings.microphoneResetDone":
-      "Microphone permission reset. Start a microphone test or join voice to ask again.",
-    "desktopSettings.cameraResetDone": "Camera permission reset. Turn on your camera to ask again.",
+      "Microphone permission reset. Start a microphone test or join voice to try again.",
+    "desktopSettings.cameraResetDone": "Camera permission reset. Turn on your camera to try again.",
     "desktopSettings.permissionResetFailed": "Permission could not be reset. Update Voxly and try again.",
     "desktopNotifications.reset": "Reset notification permission",
     "desktopNotifications.resetFailed":
@@ -2519,13 +2519,13 @@ const translations = {
     "desktopNotifications.denied":
       "Bildirim izni engellenmiş. Aşağıdaki Bildirim iznini sıfırla düğmesini kullanın. Düğme yoksa en güncel Voxly masaüstü sürümünü yükleyin.",
     "desktopNotifications.unavailable": "Bu masaüstü çalışma ortamı sessiz bildirimleri desteklemiyor.",
-    "desktopSettings.microphoneReset": "Mikrofon iznini yeniden iste",
-    "desktopSettings.cameraReset": "Kamera iznini yeniden iste",
+    "desktopSettings.microphoneReset": "Mikrofon iznini sıfırla",
+    "desktopSettings.cameraReset": "Kamera iznini sıfırla",
     "desktopSettings.permissionResetHint":
-      "Erişimi yanlışlıkla mı engellediniz? Yalnızca bu Installation için kayıtlı kararı temizleyin. Sonraki mikrofon testi, ses kanalına katılma veya kamera eyleminde izin yeniden istenebilir. Windows gizlilik ayarları geçerli olmaya devam eder.",
+      "Erişimi yanlışlıkla mı engellediniz? Yalnızca bu Installation için kayıtlı kararı temizleyin, sonra mikrofon testini, ses kanalını veya kamerayı yeniden deneyin. Windows gizlilik ayarları geçerli olmaya devam eder.",
     "desktopSettings.microphoneResetDone":
-      "Mikrofon izni sıfırlandı. Yeniden izin istemek için mikrofon testini başlatın veya ses kanalına katılın.",
-    "desktopSettings.cameraResetDone": "Kamera izni sıfırlandı. Yeniden izin istemek için kameranızı açın.",
+      "Mikrofon izni sıfırlandı. Yeniden denemek için mikrofon testini başlatın veya ses kanalına katılın.",
+    "desktopSettings.cameraResetDone": "Kamera izni sıfırlandı. Yeniden denemek için kameranızı açın.",
     "desktopSettings.permissionResetFailed": "İzin sıfırlanamadı. Voxly’yi güncelleyip tekrar deneyin.",
     "desktopNotifications.reset": "Bildirim iznini sıfırla",
     "desktopNotifications.resetFailed":
