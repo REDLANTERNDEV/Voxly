@@ -582,6 +582,11 @@ old to reset show disabled actions with an update-required explanation. Windows
 privacy restrictions remain effective. Notifications have their own reset action;
 screen sharing opens its source picker again on each attempt.
 
+If the microphone or camera is still refused, Voxly names Windows' privacy
+settings, where **Let desktop apps access your microphone** (or camera) must be
+on. A missing or busy device has its own message. Code signing plays no part:
+neither WebView2 nor this Windows setting looks at an app's signature.
+
 ### Browser shortcuts and menus
 
 Home and Installation windows turn off WebView2's own browser shortcuts, such as

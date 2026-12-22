@@ -34,6 +34,8 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - Pending joins hold the deployment reload guard before capture or ACK awaits.
   Cancellation invalidates the attempt; stale completions cannot release a
   replacement's guard or publish newly acquired capture.
+- A failed microphone or camera capture reports through `captureErrorKey`. Only
+  a refusal may be described as permission; a missing or busy device says so.
 - Receive-only joins must not request microphone permission. Intentional normal
   and LIVE joins may start mic-on only after a live enabled track is ready.
 - An owner move is not an intentional join: `moveTo` carries the member's own

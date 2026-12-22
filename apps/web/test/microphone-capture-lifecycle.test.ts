@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
+import { captureErrorKey } from "../src/lib/captureError.js";
 import { createPendingCaptures } from "../src/lib/desktopCallState.js";
 
 // Run the real hook action with delayed browser capture, without opening a device.
@@ -62,6 +63,7 @@ function harness() {
   const microphoneDevices = [{ deviceId: "device-a" }];
   let roomLocked = false;
   const dependencies = {
+    captureErrorKey,
     roomRef,
     microphoneSwitchRef,
     joinAttemptRef,
@@ -112,7 +114,7 @@ function harness() {
     toggle,
     recover: microphoneAction(dependencies, "recoverMicrophone"),
     resolve: () => resolve(stream),
-    reject: () => reject(new Error("capture denied")),
+    reject: () => reject(new DOMException("capture denied", "NotAllowedError")),
     microphoneRecoveryRef,
     microphoneDevices,
     lockRoom() {

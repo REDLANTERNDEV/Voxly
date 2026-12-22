@@ -25,6 +25,7 @@ import {
   type VoiceControlKey,
   type VoiceControls
 } from "./voiceControls.js";
+import { captureErrorKey } from "./captureError.js";
 import { createPendingCaptures, desktopCallState } from "./desktopCallState.js";
 import { DesktopMicrophoneGate } from "./desktopMicrophone.js";
 import {
@@ -1484,9 +1485,9 @@ export function useVoiceMedia({
                 );
                 acquiredInput = prepareMicrophoneInput(rawStream);
                 mic = acquiredInput.voiceStream;
-              } catch {
+              } catch (cause) {
                 if (attempt === joinAttemptRef.current) {
-                  setError("voiceError.microphonePermissionRequired");
+                  setError(captureErrorKey("microphone", cause, "voiceError.microphonePermissionRequired"));
                 }
                 return false;
               }
@@ -1853,10 +1854,10 @@ export function useVoiceMedia({
         if (!isCurrentCapture()) return;
         persistVoiceResume();
         renegotiatePeers();
-      } catch {
+      } catch (cause) {
         if (!isCurrentCapture()) return;
         setMicrophoneHealthWarning(document.visibilityState === "visible");
-        setError("voiceError.microphonePermissionDenied");
+        setError(captureErrorKey("microphone", cause, "voiceError.microphonePermissionDenied"));
       }
       return;
     }
@@ -2135,8 +2136,8 @@ export function useVoiceMedia({
       ]);
       setControls((current) => ({ ...current, camera: { ...current.camera, on: true } }));
       renegotiatePeers();
-    } catch {
-      setError("voiceError.cameraPermissionDenied");
+    } catch (cause) {
+      setError(captureErrorKey("camera", cause, "voiceError.cameraPermissionDenied"));
     }
   }, [activeRoomId, emitMediaState, pendingCaptures, renegotiatePeers, setError, stopStream]);
 

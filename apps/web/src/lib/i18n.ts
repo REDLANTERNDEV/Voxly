@@ -1289,13 +1289,21 @@ const translations = {
     "audioError.outputRestore": "Audio output could not be restored.",
     "audioError.unavailable": "Audio devices are unavailable in this browser.",
     "voiceError.camera": "Camera could not be enabled.",
+    "voiceError.cameraBlockedDesktop":
+      "The camera is blocked. In Windows Settings → Privacy & security → Camera, allow access for desktop apps. If it is already on, use Reset camera permission in Settings → Audio.",
+    "voiceError.cameraMissing": "No camera was found. Connect one and try again.",
     "voiceError.cameraPermissionDenied": "Camera permission was denied.",
     "voiceError.deafenState": "Could not update deafen state.",
     "voiceError.join": "Could not join voice.",
     "voiceError.microphoneDisconnected":
       "Microphone disconnected. Reconnect it, then select Unmute mic in the voice dock.",
+    "voiceError.microphoneBlockedDesktop":
+      "The microphone is blocked. In Windows Settings → Privacy & security → Microphone, allow access for desktop apps. If it is already on, use Reset microphone permission in Settings → Audio.",
+    "voiceError.microphoneMissing":
+      "The microphone was not found. Connect it, or choose another one in Settings → Audio.",
     "voiceError.microphonePermissionDenied": "Microphone permission was denied.",
     "voiceError.microphonePermissionRequired": "Microphone permission is required to join voice.",
+    "voiceError.microphoneUnavailable": "The microphone could not be started. Another app may be using it.",
     "voiceError.microphoneReopen": "The microphone could not be reopened. Using the previous microphone.",
     "voiceError.recoverPeer": "Could not recover peer connection.",
     "voiceError.refreshPeer": "Could not refresh peer connection.",
@@ -2600,13 +2608,21 @@ const translations = {
     "audioError.outputRestore": "Ses çıkışı geri yüklenemedi.",
     "audioError.unavailable": "Bu tarayıcıda ses cihazları kullanılamıyor.",
     "voiceError.camera": "Kamera açılamadı.",
+    "voiceError.cameraBlockedDesktop":
+      "Kamera engellenmiş. Windows Ayarları → Gizlilik ve güvenlik → Kamera bölümünde masaüstü uygulamalarının erişimine izin verin. Zaten açıksa Ayarlar → Ses içindeki Kamera iznini sıfırla düğmesini kullanın.",
+    "voiceError.cameraMissing": "Kamera bulunamadı. Bir kamera bağlayıp yeniden deneyin.",
     "voiceError.cameraPermissionDenied": "Kamera izni reddedildi.",
     "voiceError.deafenState": "Sağırlaştırma durumu güncellenemedi.",
     "voiceError.join": "Ses odasına katılınamadı.",
     "voiceError.microphoneDisconnected":
       "Mikrofon bağlantısı kesildi. Yeniden bağlayıp ses panelindeki Mikrofonu aç düğmesine bas.",
+    "voiceError.microphoneBlockedDesktop":
+      "Mikrofon engellenmiş. Windows Ayarları → Gizlilik ve güvenlik → Mikrofon bölümünde masaüstü uygulamalarının erişimine izin verin. Zaten açıksa Ayarlar → Ses içindeki Mikrofon iznini sıfırla düğmesini kullanın.",
+    "voiceError.microphoneMissing":
+      "Mikrofon bulunamadı. Mikrofonu bağlayın veya Ayarlar → Ses bölümünden başka bir tane seçin.",
     "voiceError.microphonePermissionDenied": "Mikrofon izni reddedildi.",
     "voiceError.microphonePermissionRequired": "Ses odasına katılmak için mikrofon izni gerekiyor.",
+    "voiceError.microphoneUnavailable": "Mikrofon başlatılamadı. Başka bir uygulama kullanıyor olabilir.",
     "voiceError.microphoneReopen": "Mikrofon yeniden açılamadı. Önceki mikrofon kullanılıyor.",
     "voiceError.recoverPeer": "Bağlantı kurtarılamadı.",
     "voiceError.refreshPeer": "Bağlantı yenilenemedi.",

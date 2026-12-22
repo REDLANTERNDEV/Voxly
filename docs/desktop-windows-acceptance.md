@@ -1159,6 +1159,8 @@ browser features turned off in Home and Installation windows.
 - With a new profile, join voice and turn on the camera: no prompt. Repeat with
   profiles where each was blocked in an earlier version.
 - Reset each permission in Settings → Audio, then use it again: no prompt.
-- Turn the microphone off in Windows privacy settings: Voxly shows its permission
-  error. Screen sharing still opens its picker.
+- Turn desktop apps' microphone access off in Windows privacy settings: the error
+  names that setting, and joining works once it is on again. Repeat for the camera.
+- Unplug the selected microphone, then join: the error says it was not found,
+  without mentioning permission. Screen sharing still opens its picker.
 - Enabling desktop notifications still needs a click.
