@@ -1949,10 +1949,11 @@ export function useVoiceMedia({
         return;
       persistVoiceResume();
       renegotiatePeers();
-    } catch {
+    } catch (cause) {
       if (current()) {
         setMicrophoneHealthWarning(document.visibilityState === "visible");
-        setError("voiceError.microphoneDisconnected");
+        // The device is listed again, so it is refused or busy, not disconnected.
+        setError(captureErrorKey("microphone", cause, "voiceError.microphonePermissionDenied"));
       }
     } finally {
       microphoneRecoveryBusyRef.current = false;

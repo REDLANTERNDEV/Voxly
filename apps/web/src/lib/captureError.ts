@@ -1,5 +1,5 @@
 import { desktopSettingsAvailable } from "./desktopSettings.js";
-import type { VoiceErrorKey } from "./i18n.js";
+import type { TranslationKey, VoiceErrorKey } from "./i18n.js";
 
 /**
  * Says why a microphone or camera did not open. Only a refusal is about
@@ -8,12 +8,12 @@ import type { VoiceErrorKey } from "./i18n.js";
  * The desktop grants its Installation both devices (ADR-0045), so a refusal
  * there comes from Windows, or from a block saved by an older shell.
  */
-export function captureErrorKey(
+export function captureErrorKey<Refused extends TranslationKey>(
   device: "microphone" | "camera",
   cause: unknown,
-  refused: VoiceErrorKey,
+  refused: Refused,
   desktop = typeof window !== "undefined" && desktopSettingsAvailable(window)
-): VoiceErrorKey {
+): Refused | VoiceErrorKey {
   const name = cause instanceof Error || cause instanceof DOMException ? cause.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
     if (!desktop) return refused;
@@ -23,5 +23,5 @@ export function captureErrorKey(
   if (name === "NotFoundError" || name === "OverconstrainedError") {
     return device === "microphone" ? "voiceError.microphoneMissing" : "voiceError.cameraMissing";
   }
-  return device === "microphone" ? "voiceError.microphoneUnavailable" : "voiceError.camera";
+  return device === "microphone" ? "voiceError.microphoneUnavailable" : "voiceError.cameraUnavailable";
 }

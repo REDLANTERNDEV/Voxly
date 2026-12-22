@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { audioDeviceDisplayName, type AudioDevicePreferenceKind } from "../lib/audioDevices.js";
 import { clampContextMenuPosition } from "../lib/contextMenu.js";
 import { type NotificationSoundPreferences } from "../lib/notificationSounds.js";
-import type { MicrophoneTestError } from "../lib/useMicrophoneTest.js";
 import { AudioLevelControl } from "./AudioControls.js";
 import { NotificationSoundControls } from "./NotificationSoundSettings.js";
 import { InlineAlert } from "./ui/Notifications.js";
@@ -19,7 +18,7 @@ interface AudioDeviceSettingsProps {
   noiseSuppressionSupported: boolean;
   notificationSounds: NotificationSoundPreferences;
   microphoneTestActive: boolean;
-  microphoneTestError: MicrophoneTestError;
+  microphoneTestError: string;
   microphoneTestErrorOccurrences: number;
   microphoneTestErrorRevision: number;
   loading: boolean;
@@ -52,8 +51,6 @@ interface AudioDeviceSettingsProps {
     startTest: string;
     stopTest: string;
     testHint: string;
-    testPermission: string;
-    testUnavailable: string;
     microphoneTestErrorTitle: string;
     errorTitle: string;
     dismissError: string;
@@ -151,12 +148,7 @@ export function AudioDeviceSettings(
 
   const contextStatus = props.contextError;
   const deviceStatus = props.error || (props.unavailableSelections.length > 0 ? props.labels.unavailable : "");
-  const testStatus =
-    props.microphoneTestError === "permission"
-      ? props.labels.testPermission
-      : props.microphoneTestError === "unavailable"
-        ? props.labels.testUnavailable
-        : "";
+  const testStatus = props.microphoneTestError;
   const source: "context" | "device" | "microphone-test" =
     lastAction === "microphone-test" && testStatus
       ? "microphone-test"

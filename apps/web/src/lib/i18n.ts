@@ -1195,7 +1195,6 @@ const translations = {
     "audio.stopTest": "Stop listening",
     "audio.testHint": "Use headphones to prevent feedback.",
     "audio.testPermission": "Microphone permission is required for the test.",
-    "audio.testUnavailable": "The microphone test could not be started.",
     "desktopNotifications.delivery": "Delivery",
     "desktopNotifications.windowsDelivery": "Windows notifications",
     "desktopNotifications.compatibilityDelivery": "Compatibility (WebView2)",
@@ -1293,6 +1292,7 @@ const translations = {
       "The camera is blocked. In Windows Settings → Privacy & security → Camera, allow access for desktop apps. If it is already on, use Reset camera permission in Settings → Audio.",
     "voiceError.cameraMissing": "No camera was found. Connect one and try again.",
     "voiceError.cameraPermissionDenied": "Camera permission was denied.",
+    "voiceError.cameraUnavailable": "The camera could not be started. Another app may be using it.",
     "voiceError.deafenState": "Could not update deafen state.",
     "voiceError.join": "Could not join voice.",
     "voiceError.microphoneDisconnected":
@@ -2514,7 +2514,6 @@ const translations = {
     "audio.stopTest": "Dinlemeyi durdur",
     "audio.testHint": "Geri beslemeyi önlemek için kulaklık kullanın.",
     "audio.testPermission": "Mikrofon testi için mikrofon izni gerekiyor.",
-    "audio.testUnavailable": "Mikrofon testi başlatılamadı.",
     "desktopNotifications.delivery": "Gösterim",
     "desktopNotifications.windowsDelivery": "Windows bildirimleri",
     "desktopNotifications.compatibilityDelivery": "Uyumluluk (WebView2)",
@@ -2612,6 +2611,7 @@ const translations = {
       "Kamera engellenmiş. Windows Ayarları → Gizlilik ve güvenlik → Kamera bölümünde masaüstü uygulamalarının erişimine izin verin. Zaten açıksa Ayarlar → Ses içindeki Kamera iznini sıfırla düğmesini kullanın.",
     "voiceError.cameraMissing": "Kamera bulunamadı. Bir kamera bağlayıp yeniden deneyin.",
     "voiceError.cameraPermissionDenied": "Kamera izni reddedildi.",
+    "voiceError.cameraUnavailable": "Kamera başlatılamadı. Başka bir uygulama kullanıyor olabilir.",
     "voiceError.deafenState": "Sağırlaştırma durumu güncellenemedi.",
     "voiceError.join": "Ses odasına katılınamadı.",
     "voiceError.microphoneDisconnected":

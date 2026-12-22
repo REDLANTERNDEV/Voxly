@@ -204,7 +204,7 @@ export function SettingsDialog(
                   noiseSuppressionSupported={props.noiseSuppressionSupported}
                   notificationSounds={props.notificationSounds}
                   microphoneTestActive={props.microphoneTestActive}
-                  microphoneTestError={props.microphoneTestError}
+                  microphoneTestError={props.microphoneTestError ? props.t(props.microphoneTestError) : ""}
                   microphoneTestErrorOccurrences={props.microphoneTestErrorOccurrences}
                   microphoneTestErrorRevision={props.microphoneTestErrorRevision}
                   loading={props.audioDevices.loading}
@@ -237,8 +237,6 @@ export function SettingsDialog(
                     startTest: props.t("audio.startTest"),
                     stopTest: props.t("audio.stopTest"),
                     testHint: props.t("audio.testHint"),
-                    testPermission: props.t("audio.testPermission"),
-                    testUnavailable: props.t("audio.testUnavailable"),
                     microphoneTestErrorTitle: props.t("audio.microphoneTestErrorTitle"),
                     errorTitle: props.t("notification.settingsErrorTitle"),
                     dismissError: props.t("notification.dismiss"),

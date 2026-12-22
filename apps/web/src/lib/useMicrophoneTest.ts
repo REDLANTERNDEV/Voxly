@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { captureErrorKey } from "./captureError.js";
 import { createPendingCaptures } from "./desktopCallState.js";
 import { recordErrorOccurrence, type ErrorOccurrence } from "./errorOccurrences.js";
+import type { VoiceErrorKey } from "./i18n.js";
 import { createMicrophoneInput, type MicrophoneInput } from "./microphoneInput.js";
 import { DEFAULT_NOISE_SUPPRESSION, microphoneCaptureChange, openMicrophoneCapture } from "./noiseSuppression.js";
 
-export type MicrophoneTestError = "permission" | "unavailable" | null;
+export type MicrophoneTestError = "audio.testPermission" | VoiceErrorKey | null;
 
 export function useMicrophoneTest(
   deviceId: string,
@@ -75,8 +77,7 @@ export function useMicrophoneTest(
     } catch (cause) {
       rawStream?.getTracks().forEach((track) => track.stop());
       if (generation === generationRef.current) {
-        const nextError =
-          cause instanceof DOMException && cause.name === "NotAllowedError" ? "permission" : "unavailable";
+        const nextError = captureErrorKey("microphone", cause, "audio.testPermission");
         setError(nextError);
         setErrorOccurrence((current) => recordErrorOccurrence(current, nextError));
       }

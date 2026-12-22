@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { captureErrorKey } from "../src/lib/captureError.js";
 import { translate } from "../src/lib/i18n.js";
@@ -20,9 +21,21 @@ describe("capture failures", () => {
       }
       for (const cause of [failure("NotReadableError"), new Error("graph"), undefined]) {
         assert.equal(microphone(cause, desktop), "voiceError.microphoneUnavailable");
-        assert.equal(camera(cause, desktop), "voiceError.camera");
+        assert.equal(camera(cause, desktop), "voiceError.cameraUnavailable");
       }
     }
+  });
+
+  it("gives the microphone test the same answers as joining voice", () => {
+    const test = (cause: unknown, desktop: boolean) =>
+      captureErrorKey("microphone", cause, "audio.testPermission", desktop);
+    assert.equal(test(failure("NotAllowedError"), false), "audio.testPermission");
+    assert.equal(test(failure("NotAllowedError"), true), "voiceError.microphoneBlockedDesktop");
+    assert.equal(test(failure("NotReadableError"), true), "voiceError.microphoneUnavailable");
+    assert.match(
+      readFileSync("src/lib/useMicrophoneTest.ts", "utf8"),
+      /captureErrorKey\("microphone", cause, "audio\.testPermission"\)/
+    );
   });
 
   it("sends a desktop refusal to Windows privacy settings and the matching reset", () => {

@@ -114,7 +114,7 @@ function harness() {
     toggle,
     recover: microphoneAction(dependencies, "recoverMicrophone"),
     resolve: () => resolve(stream),
-    reject: () => reject(new DOMException("capture denied", "NotAllowedError")),
+    reject: (name = "NotAllowedError") => reject(new DOMException("capture failed", name)),
     microphoneRecoveryRef,
     microphoneDevices,
     lockRoom() {
@@ -283,15 +283,21 @@ describe("automatic microphone recovery", () => {
     }
   });
   it("keeps a failed recovery actionable without a capture retry loop", async () => {
-    const h = recovery();
-    const pending = h.recover();
-    h.reject();
-    await pending;
-    assert.equal(h.warning, true);
-    assert.deepEqual(h.errors, ["voiceError.microphoneDisconnected"]);
-    assert.equal(h.activations, 0);
-    assert.notEqual(h.microphoneRecoveryRef.current, null);
-    assert.equal(h.queuedRetries, 0);
+    for (const [name, message] of [
+      ["NotAllowedError", "voiceError.microphonePermissionDenied"],
+      ["NotReadableError", "voiceError.microphoneUnavailable"],
+      ["OverconstrainedError", "voiceError.microphoneMissing"]
+    ]) {
+      const h = recovery();
+      const pending = h.recover();
+      h.reject(name);
+      await pending;
+      assert.equal(h.warning, true);
+      assert.deepEqual(h.errors, [message]);
+      assert.equal(h.activations, 0);
+      assert.notEqual(h.microphoneRecoveryRef.current, null);
+      assert.equal(h.queuedRetries, 0);
+    }
   });
   it("retains one settled device event arriving during a failed recovery", async () => {
     const h = recovery();

@@ -584,8 +584,10 @@ screen sharing opens its source picker again on each attempt.
 
 If the microphone or camera is still refused, Voxly names Windows' privacy
 settings, where **Let desktop apps access your microphone** (or camera) must be
-on. A missing or busy device has its own message. Code signing plays no part:
-neither WebView2 nor this Windows setting looks at an app's signature.
+on. A missing or busy device has its own message. Voxly does not check its own
+signature before using either device, and Microsoft's documentation names no
+signing requirement for WebView2 or this Windows setting. It does not rule one
+out either, and security software may apply its own rules to unsigned apps.
 
 ### Browser shortcuts and menus
 
