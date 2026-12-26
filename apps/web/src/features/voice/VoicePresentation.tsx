@@ -1,11 +1,7 @@
-import { stageClickAction } from "./stageTileSelection.js";
-import { StreamActions } from "./StreamActions.js";
 import type { VisualMediaKind, VisualTarget, VoiceMediaState, VoiceModerationState } from "@voxly/shared";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { voiceStatusItems } from "../../app/presentation.js";
 import type { Translate } from "../../app/types.js";
-import { MaximizeIcon, VolumeIcon } from "../../components/ui/Icons.js";
-import { VolumeControl } from "../../components/ui/Primitives.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { connectAudioOutput, retryBlockedAudioOutputs, type AudioOutput } from "../../lib/audioOutput.js";
 import { remoteStreamKey, type RemoteStreamState } from "../../lib/voiceStreams.js";
@@ -19,6 +15,8 @@ export interface StageSource {
   stream: MediaStream | null;
   target: VisualTarget | null;
   connectionWarning?: boolean;
+  /** Picture height for the quality badge; absent until one has been measured. */
+  height?: number;
   connectionStatus: "connecting" | "reconnecting" | "failed" | "ready";
   onPlaybackReady?: (track: MediaStreamTrack) => void;
   onRetry?: () => void;
@@ -216,9 +214,8 @@ export function RecoveringScreenVideo({
         aria-hidden="true"
       />
       <video className="call-video" ref={videoRef} autoPlay playsInline muted hidden={!decoded || failed} />
-      {failed ? <span className="screen-stage-placeholder">{t("voice.retry")}</span> : null}
       {!failed && ((!hasPicture && !decoded) || connectionStatus === "reconnecting") ? (
-        <span className="screen-recovery-overlay" role="status">
+        <span className="stream-tile-notice" role="status">
           {t(connectionStatus === "reconnecting" ? "voice.reconnecting" : "voice.connecting")}
         </span>
       ) : null}
@@ -290,200 +287,6 @@ export function GlobalVoiceAudio({
           />
         ))}
     </>
-  );
-}
-
-export function VisualStage({
-  sources,
-  focusedSource,
-  screenVolumes,
-  onFocus,
-  onDismiss,
-  onUnwatch,
-  onScreenVolumeChange,
-  t
-}: {
-  sources: StageSource[];
-  focusedSource: StageSource | null;
-  screenVolumes: Record<string, number>;
-  outputVolume: number;
-  onFocus: (key: string) => void;
-  onDismiss: (source: StageSource) => void;
-  onUnwatch?: (source: StageSource) => void;
-  onScreenVolumeChange: (streamId: string, volume: number) => void;
-  t: Translate;
-}) {
-  const stageRef = useRef<HTMLElement | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const orderedSources = focusedSource
-    ? [focusedSource, ...sources.filter((source) => source.key !== focusedSource.key)]
-    : sources;
-  const focusedStream = focusedSource?.stream ?? null;
-  const focusedHasAudio = Boolean(focusedSource?.kind === "screen" && focusedStream?.getAudioTracks().length);
-  const focusedVolume = focusedStream
-    ? (screenVolumes[focusedStream.id] ?? DEFAULT_VOLUME_PERCENT)
-    : DEFAULT_VOLUME_PERCENT;
-
-  useEffect(() => {
-    const syncFullscreenState = () => setIsFullscreen(document.fullscreenElement === stageRef.current);
-    const exitOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.fullscreenElement === stageRef.current) void document.exitFullscreen?.();
-    };
-    document.addEventListener("fullscreenchange", syncFullscreenState);
-    document.addEventListener("keydown", exitOnEscape);
-    return () => {
-      document.removeEventListener("fullscreenchange", syncFullscreenState);
-      document.removeEventListener("keydown", exitOnEscape);
-    };
-  }, []);
-
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement === stageRef.current) {
-      void document.exitFullscreen?.();
-      return;
-    }
-    void stageRef.current?.requestFullscreen?.();
-  };
-
-  return (
-    <section
-      ref={stageRef}
-      className={`screen-stage stage-count-${Math.min(orderedSources.length, 4)}`}
-      aria-label={t("voice.stage")}
-    >
-      <div className="stage-grid">
-        {orderedSources.map((source) => (
-          <StreamActions
-            key={source.key}
-            name={source.ownerName}
-            watched={source.kind === "screen" && !source.ownerIsLocal && Boolean(onUnwatch)}
-            volume={
-              source.stream?.getAudioTracks().length
-                ? (screenVolumes[source.stream.id] ?? DEFAULT_VOLUME_PERCENT)
-                : undefined
-            }
-            onVolume={source.stream ? (value) => onScreenVolumeChange(source.stream!.id, value) : undefined}
-            onUnwatch={() => onUnwatch?.(source)}
-            t={t}
-          >
-            <button
-              className={`stage-media ${source.key === focusedSource?.key ? "is-focused" : ""}`}
-              type="button"
-              onClick={() => {
-                if (source.connectionStatus === "failed" && source.onRetry) {
-                  source.onRetry();
-                  return;
-                }
-                const action = stageClickAction(
-                  document.fullscreenElement === stageRef.current,
-                  source.key === focusedSource?.key
-                );
-                if (action === "exit-fullscreen") {
-                  void document.exitFullscreen?.();
-                  return;
-                }
-                if (action === "dismiss") onDismiss(source);
-                else onFocus(source.key);
-              }}
-              aria-pressed={source.key === focusedSource?.key}
-              aria-label={
-                source.connectionStatus === "failed"
-                  ? t("voice.retry")
-                  : isFullscreen
-                    ? t("common.exitFullscreen")
-                    : t(source.key === focusedSource?.key ? "voice.removeFromStage" : "voice.addToStage", {
-                        nickname: source.ownerName
-                      })
-              }
-            >
-              {source.kind === "screen" && !source.ownerIsLocal ? (
-                <RecoveringScreenVideo
-                  stream={source.stream}
-                  connectionStatus={source.connectionStatus}
-                  onPlaybackReady={source.onPlaybackReady}
-                  t={t}
-                />
-              ) : source.stream ? (
-                <RemoteVideo stream={source.stream} muted />
-              ) : (
-                <span className="screen-stage-placeholder">{t("voice.connecting")}</span>
-              )}
-              {source.connectionWarning ? (
-                <span
-                  className="screen-connection-mark"
-                  role="img"
-                  aria-label={t("voice.screenConnectionWarning")}
-                  title={t("voice.screenConnectionWarning")}
-                >
-                  !
-                </span>
-              ) : null}
-              {source.key !== focusedSource?.key ? (
-                <span className="stage-media-label">
-                  <strong>{source.ownerName}</strong>
-                  <span>{source.kind === "screen" ? t("status.screenSharing") : t("status.cameraOn")}</span>
-                </span>
-              ) : null}
-            </button>
-          </StreamActions>
-        ))}
-      </div>
-      <div className="screen-stage-bar">
-        <button
-          className="btn btn-ghost stage-back"
-          type="button"
-          onClick={() => {
-            if (document.fullscreenElement === stageRef.current) {
-              void document.exitFullscreen?.();
-              return;
-            }
-            if (focusedSource) onDismiss(focusedSource);
-          }}
-        >
-          {isFullscreen ? t("common.exitFullscreen") : t("voice.backToBox")}
-        </button>
-        <span>
-          <strong>{focusedSource?.ownerName}</strong>
-          <span className="muted small">
-            {focusedSource?.kind === "screen" ? t("status.screenSharing") : t("status.cameraOn")}
-          </span>
-        </span>
-        {focusedSource?.connectionWarning ? <ScreenConnectionWarning t={t} /> : null}
-        {!focusedSource?.ownerIsLocal && focusedSource?.kind === "screen" ? (
-          focusedHasAudio && focusedStream ? (
-            <details className="volume-popover stage-volume">
-              <summary aria-label={t("voice.screenVolume")}>
-                <VolumeIcon />
-              </summary>
-              <VolumeControl
-                label={t("voice.screenVolume")}
-                value={focusedVolume}
-                onChange={(volume) => onScreenVolumeChange(focusedStream.id, volume)}
-              />
-            </details>
-          ) : (
-            <button
-              className="icon-btn screen-audio-unavailable"
-              type="button"
-              disabled
-              aria-label={t("voice.noScreenAudio")}
-              title={t("voice.noScreenAudio")}
-            >
-              <VolumeIcon />
-            </button>
-          )
-        ) : null}
-        <button
-          className="icon-btn"
-          type="button"
-          onClick={toggleFullscreen}
-          aria-label={isFullscreen ? t("common.exitFullscreen") : t("common.fullscreen")}
-        >
-          <MaximizeIcon />
-          <span>{isFullscreen ? t("common.exitFullscreen") : t("common.fullscreen")}</span>
-        </button>
-      </div>
-    </section>
   );
 }
 

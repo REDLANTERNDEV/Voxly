@@ -17,6 +17,7 @@ import { createInitialVoiceControls, toggleVoiceControl } from "../src/lib/voice
  */
 describe("dock self-silenced state", () => {
   const dock = () => readFileSync("src/components/shell/VoiceDock.tsx", "utf8");
+  const controls = () => readFileSync("src/components/shell/CallControls.tsx", "utf8");
   const primitives = () => readFileSync("src/components/ui/Primitives.tsx", "utf8");
   const styles = () => readFileSync("src/styles.css", "utf8");
 
@@ -24,20 +25,20 @@ describe("dock self-silenced state", () => {
     // The two branches that render a member's own controls, which is where the
     // polarity has to be right — the owner-enforced branches beside them speak
     // their own language and are checked separately below.
-    const mic = dock().match(/onToggleControl\("mic"\)[\s\S]{0,80}/)?.[0] ?? "";
-    const deafen = dock().match(/onToggleControl\("deafen"\)[\s\S]{0,80}/)?.[0] ?? "";
+    const mic = controls().match(/onToggleControl\("mic"\)[\s\S]{0,80}/)?.[0] ?? "";
+    const deafen = controls().match(/onToggleControl\("deafen"\)[\s\S]{0,80}/)?.[0] ?? "";
 
-    assert.match(dock(), /silenced=\{!micOn\}/);
-    assert.match(dock(), /silenced=\{props\.controls\.deafen\.on\}/);
+    assert.match(controls(), /silenced=\{!micOn\}/);
+    assert.match(controls(), /silenced=\{props\.controls\.deafen\.on\}/);
     assert.match(mic, /MicIcon off=\{!micOn\}/);
     assert.match(deafen, /HeadsetIcon off=\{props\.controls\.deafen\.on\}/);
   });
 
   it("leaves camera and screen share unmarked, because off is their resting state", () => {
-    const camera = dock().match(/onToggleControl\("camera"\)[\s\S]{0,80}/)?.[0] ?? "";
-    const screen = dock().match(/onToggleControl\("screenShare"\)[\s\S]{0,80}/)?.[0] ?? "";
-    const cameraControl = dock().match(/<ControlButton[^>]*onToggleControl\("camera"\)/)?.[0] ?? "";
-    const screenControl = dock().match(/<ControlButton[^>]*onToggleControl\("screenShare"\)/)?.[0] ?? "";
+    const camera = controls().match(/onToggleControl\("camera"\)[\s\S]{0,80}/)?.[0] ?? "";
+    const screen = controls().match(/onToggleControl\("screenShare"\)[\s\S]{0,80}/)?.[0] ?? "";
+    const cameraControl = controls().match(/<ControlButton[^>]*onToggleControl\("camera"\)/)?.[0] ?? "";
+    const screenControl = controls().match(/<ControlButton[^>]*onToggleControl\("screenShare"\)/)?.[0] ?? "";
 
     assert.notEqual(camera, "");
     assert.notEqual(screen, "");
@@ -74,7 +75,7 @@ describe("dock self-silenced state", () => {
   it("keeps the dock label short and silence accessible on its controls", () => {
     assert.doesNotMatch(dock(), /voiceDockStatusLabel|dock-status-silenced/);
     assert.match(dock(), /<strong>\{roomName\}<\/strong>/);
-    assert.match(dock(), /label=\{props\.t\(`common\.\$\{micControl\.action\}`/);
+    assert.match(controls(), /label=\{props\.t\(`common\.\$\{micControl\.action\}`/);
   });
 
   it("reports silence for a muted microphone, a deafened member, and neither otherwise", async () => {

@@ -342,6 +342,14 @@ export function AppRoutes({
       <AppChrome {...shellProps} mobileTitle={shellProps.currentRoom?.name ?? t("room.lobbyVoice")}>
         <VoiceRoomScreen
           screenConnectionWarnings={shellProps.screenConnectionWarnings}
+          screenHeights={shellProps.screenHeights}
+          voiceError={shellProps.voiceError}
+          voiceErrorRevision={shellProps.voiceErrorRevision}
+          micLockedByRoom={shellProps.micLockedByRoom}
+          microphoneTestActive={shellProps.microphoneTestActive}
+          voiceModeration={shellProps.voiceModeration}
+          onLeaveVoice={shellProps.onLeaveVoice}
+          onToggleControl={shellProps.onToggleControl}
           user={shellProps.user}
           currentNickname={shellProps.currentNickname}
           route={shellProps.route}

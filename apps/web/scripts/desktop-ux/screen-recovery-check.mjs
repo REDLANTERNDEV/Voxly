@@ -4,15 +4,15 @@ const browser = await chromium.launch({
   headless: true,
   ...(process.env.VOXLY_TEST_BROWSER_PATH ? { executablePath: process.env.VOXLY_TEST_BROWSER_PATH } : {})
 });
-async function expectTopStatus(fixture, text) {
+async function expectCentredStatus(fixture, text) {
   const status = fixture.locator("[role=status]");
   await expect(status).toHaveText(text);
   const bounds = await fixture.boundingBox();
   const label = await status.boundingBox();
   assert.ok(bounds && label);
-  assert.ok(Math.abs(label.y - bounds.y - 12) < 1, "status stays at the top of the share area");
+  const middle = label.y + label.height / 2 - bounds.y - bounds.height / 2;
+  assert.ok(Math.abs(middle) < 1, "status sits in the centre of the tile");
   assert.ok(Math.abs(label.x + label.width / 2 - bounds.x - bounds.width / 2) < 1);
-  assert.ok(label.y + label.height < bounds.y + bounds.height / 2, "status leaves the picture centre clear");
   assert.equal(await status.evaluate((element) => getComputedStyle(element).pointerEvents), "none");
 }
 try {
@@ -35,13 +35,13 @@ try {
       await page.waitForFunction(() => Boolean(window.screenRecoveryFixture));
       const fixture = page.locator("#recovery-fixture");
       await page.evaluate(() => window.screenRecoveryFixture.watch());
-      await expectTopStatus(fixture, "Connecting…");
-      await expect(fixture.locator(".screen-stage-placeholder")).toHaveCount(0);
+      await expectCentredStatus(fixture, "Connecting…");
+      await expect(fixture.locator(".stream-tile-notice.is-action")).toHaveCount(0);
       await page.evaluate(() => window.screenRecoveryFixture.language("tr"));
-      await expectTopStatus(fixture, "Bağlanıyor…");
+      await expectCentredStatus(fixture, "Bağlanıyor…");
       await page.evaluate(() => window.screenRecoveryFixture.language("en"));
       await page.evaluate(() => window.screenRecoveryFixture.tick(10000));
-      await expectTopStatus(fixture, "Connecting…");
+      await expectCentredStatus(fixture, "Connecting…");
       await page.evaluate(() => window.screenRecoveryFixture.start());
       await expect(fixture.locator("video")).toBeVisible();
       await page.waitForFunction(() => window.screenRecoveryFixture.status() === "ready");
@@ -52,7 +52,7 @@ try {
       });
       await page.evaluate(() => window.screenRecoveryFixture.disconnect());
       await expect(fixture.locator("canvas")).toBeVisible();
-      await expect(fixture.locator(".screen-stage-placeholder")).toHaveCount(0);
+      await expect(fixture.locator(".stream-tile-notice.is-action")).toHaveCount(0);
       await expect(fixture.locator("[role=status]")).toHaveCount(0);
       const picture = await fixture.locator("canvas").evaluate((canvas) => ({
         width: canvas.width,
@@ -66,9 +66,9 @@ try {
       await expect(fixture.locator("[role=status]")).toHaveCount(0);
       await page.evaluate(() => window.screenRecoveryFixture.disconnect());
       await page.evaluate(() => window.screenRecoveryFixture.tick(15000));
-      await expectTopStatus(fixture, "Reconnecting…");
+      await expectCentredStatus(fixture, "Reconnecting…");
       await page.evaluate(() => window.screenRecoveryFixture.language("tr"));
-      await expectTopStatus(fixture, "Yeniden bağlanıyor…");
+      await expectCentredStatus(fixture, "Yeniden bağlanıyor…");
       await page.evaluate(() => window.screenRecoveryFixture.start("#0000ff"));
       await expect(fixture.locator("video")).toBeVisible();
       await expect(fixture.locator("canvas")).toBeHidden();
@@ -78,7 +78,7 @@ try {
       await expect(fixture.locator("video")).toHaveCount(0);
       assert.deepEqual(errors, []);
       console.log(
-        `Top connecting/reconnecting labels in both languages; retained picture and recovery preserved; ${size.width}x${size.height}, touch=${hasTouch}, frame callbacks=${frameCallbacks}.`
+        `Centred connecting/reconnecting labels in both languages; retained picture and recovery preserved; ${size.width}x${size.height}, touch=${hasTouch}, frame callbacks=${frameCallbacks}.`
       );
       await page.close();
     }

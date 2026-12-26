@@ -47,12 +47,15 @@ describe("stage tile selection", () => {
   });
 });
 
-const stageSource = readFileSync(new URL("../../src/features/voice/VoicePresentation.tsx", import.meta.url), "utf8");
+const stageSource = readFileSync(new URL("../../src/features/voice/VoiceRoomScreen.tsx", import.meta.url), "utf8");
 it("dismisses the focused stage through the same source toggle without covering volume or fullscreen controls", () => {
   assert.equal(stageClickAction(true, true), "exit-fullscreen");
   assert.equal(stageClickAction(true, false), "exit-fullscreen");
   assert.equal(stageClickAction(false, true), "dismiss");
   assert.equal(stageClickAction(false, false), "focus");
-  assert.match(stageSource, /stageClickAction\(\s*document.fullscreenElement\s+===\s+stageRef.current/);
-  assert.match(stageSource, /onClick=\{\s*toggleFullscreen\s*\}/);
+  assert.match(
+    stageSource,
+    /stageClickAction\(scene\.fullscreen, true\) === "exit-fullscreen"\) scene\.toggleFullscreen\(\);\s+else dismissStage\(source\);/
+  );
+  assert.match(stageSource, /onToggleFullscreen=\{scene\.toggleFullscreen\}/);
 });

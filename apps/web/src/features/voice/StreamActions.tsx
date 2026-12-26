@@ -21,7 +21,8 @@ export function StreamActions({
   onVolume?(value: number): void;
   onUnwatch(): void;
   t: Translate;
-  children: ReactNode;
+  /** Places the menu trigger among the tile's own controls. */
+  children(trigger: ReactNode): ReactNode;
 }) {
   const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
   const close = useCallback(() => setMenu(null), []);
@@ -38,6 +39,22 @@ export function StreamActions({
         viewportHeight: window.innerHeight
       })
     );
+  const trigger = watched ? (
+    <button
+      className="icon-btn stream-menu-trigger"
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded={Boolean(menu)}
+      aria-label={t("voice.streamOptions", { nickname: name })}
+      onClick={(event) => {
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        open(rect.right - 220, rect.bottom + 4, event.currentTarget);
+      }}
+    >
+      <MoreIcon />
+    </button>
+  ) : null;
   return (
     <div
       className="stream-actions"
@@ -55,23 +72,7 @@ export function StreamActions({
         open(rect.right - 220, rect.top, null);
       }}
     >
-      {children}
-      {watched ? (
-        <button
-          className="icon-btn stream-menu-trigger"
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={Boolean(menu)}
-          aria-label={t("voice.streamOptions", { nickname: name })}
-          onClick={(event) => {
-            event.stopPropagation();
-            const rect = event.currentTarget.getBoundingClientRect();
-            open(rect.right - 220, rect.bottom + 4, event.currentTarget);
-          }}
-        >
-          <MoreIcon />
-        </button>
-      ) : null}
+      {children(trigger)}
       {menu && watched ? (
         <ContextMenu descriptor={menu} label={t("voice.streamOptions", { nickname: name })} onClose={close}>
           {volume !== undefined && onVolume ? (

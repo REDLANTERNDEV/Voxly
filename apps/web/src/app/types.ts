@@ -74,6 +74,8 @@ export interface ShellModel {
   connectionHealth: ConnectionHealth;
   voiceQuality: VoiceQuality;
   screenConnectionWarnings: Record<string, boolean>;
+  /** Received picture height per sharer, for the quality badge. */
+  screenHeights: Record<string, number>;
   activeVoiceRoomId: string | null;
   controls: VoiceControls;
   voiceModeration: VoiceModerationState;

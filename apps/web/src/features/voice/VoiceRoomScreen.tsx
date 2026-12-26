@@ -1,30 +1,24 @@
 import type { VisualTarget } from "@voxly/shared";
+import type { TranslationKey } from "../../lib/i18n.js";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { serverPath } from "../../app/navigation.js";
 import { initial, presenceFromUser } from "../../app/presentation.js";
 import type { LiveWatchRequest, ShellActions, ShellModel, VoiceChromeModel } from "../../app/types.js";
-import { ScreenIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { resolveRememberedRoom } from "../../lib/channelState.js";
 import { connectionStatusFor } from "../../lib/voiceNegotiation.js";
 import { visualTargetKey } from "../../lib/voiceResume.js";
 import { participantsForViewedRoom, remoteStreamKey } from "../../lib/voiceStreams.js";
+import { CallControls, type CallControlsProps } from "../../components/shell/CallControls.js";
 import { StageMemberActions } from "../../components/shell/StageMemberActions.js";
 import { countPeople } from "../../lib/memberDirectory.js";
-import { stageTileSelection } from "./stageTileSelection.js";
-import { StreamActions } from "./StreamActions.js";
+import { stageClickAction, stageTileSelection } from "./stageTileSelection.js";
+import { StreamTile } from "./StreamTile.js";
+import { useCallScene } from "./useCallScene.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { DEFAULT_VOLUME_PERCENT } from "../../lib/voiceVolume.js";
 import { MusicPanel } from "./MusicPanel.js";
-import {
-  RemoteAudio,
-  RemoteVideo,
-  RecoveringScreenVideo,
-  VisualStage,
-  VoiceStatusBadges,
-  ScreenConnectionWarning,
-  type StageSource
-} from "./VoicePresentation.js";
+import { RemoteAudio, RemoteVideo, VoiceStatusBadges, type StageSource } from "./VoicePresentation.js";
 
 type VoiceRoomProps = Pick<
   ShellModel,
@@ -38,7 +32,11 @@ type VoiceRoomProps = Pick<
   | "t"
   | "currentRoom"
   | "screenConnectionWarnings"
+  | "screenHeights"
+  | "voiceError"
+  | "voiceErrorRevision"
 > &
+  CallControlsProps &
   Pick<
     VoiceChromeModel,
     | "activeVoiceRoomId"
@@ -78,6 +76,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   const suppressedRef = useRef(suppressedKeys);
   suppressedRef.current = suppressedKeys;
   const [focusedSourceKey, setFocusedSourceKey] = useState<string | null>(null);
+  const [peopleHidden, setPeopleHidden] = useState(false);
   const [stageStatus, setStageStatus] = useState("");
   const [selectionPending, setSelectionPending] = useState(false);
   const selectionPendingRef = useRef(false);
@@ -135,6 +134,12 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
           kind === "screen" &&
           participant.userId !== props.user.id &&
           props.screenConnectionWarnings[participant.userId],
+        height:
+          kind !== "screen"
+            ? undefined
+            : participant.userId === props.user.id
+              ? streamByKey.get(remoteStreamKey(participant.userId, kind))?.getVideoTracks()[0]?.getSettings().height
+              : props.screenHeights[participant.userId],
         stream: streamByKey.get(remoteStreamKey(participant.userId, kind)) ?? null,
         target: participant.userId === props.user.id ? null : { publisherUserId: participant.userId, kind },
         onPlaybackReady:
@@ -168,7 +173,17 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   const stageSources = (inViewedVoiceRoom ? visualSources : []).filter(
     (source) => selectedKeys.has(source.key) && (source.kind !== "screen" || screenStageKeys.includes(source.key))
   );
-  const focusedSource = stageSources.find((source) => source.key === focusedSourceKey) ?? stageSources[0] ?? null;
+  const focusedSource = stageSources.find((source) => source.key === focusedSourceKey) ?? null;
+  const scene = useCallScene(Boolean(focusedSource));
+  // Notifications are drawn on the page that fullscreen covers, so an error
+  // raised since it opened is repeated inside it.
+  const seenErrorRevision = useRef(props.voiceErrorRevision);
+  if (!scene.fullscreen) seenErrorRevision.current = props.voiceErrorRevision;
+  const sceneStatus =
+    stageStatus ||
+    (scene.fullscreen && props.voiceError && props.voiceErrorRevision !== seenErrorRevision.current
+      ? props.t(props.voiceError as TranslationKey)
+      : "");
   const hasVoiceActivity = Boolean(props.activeVoiceRoomId || snapshotMembers.length > 0);
   const targetTextRoom = resolveRememberedRoom(props.rooms.text, props.roomHistory[props.activeServerId]?.text);
 
@@ -201,6 +216,16 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     if (remaining.length !== visualTargets.length) void onSetVisualSubscriptions(remaining).catch(() => undefined);
   }, [availableSourceKeys, inViewedVoiceRoom, visualTargets, onSetVisualSubscriptions]);
 
+  // Enlarging swaps which button stands for a camera, and a pending selection
+  // disables them all, so focus follows once both have settled.
+  const focusAfterSelection = useRef<string | null>(null);
+  const focusedKey = focusedSource?.key;
+  useEffect(() => {
+    if (selectionPending || !focusAfterSelection.current) return;
+    tileButtons.current.get(focusAfterSelection.current)?.focus();
+    focusAfterSelection.current = null;
+  }, [focusedKey, selectionPending]);
+
   const updateRemoteSelection = async (targets: VisualTarget[], focusKey: string | null) => {
     const generation = selectionGeneration.current;
     const response = await props.onSetVisualSubscriptions(targets);
@@ -230,9 +255,11 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
       });
       return;
     }
-    if (source.kind === "screen" && selectedKeys.has(source.key)) {
-      setScreenStageKeys([source.key]);
+    // Already watched, in the grid: enlarging it asks the server for nothing.
+    if (selectedKeys.has(source.key) && (source.kind === "screen" || focusedSource?.key !== source.key)) {
+      if (source.kind === "screen") setScreenStageKeys([source.key]);
       setFocusedSourceKey(source.key);
+      focusAfterSelection.current = source.key;
       return;
     }
     if (selectionPendingRef.current) return;
@@ -273,7 +300,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
           });
           setScreenStageKeys([source.key]);
         } else setScreenStageKeys([]);
-        if (selectedKeys.has(source.key)) window.setTimeout(() => tileButtons.current.get(source.key)?.focus(), 0);
+        focusAfterSelection.current = source.key;
       })
       .catch(() => {
         if (generation === selectionGeneration.current) setStageStatus(props.t("voice.sourceUnavailable"));
@@ -295,6 +322,12 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     setFocusedSourceKey(null);
     window.setTimeout(() => tileButtons.current.get(source.key)?.focus(), 0);
   };
+  const activateSource = (source: StageSource) => {
+    const enlarged = source.key === focusedSource?.key;
+    if (!enlarged) watchSource(source);
+    else if (stageClickAction(scene.fullscreen, true) === "exit-fullscreen") scene.toggleFullscreen();
+    else dismissStage(source);
+  };
   const unwatchSource = (source: StageSource) => {
     selectionGeneration.current += 1;
     selectionPendingRef.current = false;
@@ -305,8 +338,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     setSuppressedKeys(nextSuppressed);
     setScreenStageKeys((keys) => keys.filter((key) => key !== source.key));
     setFocusedSourceKey(null);
-    if (document.fullscreenElement?.classList.contains("screen-stage"))
-      void document.exitFullscreen?.().catch(() => undefined);
     if (pendingLiveWatch?.publisherUserId === source.ownerId) props.onLiveWatchHandled();
     const generation = selectionGeneration.current;
     void props
@@ -404,6 +435,61 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     rejectUnavailableLive();
   }, [pendingLiveWatch, hasViewedSnapshot, requestedLiveSourceKey, props.socketState]);
 
+  const callBar = inViewedVoiceRoom ? (
+    <div className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
+      <CallControls {...props} />
+    </div>
+  ) : null;
+  const renderStream = (source: StageSource) => {
+    const selected = selectedKeys.has(source.key);
+    const enlarged = source.key === focusedSource?.key;
+    const isRemoteScreen = source.kind === "screen" && !source.ownerIsLocal;
+    return (
+      <li className={`voice-stream-tile ${enlarged ? "is-enlarged" : ""}`} key={source.key}>
+        <StreamTile
+          source={source}
+          selected={selected || source.ownerIsLocal}
+          watched={
+            inViewedVoiceRoom &&
+            isRemoteScreen &&
+            (selected || props.visualTargets.some((target) => visualTargetKey(target) === source.key))
+          }
+          enlarged={enlarged}
+          fullscreen={enlarged && scene.fullscreen}
+          peopleHidden={peopleHidden}
+          disabled={
+            // Shrinking a screen, or leaving fullscreen, asks the server for nothing.
+            enlarged
+              ? source.kind === "camera" && !scene.fullscreen && props.socketState !== "live"
+              : props.socketState !== "live" || selectionPending || (source.ownerIsLocal && !inViewedVoiceRoom)
+          }
+          retryDisabled={props.socketState !== "live"}
+          media={mediaFor(source.ownerId)}
+          moderation={moderationByUser.get(source.ownerId)}
+          volume={
+            isRemoteScreen && selected && source.stream?.getAudioTracks().length
+              ? (props.screenVolumes[source.stream.id] ?? DEFAULT_VOLUME_PERCENT)
+              : undefined
+          }
+          callBar={enlarged && scene.fullscreen ? callBar : undefined}
+          buttonRef={(button) => {
+            if (button) tileButtons.current.set(source.key, button);
+            else tileButtons.current.delete(source.key);
+          }}
+          onActivate={() => activateSource(source)}
+          onRetry={source.onRetry}
+          onUnwatch={() => unwatchSource(source)}
+          onVolume={(value) => {
+            if (source.stream) props.onScreenVolumeChange(source.stream.id, value);
+          }}
+          onToggleFullscreen={scene.toggleFullscreen}
+          onTogglePeople={() => setPeopleHidden((hidden) => !hidden)}
+          t={props.t}
+        />
+      </li>
+    );
+  };
+
   return (
     <main className="main-panel" id="main-content">
       <RoomHeader
@@ -419,19 +505,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
       />
       {hasVoiceActivity ? (
         <section className="call-surface voice-control-room" aria-label={props.t("room.voiceRooms")}>
-          {stageSources.length > 0 ? (
-            <VisualStage
-              sources={stageSources}
-              focusedSource={focusedSource}
-              screenVolumes={props.screenVolumes}
-              outputVolume={props.audioLevels.output}
-              onFocus={setFocusedSourceKey}
-              onDismiss={dismissStage}
-              onUnwatch={unwatchSource}
-              onScreenVolumeChange={props.onScreenVolumeChange}
-              t={props.t}
-            />
-          ) : null}
           {visualSources
             .filter(
               (source) =>
@@ -448,145 +521,89 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                 )}
               />
             ))}
-          <ul className="voice-tile-grid" aria-label={props.t("common.members")}>
-            {participants.map((participant) => {
-              const media = mediaFor(participant.userId);
-              const moderation = moderationByUser.get(participant.userId);
-              const isSpeaking = Boolean(
-                inViewedVoiceRoom && media?.speaking && media.mic && !media.deafened && !moderation?.muted
-              );
-              const camera = visualSources.find(
-                (source) => source.ownerId === participant.userId && source.kind === "camera"
-              );
-              return (
-                <li
-                  className={`voice-person-tile ${isSpeaking ? "is-speaking" : ""} ${camera && selectedKeys.has(camera.key) ? "is-selected" : ""}`}
-                  key={participant.userId}
-                >
-                  <StageMemberActions member={participant} roomId={viewedRoomId ?? ""} moderation={moderation}>
-                    {camera && inViewedVoiceRoom ? (
-                      <button
-                        className="voice-person-watch"
-                        ref={(button) => {
-                          if (button) tileButtons.current.set(camera.key, button);
-                          else tileButtons.current.delete(camera.key);
-                        }}
-                        type="button"
-                        disabled={props.socketState !== "live" || selectionPending}
-                        aria-pressed={selectedKeys.has(camera.key)}
-                        aria-label={props.t(
-                          selectedKeys.has(camera.key) ? "voice.removeFromStage" : "voice.addToStage",
-                          { nickname: participant.nickname }
-                        )}
-                        onClick={() => watchSource(camera)}
-                      >
-                        {camera.stream ? (
-                          <RemoteVideo stream={camera.stream} muted />
-                        ) : (
-                          <span className="call-avatar" aria-hidden="true">
-                            {initial(participant.nickname)}
-                          </span>
-                        )}
-                        <span className="voice-tile-caption">
-                          <strong>{participant.nickname}</strong>
-                          <VoiceStatusBadges media={media} moderation={moderation} t={props.t} showVisual={false} />
-                        </span>
-                      </button>
-                    ) : (
-                      <>
-                        <span className="call-avatar" aria-hidden="true">
-                          {initial(participant.nickname)}
-                        </span>
-                        <span className="voice-tile-caption">
-                          <strong>{participant.nickname}</strong>
-                          <VoiceStatusBadges media={media} moderation={moderation} t={props.t} showVisual={false} />
-                        </span>
-                      </>
-                    )}
-                  </StageMemberActions>
-                </li>
-              );
-            })}
-            {visualSources
-              .filter((source) => source.kind === "screen")
-              .map((source) => {
-                const selected = selectedKeys.has(source.key);
-                return (
-                  <li className={`voice-stream-tile ${selected ? "is-selected" : ""}`} key={source.key}>
-                    <StreamActions
-                      name={source.ownerName}
-                      watched={
-                        inViewedVoiceRoom &&
-                        !source.ownerIsLocal &&
-                        (selected || props.visualTargets.some((target) => visualTargetKey(target) === source.key))
-                      }
-                      volume={
-                        selected && source.stream?.getAudioTracks().length
-                          ? (props.screenVolumes[source.stream.id] ?? DEFAULT_VOLUME_PERCENT)
-                          : undefined
-                      }
-                      onVolume={
-                        source.stream ? (value) => props.onScreenVolumeChange(source.stream!.id, value) : undefined
-                      }
-                      onUnwatch={() => unwatchSource(source)}
-                      t={props.t}
+          <section
+            ref={scene.sceneRef}
+            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""}`}
+            aria-label={focusedSource ? props.t("voice.stage") : undefined}
+            onPointerMove={focusedSource ? scene.wake : undefined}
+            onPointerDown={focusedSource ? scene.wake : undefined}
+            onKeyDown={focusedSource ? scene.wake : undefined}
+          >
+            <ul className="voice-tile-grid" aria-label={props.t("common.members")}>
+              {/* One flat array: a stream keeps its element, and its picture, only within one. */}
+              {[
+                ...(focusedSource ? [renderStream(focusedSource)] : []),
+                ...participants.map((participant) => {
+                  const media = mediaFor(participant.userId);
+                  const moderation = moderationByUser.get(participant.userId);
+                  const isSpeaking = Boolean(
+                    inViewedVoiceRoom && media?.speaking && media.mic && !media.deafened && !moderation?.muted
+                  );
+                  // An enlarged camera is its own tile; the person stays, for their menu.
+                  const camera = visualSources.find(
+                    (source) =>
+                      source.ownerId === participant.userId &&
+                      source.kind === "camera" &&
+                      source.key !== focusedSource?.key
+                  );
+                  return (
+                    <li
+                      className={`voice-person-tile ${isSpeaking ? "is-speaking" : ""} ${camera && selectedKeys.has(camera.key) ? "is-selected" : ""}`}
+                      key={participant.userId}
                     >
-                      <button
-                        className="voice-stream-watch"
-                        ref={(button) => {
-                          if (button) tileButtons.current.set(source.key, button);
-                          else tileButtons.current.delete(source.key);
-                        }}
-                        type="button"
-                        disabled={props.socketState !== "live" || selectionPending}
-                        onClick={() =>
-                          selected && source.connectionStatus === "failed" ? source.onRetry?.() : watchSource(source)
-                        }
-                        aria-pressed={selected}
-                        aria-label={
-                          selected && source.connectionStatus === "failed"
-                            ? props.t("voice.retry")
-                            : selected
-                              ? props.t("voice.addToStage", { nickname: source.ownerName })
-                              : `${props.t("voice.watchStream")} — ${source.ownerName}`
-                        }
-                      >
-                        {source.ownerIsLocal && source.stream ? (
-                          <RemoteVideo stream={source.stream} muted />
-                        ) : selected && inViewedVoiceRoom ? (
-                          <RecoveringScreenVideo
-                            stream={source.stream}
-                            connectionStatus={source.connectionStatus}
-                            onPlaybackReady={source.onPlaybackReady}
-                            t={props.t}
-                          />
+                      <StageMemberActions member={participant} roomId={viewedRoomId ?? ""} moderation={moderation}>
+                        {camera && inViewedVoiceRoom ? (
+                          <button
+                            className="voice-person-watch"
+                            ref={(button) => {
+                              if (button) tileButtons.current.set(camera.key, button);
+                              else tileButtons.current.delete(camera.key);
+                            }}
+                            type="button"
+                            disabled={props.socketState !== "live" || selectionPending}
+                            aria-pressed={selectedKeys.has(camera.key)}
+                            aria-label={props.t("voice.addToStage", { nickname: participant.nickname })}
+                            onClick={() => watchSource(camera)}
+                          >
+                            {camera.stream ? (
+                              <RemoteVideo stream={camera.stream} muted />
+                            ) : (
+                              <span className="call-avatar" aria-hidden="true">
+                                {initial(participant.nickname)}
+                              </span>
+                            )}
+                            <span className="voice-tile-caption">
+                              <strong>{participant.nickname}</strong>
+                              <VoiceStatusBadges media={media} moderation={moderation} t={props.t} showVisual={false} />
+                            </span>
+                          </button>
                         ) : (
-                          <span className="stream-unwatched-background" aria-hidden="true" />
+                          <>
+                            <span className="call-avatar" aria-hidden="true">
+                              {initial(participant.nickname)}
+                            </span>
+                            <span className="voice-tile-caption">
+                              <strong>{participant.nickname}</strong>
+                              <VoiceStatusBadges media={media} moderation={moderation} t={props.t} showVisual={false} />
+                            </span>
+                          </>
                         )}
-                        {selected && source.connectionStatus === "failed" ? (
-                          <span className="stream-watch-label">{props.t("voice.retry")}</span>
-                        ) : null}
-                        {!selected && !source.ownerIsLocal ? (
-                          <span className="stream-watch-label">{props.t("voice.watchStream")}</span>
-                        ) : null}
-                        <span className="tile-live">{props.t("common.live")}</span>
-                        <span className="voice-tile-caption">
-                          <strong>{source.ownerName}</strong>
-                          <VoiceStatusBadges
-                            media={mediaFor(source.ownerId)}
-                            moderation={moderationByUser.get(source.ownerId)}
-                            t={props.t}
-                            showVisual={false}
-                          />
-                          {!selected ? <ScreenIcon off={false} /> : null}
-                        </span>
-                      </button>
-                    </StreamActions>
-                    {source.connectionWarning ? <ScreenConnectionWarning t={props.t} /> : null}
-                  </li>
-                );
-              })}
-          </ul>
+                      </StageMemberActions>
+                    </li>
+                  );
+                }),
+                ...visualSources
+                  .filter((source) => source.kind === "screen" && source.key !== focusedSource?.key)
+                  .map(renderStream)
+              ]}
+            </ul>
+            {callBar && !scene.fullscreen ? <div className="call-bar">{callBar}</div> : null}
+            {sceneStatus ? (
+              <p className="voice-stage-status" aria-live="polite">
+                {sceneStatus}
+              </p>
+            ) : null}
+          </section>
 
           {inViewedVoiceRoom ? (
             <MusicPanel
@@ -597,11 +614,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
               onMusicControl={props.onMusicControl}
               t={props.t}
             />
-          ) : null}
-          {stageStatus ? (
-            <p className="voice-stage-status" aria-live="polite">
-              {stageStatus}
-            </p>
           ) : null}
         </section>
       ) : (

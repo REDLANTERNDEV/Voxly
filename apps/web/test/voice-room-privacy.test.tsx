@@ -27,6 +27,14 @@ it("renders no video, stage, speaking activity, or Music panel outside the chann
   const html = renderToStaticMarkup(
     <VoiceRoomScreen
       screenConnectionWarnings={{}}
+      screenHeights={{}}
+      voiceError=""
+      voiceErrorRevision={0}
+      micLockedByRoom={false}
+      microphoneTestActive={false}
+      voiceModeration={{ muted: false, deafened: false }}
+      onLeaveVoice={() => {}}
+      onToggleControl={() => {}}
       user={{ id: "self", nickname: "Self", role: "member", bannedAt: null }}
       currentNickname="Self"
       route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
@@ -62,7 +70,7 @@ it("renders no video, stage, speaking activity, or Music panel outside the chann
       onMusicControl={async () => ({ ok: false, error: "not_in_voice_room" })}
     />
   );
-  assert.doesNotMatch(html, /<video|screen-stage|is-speaking|music-panel|stream-avatar/);
+  assert.doesNotMatch(html, /<video|is-enlarged|call-bar|is-speaking|music-panel/);
   assert.match(html, /Watch stream/);
   assert.match(html, /stream-unwatched-background/);
 });
@@ -72,6 +80,14 @@ it("shows Connecting on first screen Watch even when the existing voice peer is 
     const html = renderToStaticMarkup(
       <VoiceRoomScreen
         screenConnectionWarnings={{}}
+        screenHeights={{}}
+        voiceError=""
+        voiceErrorRevision={0}
+        micLockedByRoom={false}
+        microphoneTestActive={false}
+        voiceModeration={{ muted: false, deafened: false }}
+        onLeaveVoice={() => {}}
+        onToggleControl={() => {}}
         user={{ id: "self", nickname: "Self", role: "member", bannedAt: null }}
         currentNickname="Self"
         route={{ name: "voice", roomId: room.id, serverId: room.serverId }}

@@ -74,7 +74,7 @@ export function useListenerAudio({
   // Only while there is a call to measure. Outside a voice room the signalling
   // round trip is the only connection a member has, and reporting on it is
   // exactly right; inside one it is the wrong path to be looking at.
-  const screenConnectionWarnings = useScreenConnectionQuality(voice.activeRoomId ? voice.screenReceivers : null);
+  const screens = useScreenConnectionQuality(voice.activeRoomId ? voice.screenReceivers : null);
   const measuredQuality = useVoiceQuality(voice.activeRoomId ? voice.peerConnections : null);
   const voiceQuality = {
     ...measuredQuality,
@@ -244,7 +244,7 @@ export function useListenerAudio({
     voice,
     connectionHealth,
     voiceQuality,
-    screenConnectionWarnings,
+    screenConnection: { screenConnectionWarnings: screens.warnings, screenHeights: screens.heights },
     audioDevices,
     audioLevels,
     microphoneTest,

@@ -2921,91 +2921,6 @@ button.reply-quote:focus-visible .reply-quote-body {
   width: 100%;
 }
 
-.screen-stage {
-  background: var(--scene);
-  border: 1px solid color-mix(in oklab, var(--accent), var(--scene) 46%);
-  border-radius: var(--radius-lg);
-  color: var(--on-scene);
-  display: grid;
-  min-height: min(68dvh, 680px);
-  overflow: visible;
-  position: relative;
-}
-
-.screen-stage:has(.volume-popover[open]) {
-  z-index: var(--layer-popover);
-}
-
-/* Fullscreen is edge-to-edge picture. Every seam the panel carries against the
-   page — border, radius, grid padding, tile chrome — reads as a frame drawn
-   around the video once there is no page behind it. The control bar stays, but
-   as an overlay on the picture rather than a strip that shortens it. */
-.screen-stage:fullscreen {
-  block-size: 100dvh;
-  border: 0;
-  border-radius: 0;
-  max-block-size: none;
-  min-block-size: 100dvh;
-  padding: 0;
-}
-
-.screen-stage:fullscreen .stage-grid {
-  block-size: 100dvh;
-  gap: 0;
-  padding: 0;
-}
-
-.screen-stage:fullscreen .stage-media {
-  border: 0;
-  border-radius: 0;
-}
-
-.screen-stage:fullscreen .stage-media.is-focused {
-  box-shadow: none;
-}
-
-/* The bar already floats over the picture at every size, so fullscreen only has
-   to keep it above the edge-to-edge video. */
-.screen-stage:fullscreen .screen-stage-bar {
-  z-index: 1;
-}
-
-.screen-stage .call-video {
-  border: 0;
-  border-radius: 0;
-  height: 100%;
-  min-height: 0;
-  object-fit: contain;
-}
-
-.screen-stage-placeholder {
-  align-self: center;
-  color: color-mix(in oklab, var(--on-scene), transparent 30%);
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 620;
-  justify-self: center;
-}
-
-.screen-stage-bar {
-  align-items: center;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.58));
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-  left: 0;
-  padding: 34px 14px 12px;
-  position: absolute;
-  right: 0;
-}
-
-.screen-stage-bar > span {
-  display: grid;
-  line-height: 1.2;
-}
-
 .participant-strip {
   display: grid;
   gap: 10px;
@@ -3070,11 +2985,6 @@ button.reply-quote:focus-visible .reply-quote-body {
   inline-size: 100%;
 }
 
-.screen-stage-bar .volume-control {
-  flex: 1 1 180px;
-  max-width: 280px;
-}
-
 /* Voice control room: selected visual media stays bounded; its natural size never
    pushes the participant controls below the viewport. */
 .voice-control-room {
@@ -3084,72 +2994,6 @@ button.reply-quote:focus-visible .reply-quote-body {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-}
-
-.screen-stage {
-  block-size: clamp(220px, 58dvh, 640px);
-  min-block-size: 0;
-  max-block-size: calc(100dvh - 210px);
-}
-
-.stage-grid {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr);
-  min-block-size: 0;
-  padding: 8px;
-  overflow: hidden;
-}
-
-.stage-count-2 .stage-grid,
-.stage-count-3 .stage-grid,
-.stage-count-4 .stage-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.stage-media {
-  align-items: stretch;
-  appearance: none;
-  background: var(--scene);
-  border: 1px solid color-mix(in oklab, var(--on-scene), transparent 82%);
-  border-radius: calc(var(--radius-lg) - 5px);
-  color: var(--on-scene);
-  cursor: pointer;
-  display: grid;
-  min-block-size: 0;
-  overflow: hidden;
-  padding: 0;
-  position: relative;
-}
-
-.stage-media.is-focused {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.stage-media .call-video {
-  border: 0;
-  border-radius: 0;
-  min-height: 0;
-  object-fit: contain;
-}
-
-.stage-media-label {
-  align-items: baseline;
-  background: color-mix(in oklab, var(--black), transparent 32%);
-  bottom: 0;
-  display: flex;
-  gap: 7px;
-  justify-content: space-between;
-  left: 0;
-  padding: 7px 9px;
-  position: absolute;
-  right: 0;
-}
-
-.stage-media-label span {
-  color: color-mix(in oklab, var(--on-scene), transparent 30%);
-  font-size: 11px;
 }
 
 .stage-empty,
@@ -3637,20 +3481,6 @@ button.reply-quote:focus-visible .reply-quote-body {
   font-size: 11px;
 }
 
-.source-multi-toggle {
-  align-self: center;
-  height: 34px;
-  min-height: 34px;
-  padding: 0;
-  width: 34px;
-}
-
-.source-multi-toggle.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-on);
-}
-
 .participant-list {
   display: grid;
 }
@@ -3756,15 +3586,6 @@ button.reply-quote:focus-visible .reply-quote-body {
 
 .stage-volume {
   margin-left: auto;
-}
-
-.screen-stage-bar .stage-volume .volume-control {
-  max-width: none;
-}
-
-.screen-stage-bar .stage-volume .volume-control {
-  bottom: calc(100% + 8px);
-  top: auto;
 }
 
 .screen-audio-unavailable {
@@ -7498,18 +7319,6 @@ button.reply-quote:focus-visible .reply-quote-body {
 .screen-connection-warning.is-open > span {
   display: block;
 }
-.screen-connection-mark {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  color: var(--warning, #c58a20);
-  background: var(--surface);
-  border-radius: 50%;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-}
 
 /* Playback continuity is scoped to the ongoing watched screen. */
 .screen-playback {
@@ -7525,18 +7334,6 @@ button.reply-quote:focus-visible .reply-quote-body {
 }
 .screen-playback [hidden] {
   display: none;
-}
-.screen-recovery-overlay {
-  position: absolute;
-  left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
-  padding: 5px 10px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 75%);
-  color: #fff;
-  font-size: 12px;
-  pointer-events: none;
 }
 
 .account-chip-copy {

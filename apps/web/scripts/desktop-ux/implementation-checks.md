@@ -8,7 +8,7 @@ screen. The screen source is drawn into a canvas; its audio track is silent.
 and `viewport` capability:
 
 - `checkStreamHierarchy(tab)` checks automatic Watch join, fullscreen video
-  retreat, Escape, volume controls, return to box, source removal, and failed
+  retreat, Escape, volume controls, the return to the grid, source removal, and failed
   join recovery. It asserts actual subscriptions displayed by the fixture.
 - `checkAccountEntry(tab, viewport)` checks invite, owner/access claims, Device
   linking, recovery, and desktop approval in English and Turkish at 390 and

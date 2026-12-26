@@ -63,7 +63,7 @@ describe("voice snapshot reconciliation", () => {
 
     assert.match(
       source,
-      /\{\s*stageStatus\s+\?\s+\(?\s*<p\s+className="voice-stage-status"\s+aria-live="polite">\s*\{\s*stageStatus\s*\}\s*<\/p>\s*\)?\s*:\s+null\s*\}\s*/
+      /\{\s*sceneStatus\s+\?\s+\(?\s*<p\s+className="voice-stage-status"\s+aria-live="polite">\s*\{\s*sceneStatus\s*\}\s*<\/p>\s*\)?\s*:\s+null\s*\}\s*/
     );
   });
 
@@ -159,9 +159,8 @@ describe("voice snapshot reconciliation", () => {
 
   it("keeps watched screen-share audio independent of stage and participant deafen", () => {
     const source = readAppSource();
-    const globalVoiceAudio =
-      source.match(/function\s+GlobalVoiceAudio[\s\S]*?\n}\n\nfunction\s+VisualStage/)?.[0] ?? "";
-    const visualStage = source.match(/function\s+VisualStage[\s\S]*?\n}\n\nfunction\s+StatusPill/)?.[0] ?? "";
+    const globalVoiceAudio = source.match(/function\s+GlobalVoiceAudio[\s\S]*?\n}\n\nfunction\s+StreamTile/)?.[0] ?? "";
+    const visualStage = source.match(/function\s+StreamTile[\s\S]*?\n}\n\nfunction\s+StatusPill/)?.[0] ?? "";
     const voiceRoom = source.match(/function\s+VoiceRoomScreen[\s\S]*?\n}\n\nfunction\s+OwnerPanel/)?.[0] ?? "";
 
     assert.match(

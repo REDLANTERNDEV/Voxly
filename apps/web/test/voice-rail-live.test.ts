@@ -99,10 +99,9 @@ describe("voice rail live controls", () => {
       voiceRoom.match(/const\s+watchSource\s+=\s+\(\s*source:\s+StageSource\s*\)\s+=>\s+\{\s*[\s\S]*?\n\s+};/)?.[0] ??
       "";
 
-    assert.match(
-      voiceRoom,
-      /className="voice-stream-watch"[\s\S]*?onClick=\{\s*\(\s*\)\s+=>\s+selected\s+&&\s+source\.connectionStatus\s+===\s+"failed"\s+\?\s+source\.onRetry\?\.\(\s*\)\s+:\s+watchSource\(\s*source\s*\)\s*\}\s*/
-    );
+    assert.match(app, /className="voice-stream-watch"[\s\S]*?onClick=\{onActivate\}/);
+    assert.match(voiceRoom, /onActivate=\{\(\) => activateSource\(source\)\}/);
+    assert.match(voiceRoom, /if \(!enlarged\) watchSource\(source\);/);
     assert.doesNotMatch(voiceRoom, /source-watch/);
     assert.doesNotMatch(voiceRoom, /props\.t\(\s*"voice\.watch"\s*\)/);
     assert.match(watchSource, /source\.kind\s+===\s+"screen"/);

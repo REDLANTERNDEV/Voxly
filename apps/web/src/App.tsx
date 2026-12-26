@@ -259,7 +259,7 @@ export function App() {
         socketState: realtime.socketState,
         connectionHealth: audio.connectionHealth,
         voiceQuality: audio.voiceQuality,
-        screenConnectionWarnings: audio.screenConnectionWarnings,
+        ...audio.screenConnection,
         activeVoiceRoomId: audio.voice.activeRoomId,
         controls: audio.voice.controls,
         voiceModeration: audio.voice.voiceModeration,

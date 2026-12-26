@@ -670,8 +670,36 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   truncates; the Call length never shrinks or drops, at any breakpoint. It is
   not announced as it ticks: the room link's accessible name carries it in
   whole minutes. It shows in the rail only, not the room header or the dock.
-- Fullscreen removes the stage panel border. With no page behind it, that border
-  reads as a coloured line drawn around the video.
+- The call area (`.call-scene`) is dark in both themes, by redeclaring the theme
+  tokens on it rather than colouring its parts, so shared controls
+  work in it unchanged. Menus portal to the body, or to the call area in
+  fullscreen, and take the theme they land in. A token a control inside it reads must be redeclared
+  there too, or the light theme's value shows through.
+- A stream is one component at every size (`StreamTile`): the name pill bottom
+  left, the quality and red LIVE badges top right, the controls bottom right.
+  Never add a separate stage component. Every tile renders from one flat keyed
+  array, the enlarged one first: a second array or a sibling slot gives React a
+  new parent key, which recreates the video and blacks out the picture.
+- The quality badge states the height that is arriving, or for your own share
+  the height being captured, never the sender's intent. It shows no frame rate:
+  a still screen sends almost no frames and would look broken.
+- Connecting, Reconnecting and Retry sit in the centre of the tile. Retry is its
+  own button beside the picture's, so a failed stream can still be returned to
+  the grid. An enlarged screen is never disabled by a lost connection either:
+  shrinking it asks the server for nothing.
+- Room and voice errors raised in fullscreen are shown inside the call area; the
+  notification region is on the page it covers.
+- The call bar shares `CallControls` with the dock, so a lock or an owner's mute
+  cannot show in only one of them. It is drawn only for a member in that room,
+  below the tiles. In fullscreen it moves over the picture, because fullscreen
+  covers every other copy of the microphone control.
+- Fullscreen is the whole call area, not the video, so the people row, the menus
+  and the call bar stay reachable. It carries no border: with no page behind it,
+  one reads as a coloured line drawn around the video. It ends with the stream.
+- After three seconds without pointer movement the enlarged tile's badges and
+  controls fade. They never fade for a coarse pointer, for keyboard focus, or
+  while a menu or the volume popover is open, and a connection warning never
+  fades at all.
 - Rail status icons cover both moderation and media. Owner-enforced deafen
   replaces the self mute and deafen icons, but not the camera icon: a camera is
   a media fact rather than a moderation state.
@@ -684,6 +712,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - Watch is one action: if necessary, join or move to the target voice room with
   `microphoneEnabled: true`, subscribe to that user's screen, and focus it on
   the stage. When already in that room, do not rejoin.
+- Enlarging a camera gives it its own tile; the person's tile stays beneath it,
+  because their menu is there. "Hide people" clears that row and nothing else.
 - Unwatched remote LIVE tiles use a neutral blurred CSS background with a
   localized Watch Stream action. The background carries neither an avatar nor
   captured stream imagery. Watch reuses `pendingLiveWatch` outside the active
@@ -691,12 +721,12 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - Stream viewing follows box, stage, fullscreen. Clicking fullscreen video or
   exiting fullscreen retains the stage and subscription; clicking stage video
   returns to a watched box with preview and audio continuing. Keep acknowledged
-  subscriptions separate from stage presentation. Only Unwatch removes the
+  subscriptions separate from stage presentation. Only Stop watching removes the
   subscription and restores Watch. Provide matching right-click and ellipsis
-  menus with stream volume and icon-labelled Unwatch on boxes and stage surfaces.
-  Unwatch suppresses playback immediately, including after a failed acknowledgement;
-  show recoverable feedback and reject late Watch acknowledgements. Keep an
-  explicit return control and volume/fullscreen controls independent of video clicks.
+  menus with stream volume and icon-labelled Stop watching at every size.
+  Stop watching suppresses playback immediately, including after a failed acknowledgement;
+  show recoverable feedback and reject late Watch acknowledgements. Keep the
+  volume, people and fullscreen controls independent of video clicks.
 - Media previews, speaking rings, selected stages, and Music controls require
   confirmed membership in the viewed voice room. Observers see identities and
   public camera/LIVE status only.
@@ -735,8 +765,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   immediately when disconnected, open the already-active room without a new
   join, and require one localized confirmation before moving from another
   voice room. Navigate only after the acknowledged join succeeds.
-- The call surface is the sole voice-room scroll owner. Keep the selected stage, a unified participant/LIVE tile grid, and music
-  in normal flow in that order; do not add
+- The call surface is the sole voice-room scroll owner. Keep the call area (the enlarged tile, the
+  other tiles, then the call bar) and music in normal flow in that order; do not add
   nested scrollbars, sticky sections, or absolute positioning.
 - Music comes **after** the participants, not before them. The panel used to
   precede them, when it was two controls and a status line; it now carries the
@@ -749,7 +779,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   a screen. The same holds for a search's Results: bound the _count_ — five, at
   `musicSearchResultsMax` — rather than reaching for a height.
 - Allow the stage to contract on short viewports without covering later
-  sections. Fullscreen remains exempt from in-panel height bounds.
+  sections, and to leave the people row and call bar on screen where the height
+  allows. Fullscreen remains exempt from in-panel height bounds.
 - The Music panel requires the viewed room to be active and its authoritative
   snapshot to confirm this Device is in that room.
   Being in the channel is what entitles a member to summon, the server enforces
@@ -967,6 +998,8 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   status live in the left drawer. It shows no online count: the member panel
   already does, and the drawer's copy only repeated it. The bottom dock contains only a
   compact call-control row during calls; outside calls it reserves no space.
+  That row is why the voice room draws no call bar of its own at this width,
+  except in fullscreen, which covers the dock.
   Keep Join available in the voice surface or drawer. Dock height variables,
   composer spacing and safe areas must agree. Download desktop is a labeled
   action on wide screens only. Desktop keeps its dock.

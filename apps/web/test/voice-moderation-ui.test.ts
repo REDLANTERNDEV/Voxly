@@ -6,7 +6,7 @@ describe("voice moderation UI", () => {
   it("locks owner-enforced dock controls and suppresses participant audio", () => {
     const app = readAppSource();
     const dock = app.match(/function\s+VoiceDock[\s\S]*?\n}\n\nfunction\s+ConfirmDialog/)?.[0] ?? "";
-    const globalAudio = app.match(/function\s+GlobalVoiceAudio[\s\S]*?\n}\n\nfunction\s+VisualStage/)?.[0] ?? "";
+    const globalAudio = app.match(/function\s+GlobalVoiceAudio[\s\S]*?\n}\n\nfunction\s+StreamTile/)?.[0] ?? "";
 
     assert.match(dock, /props\.voiceModeration\.muted/);
     assert.match(dock, /tone="danger"/);

@@ -4,6 +4,7 @@ import { SettingsDialog } from "../../src/components/shell/SettingsDialog.js";
 import { LiveStreamPopover } from "../../src/components/LiveStreamPopover.js";
 import { ScreenIcon } from "../../src/components/ui/Icons.js";
 import { createRoot } from "react-dom/client";
+import { StageActionsContext } from "../../src/components/shell/StageMemberActions.js";
 import { VoiceRoomScreen } from "../../src/features/voice/VoiceRoomScreen.js";
 import { InviteScreen } from "../../src/features/auth/InviteScreen.js";
 import { OwnerClaimScreen, AccessClaimScreen } from "../../src/features/auth/ClaimScreens.js";
@@ -117,6 +118,9 @@ function Check() {
     [targets, setTargets] = useState([]),
     [pending, setPending] = useState(null),
     [live, setLive] = useState(true);
+  const [memberMenu, setMemberMenu] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const [errorRevision, setErrorRevision] = useState(0);
   const [stream] = useState(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
@@ -181,7 +185,7 @@ function Check() {
       <DesktopBrowserApproval {...entry} id="12345678-1234-1234-1234-123456789abc" user={user} authState="ready" />
     );
   const members = [
-    { ...member, media: { ...member.media, screen: live } },
+    { ...member, media: { ...member.media, screen: live, camera: params.has("camera") } },
     ...(joined
       ? [
           {
@@ -192,68 +196,119 @@ function Check() {
         ]
       : [])
   ];
+  const stageActions = {
+    activeServerId: room.serverId,
+    servers: [],
+    serverRoles: [],
+    user,
+    rooms: { text: [], voice: [room] },
+    memberVolumes: {},
+    activeVoiceRoomId: joined ? room.id : null,
+    controls: createInitialVoiceControls(),
+    micLockedByRoom: false,
+    voiceModeration: { muted: false, deafened: false },
+    socketState: "live",
+    microphoneTestActive: false,
+    t,
+    actionMenu: {
+      active: memberMenu,
+      open: ({ key, x, y, trigger }) => setMemberMenu({ key, position: { x, y }, trigger }),
+      close: () => setMemberMenu(null)
+    },
+    onMemberVolumeChange: () => {},
+    onVoiceModeration: async () => {},
+    onSetMemberRole: async () => {},
+    onMoveMember: () => {},
+    onToggleControl: () => {},
+    onRequestNickname: () => {},
+    onRequestMemberAction: () => {}
+  };
   return (
-    <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto 1fr" }}>
-      <div style={{ padding: 12, display: "flex", gap: 12 }}>
-        <button className="btn" onClick={() => setLive(false)}>
-          End source
-        </button>
-        <button
-          className="btn"
-          onClick={() => {
+    <StageActionsContext value={stageActions}>
+      <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto 1fr" }}>
+        <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
+          <button className="btn" onClick={() => setLive(false)}>
+            End source
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              setJoined(false);
+              setTargets([]);
+              setPending(null);
+            }}
+          >
+            Leave room
+          </button>
+          <button className="btn" onClick={() => setOffline((value) => !value)}>
+            Toggle connection
+          </button>
+          <output>
+            {joined ? "Joined" : "Outside"} · subscriptions: {targets.length}
+          </output>
+        </div>
+        <VoiceRoomScreen
+          screenConnectionWarnings={params.has("warning") ? { publisher: true } : {}}
+          screenHeights={{ publisher: 720 }}
+          voiceError={errorRevision ? "voiceError.camera" : ""}
+          voiceErrorRevision={errorRevision}
+          socketState={offline ? "reconnecting" : "live"}
+          screenPlaybackStates={{ publisher: params.get("playback") ?? "ready" }}
+          micLockedByRoom={false}
+          microphoneTestActive={false}
+          voiceModeration={{ muted: params.has("ownerMuted"), deafened: false }}
+          onLeaveVoice={() => {
             setJoined(false);
             setTargets([]);
-            setPending(null);
           }}
-        >
-          Leave room
-        </button>
-        <output>
-          {joined ? "Joined" : "Outside"} · subscriptions: {targets.length}
-        </output>
+          onToggleControl={() => setErrorRevision((count) => count + 1)}
+          user={user}
+          currentNickname="Mira"
+          currentRoom={room}
+          route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
+          activeServerId={room.serverId}
+          rooms={{ text: [], voice: [room] }}
+          activeVoiceRoomId={joined ? room.id : null}
+          controls={createInitialVoiceControls()}
+          visualTargets={targets}
+          voiceSnapshots={{ voice: { roomId: room.id, viewerInVoiceRoom: joined, members } }}
+          musicQueues={{}}
+          remoteStreams={
+            joined && live
+              ? [
+                  { userId: "publisher", kind: "screen", stream },
+                  ...(params.has("camera") ? [{ userId: "publisher", kind: "camera", stream }] : [])
+                ]
+              : []
+          }
+          peerConnectionStates={{ publisher: "connected" }}
+          localPreviews={[]}
+          memberVolumes={{}}
+          screenVolumes={{}}
+          roomHistory={{}}
+          pendingLiveWatch={pending}
+          audioLevels={{ input: 100, output: 100 }}
+          t={t}
+          onNavigate={() => {}}
+          onJoinVoice={async () => {
+            if (params.has("failJoin")) return false;
+            setJoined(true);
+            return true;
+          }}
+          onWatchLive={setPending}
+          onLiveWatchHandled={() => setPending(null)}
+          onRequestVoiceSnapshot={() => {}}
+          onSetVisualSubscriptions={async (next) => {
+            if (params.has("failUnwatch") && next.length === 0) return { ok: false, error: "not_in_voice_room" };
+            setTargets(next);
+            return { ok: true, targets: next };
+          }}
+          onMemberVolumeChange={() => {}}
+          onScreenVolumeChange={() => {}}
+          onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
+        />
       </div>
-      <VoiceRoomScreen
-        screenConnectionWarnings={{}}
-        user={user}
-        currentNickname="Mira"
-        currentRoom={room}
-        route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
-        activeServerId={room.serverId}
-        rooms={{ text: [], voice: [room] }}
-        socketState="live"
-        activeVoiceRoomId={joined ? room.id : null}
-        controls={createInitialVoiceControls()}
-        visualTargets={targets}
-        voiceSnapshots={{ voice: { roomId: room.id, viewerInVoiceRoom: joined, members } }}
-        musicQueues={{}}
-        remoteStreams={joined && live ? [{ userId: "publisher", kind: "screen", stream }] : []}
-        peerConnectionStates={{ publisher: "connected" }}
-        localPreviews={[]}
-        memberVolumes={{}}
-        screenVolumes={{}}
-        roomHistory={{}}
-        pendingLiveWatch={pending}
-        audioLevels={{ input: 100, output: 100 }}
-        t={t}
-        onNavigate={() => {}}
-        onJoinVoice={async () => {
-          if (params.has("failJoin")) return false;
-          setJoined(true);
-          return true;
-        }}
-        onWatchLive={setPending}
-        onLiveWatchHandled={() => setPending(null)}
-        onRequestVoiceSnapshot={() => {}}
-        onSetVisualSubscriptions={async (next) => {
-          if (params.has("failUnwatch") && next.length === 0) return { ok: false, error: "not_in_voice_room" };
-          setTargets(next);
-          return { ok: true, targets: next };
-        }}
-        onMemberVolumeChange={() => {}}
-        onScreenVolumeChange={() => {}}
-        onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
-      />
-    </div>
+    </StageActionsContext>
   );
 }
 document.documentElement.dataset.theme = params.get("theme") ?? "dark";

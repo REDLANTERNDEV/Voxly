@@ -10,8 +10,11 @@ export interface ScreenReceiverSource {
 /** Sample only subscribed screen receivers. A small source is cheaper than every video peer. */
 export function useScreenConnectionQuality(source: (() => ScreenReceiverSource[]) | null) {
   const [warnings, setWarnings] = useState<Record<string, boolean>>({});
+  // What is really arriving, not what the sharer means to send.
+  const [heights, setHeights] = useState<Record<string, number>>({});
   useEffect(() => {
     setWarnings({});
+    setHeights({});
     if (!source) return;
     let disposed = false,
       busy = false;
@@ -41,11 +44,14 @@ export function useScreenConnectionQuality(source: (() => ScreenReceiverSource[]
             streaks.delete(receiver);
           }
         const next: Record<string, boolean> = {};
+        const nextHeights: Record<string, number> = {};
         for (const entry of reports) {
           if (!live.has(entry.receiver) || entry.peer.connectionState !== "connected") continue;
           const inbound = entry.report.find(
             (item) => item.type === "inbound-rtp" && (item.kind === "video" || item.mediaType === "video")
           );
+          if (typeof inbound?.frameHeight === "number" && inbound.frameHeight > 0)
+            nextHeights[entry.userId] = inbound.frameHeight;
           const transport = entry.report.find((item) => item.type === "transport" && item.id === inbound?.transportId);
           const pair = entry.report.find(
             (item) =>
@@ -83,6 +89,7 @@ export function useScreenConnectionQuality(source: (() => ScreenReceiverSource[]
           );
         }
         setWarnings((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+        setHeights((current) => (JSON.stringify(current) === JSON.stringify(nextHeights) ? current : nextHeights));
       } finally {
         busy = false;
       }
@@ -94,5 +101,5 @@ export function useScreenConnectionQuality(source: (() => ScreenReceiverSource[]
       clearInterval(timer);
     };
   }, [source]);
-  return warnings;
+  return { warnings, heights };
 }

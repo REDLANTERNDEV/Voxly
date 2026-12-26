@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { translate } from "../src/lib/i18n.js";
 
 const voiceMedia = readFileSync("src/lib/useVoiceMedia.ts", "utf8");
-const dock = readFileSync("src/components/shell/VoiceDock.tsx", "utf8");
+const dock = readFileSync("src/components/shell/CallControls.tsx", "utf8");
 const workspace = readFileSync("src/app/useWorkspaceController.ts", "utf8");
 
 describe("AFK microphone lock", () => {

@@ -27,7 +27,7 @@ export async function checkStreamHierarchy(tab, base = "http://127.0.0.1:1422") 
     await tab.playwright.getByRole("status").filter({ hasText: "subscriptions:" }).textContent(),
     /subscriptions: 1/
   );
-  await tab.playwright.getByLabel("Stream volume", { exact: true }).click();
+  await tab.playwright.locator(".stage-volume > summary").click();
   await tab.playwright.getByRole("slider", { name: "Stream volume" }).waitFor({ state: "visible" });
   assert.equal(await tab.playwright.getByRole("region", { name: "Stage", exact: true }).count(), 1);
   await tab.playwright.getByRole("button", { name: "Fullscreen", exact: true }).click();
@@ -54,10 +54,14 @@ export async function checkStreamHierarchy(tab, base = "http://127.0.0.1:1422") 
   );
   assert.equal(await tab.playwright.locator(".selected-stream-mark").count(), 0);
   await tab.playwright.getByRole("button", { name: "Add Alex to stage" }).click();
-  await tab.playwright.getByRole("button", { name: "Return to stream box" }).click();
+  assert.equal(await tab.playwright.locator("video").count(), 1);
+  await tab.playwright
+    .getByRole("region", { name: "Stage", exact: true })
+    .getByRole("button", { name: "Remove Alex from stage" })
+    .click();
   await tab.playwright.getByRole("button", { name: "Stream options — Alex" }).click();
   await tab.playwright.getByRole("slider", { name: "Stream volume" }).waitFor({ state: "visible" });
-  await tab.playwright.getByRole("button", { name: "Unwatch stream", exact: true }).click();
+  await tab.playwright.getByRole("button", { name: "Stop watching", exact: true }).click();
   await tab.playwright.getByRole("button", { name: "Watch stream — Alex" }).waitFor({ state: "visible" });
   assert.equal(await tab.playwright.locator("audio").count(), 0);
   assert.equal(await tab.playwright.locator("video").count(), 0);
@@ -66,16 +70,13 @@ export async function checkStreamHierarchy(tab, base = "http://127.0.0.1:1422") 
     /subscriptions: 0/
   );
   await tab.playwright.getByRole("button", { name: "Watch stream — Alex" }).click();
-  await tab.playwright.getByRole("button", { name: "Add Alex to stage" }).click({ button: "right" });
-  await tab.playwright.getByRole("button", { name: "Unwatch stream", exact: true }).click();
+  await tab.playwright.getByRole("button", { name: "Remove Alex from stage" }).click({ button: "right" });
+  await tab.playwright.getByRole("button", { name: "Stop watching", exact: true }).click();
   assert.equal(await tab.playwright.getByRole("region", { name: "Stage", exact: true }).count(), 0);
   await tab.playwright.getByRole("button", { name: "Watch stream — Alex" }).click();
   await tab.playwright.getByRole("button", { name: "End source" }).click();
   await tab.playwright.getByRole("region", { name: "Stage", exact: true }).waitFor({ state: "detached" });
-  assert.match(
-    await tab.playwright.getByRole("status").filter({ hasText: "subscriptions:" }).textContent(),
-    /subscriptions: 0/
-  );
+  await tab.playwright.getByRole("status").filter({ hasText: "subscriptions: 0" }).waitFor({ state: "visible" });
   await tab.goto(`${base}/implementation.html?screen=voice&failJoin`);
   await tab.playwright.getByRole("button", { name: "Watch stream — Alex" }).click();
   await tab.playwright.getByText("That source is no longer available.", { exact: true }).waitFor({ state: "visible" });
@@ -90,16 +91,16 @@ export async function checkStreamHierarchy(tab, base = "http://127.0.0.1:1422") 
     .getByRole("region", { name: "Stage", exact: true })
     .getByRole("button", { name: "Stream options — Alex" })
     .click();
-  await tab.playwright.getByRole("button", { name: "Unwatch stream", exact: true }).click();
+  await tab.playwright.getByRole("button", { name: "Stop watching", exact: true }).click();
   await tab.playwright
-    .getByText("Playback stopped, but the subscription could not be removed. Try Unwatch again or leave voice.", {
+    .getByText("Playback stopped, but the subscription could not be removed. Try Stop watching again or leave voice.", {
       exact: true
     })
     .waitFor({ state: "visible" });
   assert.equal(await tab.playwright.locator("audio").count(), 0);
   assert.equal(await tab.playwright.locator("video").count(), 0);
   assert.equal(await tab.playwright.getByRole("region", { name: "Stage", exact: true }).count(), 0);
-  return "Persistent watched box; Escape, fullscreen, Unwatch via both menus, source removal, failed joins and failed unsubscribe";
+  return "Persistent watched box; Escape, fullscreen, Stop watching via both menus, source removal, failed joins and failed unsubscribe";
 }
 
 export async function checkDeviceFocus(tab, base = "http://127.0.0.1:1422") {

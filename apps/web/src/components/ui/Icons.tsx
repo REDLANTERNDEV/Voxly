@@ -174,6 +174,16 @@ export function MaximizeIcon() {
     </svg>
   );
 }
+export function MinimizeIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 8h5V3" />
+      <path d="M21 8h-5V3" />
+      <path d="M16 21v-5h5" />
+      <path d="M8 21v-5H3" />
+    </svg>
+  );
+}
 export function EyeIcon({ off = false }: { off?: boolean }) {
   return (
     <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
