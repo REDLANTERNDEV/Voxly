@@ -6,7 +6,7 @@ import {
   type AppNotificationInput,
   type NotificationTone
 } from "../../lib/notifications.js";
-import { CloseIcon } from "./Icons.js";
+import { CloseIcon, InfoCircleIcon, SolidIcon } from "./Icons.js";
 
 function NotificationMark({ tone }: { tone: NotificationTone }) {
   if (tone === "success") {
@@ -18,29 +18,19 @@ function NotificationMark({ tone }: { tone: NotificationTone }) {
   }
   if (tone === "warning") {
     return (
-      <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M10.3 4.2 2.5 18a2 2 0 0 0 1.75 3h15.5a2 2 0 0 0 1.75-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
-        <path d="M12 9v4.5" />
-        <path d="M12 17.4h.01" />
-      </svg>
+      <SolidIcon cut={<path d="M12 9v4.5M12 17.2h.01" strokeWidth="2.4" />}>
+        <path d="M9.7 3.4a2.7 2.7 0 0 1 4.6 0l8.2 14A2.7 2.7 0 0 1 20.2 21.5H3.8a2.7 2.7 0 0 1-2.3-4.1Z" />
+      </SolidIcon>
     );
   }
   if (tone === "danger") {
     return (
-      <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.5" />
-        <path d="M12 7.8v5.3" />
-        <path d="M12 16.7h.01" />
-      </svg>
+      <SolidIcon cut={<path d="M12 7v5.5M12 16.7h.01" strokeWidth="2.6" />}>
+        <circle cx="12" cy="12" r="10" />
+      </SolidIcon>
     );
   }
-  return (
-    <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 10.5v6" />
-      <path d="M12 7.2h.01" />
-    </svg>
-  );
+  return <InfoCircleIcon />;
 }
 
 export function useNotificationCenter() {

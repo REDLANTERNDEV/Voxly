@@ -488,7 +488,7 @@ select {
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.7;
+  stroke-width: 2.2;
   width: 16px;
 }
 .language-switch .language-switch-chevron {
@@ -3380,7 +3380,6 @@ select {
 .music-player-head .music-leave .ui-icon {
   width: 24px;
   height: 24px;
-  stroke-width: 2;
 }
 .music-panel-controls .music-transport:disabled {
   opacity: 0.45;
@@ -4177,7 +4176,6 @@ select {
 .server-voice-badge .ui-icon {
   width: 11px;
   height: 11px;
-  stroke-width: 2.4;
 }
 .server-voice-badge.is-self {
   background: var(--success);
@@ -4227,9 +4225,6 @@ select {
 .chat-emoji-trigger .ui-icon {
   width: 20px;
   height: 20px;
-}
-.ui-icon.phosphor-icon {
-  stroke-width: 16;
 }
 .settings-version-link {
   display: inline-flex;

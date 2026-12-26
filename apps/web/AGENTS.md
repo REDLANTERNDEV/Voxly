@@ -966,11 +966,15 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   unreachable server, and reconnect attempt. Rotate the existing Voxly mark
   unless reduced motion is requested, and close only after a fresh successful
   probe ACK for the current connection generation.
-- Preserve the screen-share monitor/up-arrow geometry and show its diagonal
-  cancellation stroke only when the action stops an active share.
+- Icons are filled: an object is a solid shape on the 24-unit grid (`SolidIcon`),
+  with its details cut out of it rather than drawn in a second colour. Only marks
+  that are lines by nature (plus, close, arrows, chevrons, the hash) are strokes,
+  at the one weight `.ui-icon` sets. A struck-through icon leaves a gap either
+  side of the line. Draw new ones here; do not copy another product's glyphs.
+- Keep the screen-share icon a monitor with an up arrow, and show the struck-through
+  monitor only when the action stops an active share.
 - Voice-channel prefixes use the inline speaker icon, and text-channel prefixes
-  the slanted hash glyph, rather than text such as `VC` or a typed `#`. The screen-share glyph keeps `currentColor` and an explicit stroke
-  weight appropriate to its 256-unit view box so it matches adjacent icons.
+  the slanted hash glyph, rather than text such as `VC` or a typed `#`.
 - Keep the channel prefix vertically centered with the channel
   name by using an inline-flex container, centered alignment, and a block-level
   icon glyph. Do not compensate with fragile per-icon offsets.

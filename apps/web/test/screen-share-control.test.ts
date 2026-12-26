@@ -1,20 +1,31 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MicIcon, ScreenIcon } from "../src/components/ui/Icons.js";
 import { readAppSource } from "./app-source.js";
 
 describe("screen share control", () => {
-  it("uses the supplied monitor upload geometry inline", () => {
-    const app = readAppSource();
-    const styles = readFileSync("src/styles.css", "utf8");
-    const icon = app.match(/function\s+ScreenIcon[\s\S]*?\n}/)?.[0] ?? "";
+  it("is a monitor with an upward arrow, and a struck-through monitor to stop", () => {
+    const start = renderToStaticMarkup(createElement(ScreenIcon, { off: false }));
+    const stop = renderToStaticMarkup(createElement(ScreenIcon, { off: true }));
+    const arrow = /M12 14\.3V7/;
+    const strike = /m3 3 18 18/;
 
-    assert.match(icon, /viewBox="0\s+0\s+256\s+256"/);
-    assert.match(icon, /className="ui-icon\s+screen-icon"/);
-    assert.match(styles, /\.screen-icon\s*\{[^}]*stroke-width:\s*18/s);
-    assert.match(icon, /x="32"\s+y="48"\s+width="192"\s+height="144"\s+rx="16"/);
-    assert.match(icon, /points="104\s+112\s+128\s+88\s+152\s+112"/);
-    assert.match(icon, /x1="128"\s+y1="88"\s+x2="128"\s+y2="152"/);
+    assert.match(start, arrow);
+    assert.doesNotMatch(start, strike);
+    assert.match(stop, strike);
+    assert.doesNotMatch(stop, arrow);
+  });
+
+  it("gives every filled glyph its own mask, so one icon leaving the page cannot blank another", () => {
+    const html = renderToStaticMarkup(
+      createElement("div", null, createElement(MicIcon, { off: true }), createElement(MicIcon, { off: true }))
+    );
+    const ids = [...html.matchAll(/<mask id="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(new Set(ids).size, 2);
+    for (const id of ids) assert.ok(html.includes(`mask="url(#${id})"`));
   });
 
   it("keeps every compact media control visually symmetric", () => {
