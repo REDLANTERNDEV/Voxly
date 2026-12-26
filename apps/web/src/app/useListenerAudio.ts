@@ -71,9 +71,8 @@ export function useListenerAudio({
   });
   const { recoverPeer, confirmPeerAudioRecovered, getDesktopCallState, setDeafened } = voice;
   const connectionHealth = useConnectionHealth(socket);
-  // Only while there is a call to measure. Outside a voice room the signalling
-  // round trip is the only connection a member has, and reporting on it is
-  // exactly right; inside one it is the wrong path to be looking at.
+  // Only while there is a call to measure. The server link is reported as
+  // answering or not, never as a number: the media does not travel over it.
   const screens = useScreenConnectionQuality(voice.activeRoomId ? voice.screenReceivers : null);
   const measuredQuality = useVoiceQuality(voice.activeRoomId ? voice.peerConnections : null);
   const voiceQuality = {

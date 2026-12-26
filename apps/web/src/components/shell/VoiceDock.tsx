@@ -55,7 +55,7 @@ type VoiceDockProps = Pick<
   };
 
 /**
- * The account card at the foot of the channel list: the call it is in, the
+ * The dock at the foot of the channel list: the call it is in, the
  * call's buttons while another channel is on screen, and who you are. On a
  * narrow screen the same markup is the bottom call bar and the drawer's status.
  */
@@ -96,7 +96,7 @@ export function VoiceDock(props: VoiceDockProps) {
           t={props.t}
         />
         {props.microphoneHealthWarning ? (
-          <span className="microphone-health-warning" role="status">
+          <span className="microphone-health-warning dock-notice" role="status">
             <span>{props.t("audio.captureFault")}</span>
             <button className="btn btn-ghost" type="button" onClick={props.onOpenAudioSettings ?? props.onOpenSettings}>
               {props.t("audio.openSettings")}
@@ -167,7 +167,7 @@ export function VoiceDock(props: VoiceDockProps) {
           ) : null}
         </details>
         {props.activeVoiceRoomId && props.surface !== "drawer" ? (
-          <div className="dock-toggles" role="group" aria-label={props.t("voice.callControls")}>
+          <div className="dock-toggles" role="group" aria-label={props.t("voice.microphoneAndHeadset")}>
             <VoiceToggles {...props} />
           </div>
         ) : null}
@@ -214,7 +214,7 @@ export function ConnectionSignal({
       {signal && call ? (
         <CallConnection signal={signal} roomName={call.roomName} surface={surface} t={t} />
       ) : signal ? (
-        <div className="dock-connection">
+        <div className="dock-connection dock-notice">
           <span className={`connection-signal is-${signal.tone}`} aria-hidden="true">
             <SignalBars />
             <span className="dock-status">
@@ -253,7 +253,7 @@ function CallConnection({
   const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
   const close = useCallback(() => setMenu(null), []);
   return (
-    <div className="dock-connection">
+    <div className="dock-connection dock-notice">
       <button
         type="button"
         className={`connection-signal is-${signal.tone}`}

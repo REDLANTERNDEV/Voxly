@@ -783,7 +783,7 @@ has one local Open Voxly action, retaining health and call-aware checks. See
 Windows acceptance still required:
 
 1. Deploy updated server/web and rebuild/reinstall desktop. From signed-in
-   Settings, choose Open in desktop with Voxly fully quit. A new address asks
+   Settings, choose Open in app with Voxly fully quit. A new address asks
    Open Voxly once; a remembered address opens directly. The signed-out desktop
    shows a number automatically, without starting/copying a second sign-in link.
    Return to the same browser tab, compare the number and Account, and approve.

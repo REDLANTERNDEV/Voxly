@@ -1,11 +1,11 @@
 import type { VoiceSnapshot } from "@voxly/shared";
 
 /**
- * Whether the voice room on screen is the call this Device is in, as the
+ * Whether the voice channel on screen is the call this Device is in, as the
  * server's snapshot confirms it.
  *
- * The call area and the account card both ask this one question: the call area
- * draws the call buttons when it is true and the card draws them when it is
+ * The call area and the dock both ask this one question: the call area
+ * draws the call buttons when it is true and the dock draws them when it is
  * not, so two answers would show Leave twice or nowhere.
  */
 export function isViewingOwnCall(

@@ -1,4 +1,4 @@
-// The call area in a crowded room, against the disposable fixture server.
+// The call area in a crowded channel, against the disposable fixture server.
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 
@@ -140,7 +140,7 @@ async function checkFocusMoves() {
 }
 /**
  * Leave, camera and screen are drawn once in every state. The microphone and
- * headset stay in the account card on a wide screen, whatever else shows them.
+ * headset stay in the dock on a wide screen, whatever else shows them.
  */
 async function checkOneCallRow(width, height, query = "") {
   const page = await open({ width, height, query: `&dock${query}` });

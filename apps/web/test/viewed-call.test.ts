@@ -25,7 +25,7 @@ describe("whether the call area on screen is this Device's call", () => {
   });
 });
 
-describe("the account card's place", () => {
+describe("the dock's place", () => {
   const visual = readFileSync("src/visual-refresh.css", "utf8");
   const wide = visual.match(/\.app-shell\s+>\s+\.voice-dock\s+\{[^}]*\}/)?.[0] ?? "";
 

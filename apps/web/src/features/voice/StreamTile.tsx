@@ -170,7 +170,7 @@ export function StreamTile({
                     onClick={onTogglePeople}
                     aria-pressed={peopleHidden}
                     aria-label={t("voice.hidePeople")}
-                    title={t(peopleHidden ? "voice.showPeople" : "voice.hidePeople")}
+                    title={t("voice.hidePeople")}
                   >
                     <UsersIcon />
                   </button>

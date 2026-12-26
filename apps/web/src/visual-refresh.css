@@ -1651,7 +1651,7 @@ select {
   :root {
     --sidebar: 228px;
     --memberbar: 252px;
-    /* Nothing is fixed to the window's foot: the account card has a grid row. */
+    /* Nothing is fixed to the window's foot: the dock has a grid row. */
     --dock: 0px;
   }
 
@@ -1744,7 +1744,7 @@ select {
     grid-row: 1 / -1;
   }
 
-  /* The account card sits under both rails, in a row of its own: the grid keeps
+  /* The dock sits under both rails, in a row of its own: the grid keeps
      its height, so no channel is ever behind it and nothing here needs a number
      when a warning or an update makes it taller. */
   .app-shell > .voice-dock {
@@ -1767,8 +1767,9 @@ select {
   .voice-dock > .dock-room {
     padding-inline: 6px;
   }
-  /* Nothing to show: the live regions stay in place and take no room. */
-  .voice-dock > .dock-room:not(:has(> :is(.dock-connection, .microphone-health-warning, .dock-update-link))) {
+  /* `dock-notice` marks whatever the dock has to say. With nothing to show, the
+     live regions stay in place and take no room. */
+  .voice-dock > .dock-room:not(:has(> .dock-notice)) {
     display: contents;
   }
   .voice-dock > .dock-controls {
@@ -1789,7 +1790,7 @@ select {
     gap: 4px;
     position: relative;
   }
-  .voice-dock:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)) > .dock-self,
+  .voice-dock:has(.dock-room > .dock-notice) > .dock-self,
   .voice-dock:has(> .dock-controls:not(:empty, .is-on-stage)) > .dock-self {
     border-top: 1px solid var(--rail-border);
     padding-top: 8px;
@@ -3774,8 +3775,7 @@ select {
     padding: 0;
   }
   /* The live regions stay in place; the account chip takes the whole row. */
-  .drawer-voice-status:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
-    > .dock-self {
+  .drawer-voice-status:not(:has(.dock-room > .dock-notice)) > .dock-self {
     grid-column: 1 / -1;
   }
   .drawer-voice-status > .dock-controls {

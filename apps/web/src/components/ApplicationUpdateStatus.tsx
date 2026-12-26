@@ -45,7 +45,7 @@ export function ApplicationUpdateStatus({
       {label ? (
         <button
           type="button"
-          className={menu ? "btn btn-ghost account-update-link" : "dock-update-link"}
+          className={menu ? "btn btn-ghost account-update-link" : "dock-update-link dock-notice"}
           disabled={disabled}
           onClick={select}
           aria-label={[label, versions].filter(Boolean).join(" · ")}

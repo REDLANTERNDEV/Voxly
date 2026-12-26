@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 
-/** The member panel choice, the account card's place, and what it says about the connection. */
+/** The member panel choice, the dock's place, and what it says about the connection. */
 const shots = process.env.VOXLY_SHOT_DIR;
 const browser = await chromium.launch({
   headless: true,

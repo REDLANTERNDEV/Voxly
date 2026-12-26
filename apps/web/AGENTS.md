@@ -27,7 +27,8 @@ localized presentation, media UI, and client-side Socket.IO/WebRTC lifecycle.
 - `src/socket.ts` is the typed Socket.IO client boundary.
 - `src/lib/i18n.ts` is the source of English and Turkish UI strings.
 - `src/styles.css` owns layout mechanics and interaction geometry;
-  `src/visual-refresh.css` owns theme tokens and screen presentation.
+  `src/visual-refresh.css` owns theme tokens and screen presentation, and the
+  whole of the wide shell, the dock and the call area, geometry included.
 - `test` uses the Node test runner after TypeScript compilation. Some tests
   intentionally assert source or CSS structure where browser geometry is not
   available.
@@ -741,9 +742,9 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   localized Watch Stream action. The background carries neither an avatar nor
   captured stream imagery. Watch reuses `pendingLiveWatch` outside the active
   voice room and acknowledged subscription selection inside it.
-- Stream viewing follows box, stage, fullscreen. Clicking fullscreen video or
+- Stream viewing follows grid tile, stage, fullscreen. Clicking fullscreen video or
   exiting fullscreen retains the stage and subscription; clicking stage video
-  returns to a watched box with preview and audio continuing. Keep acknowledged
+  returns to a watched tile with preview and audio continuing. Keep acknowledged
   subscriptions separate from stage presentation. Only Stop watching removes the
   subscription and restores Watch. Provide matching right-click and ellipsis
   menus with stream volume and icon-labelled Stop watching at every size.
@@ -977,7 +978,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   probe ACK for the current connection generation.
 - Icons are filled: an object is a solid shape on the 24-unit grid (`SolidIcon`),
   with its details cut out of it rather than drawn in a second colour. Only marks
-  that are lines by nature (plus, close, arrows, chevrons, the hash) are strokes,
+  that are lines by nature (plus, close, arrows, chevrons, lists, a chain link, the hash) are strokes,
   at the one weight `.ui-icon` sets. A struck-through icon leaves a gap either
   side of the line. Draw new ones here; do not copy another product's glyphs.
 - Keep the screen-share icon a monitor with an up arrow, and show the struck-through
@@ -1025,9 +1026,9 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   rather than three. Leaving the three-row template in place hands the composer
   the track that grows and stops the message list at the height of its own
   messages.
-- The room header's member-list button sits beside the pins button in text rooms
+- The room header's member-list button sits beside the pins button in text channels
   only, and the panel starts open. It is one choice for every channel, kept on
-  the device and never sent to the server. A voice room keeps the panel closed
+  the device and never sent to the server. A voice channel keeps the panel closed
   and draws no button. Under 900px the choice does nothing: members open from
   the top bar's drawer.
 - Keep the pins entry point available in the text-room viewport's compact
@@ -1095,7 +1096,7 @@ tests complement that check; they do not replace it for geometry-sensitive UI.
 - Clicking focused stage video returns to the participant grid; clicking
   fullscreen video exits fullscreen while retaining the stage. Fullscreen and
   screen-volume controls retain their own actions. Unwatched screen thumbnails
-  use neutral CSS blur and Watch; watched boxes show clear live video without
+  use neutral CSS blur and Watch; watched tiles show clear live video without
   a central share icon. Participant captions show mute/deafen only; the screen
   tile owns the share indicator.
 - The dock avatar's account card owns Settings and Owner panel navigation. Do not duplicate

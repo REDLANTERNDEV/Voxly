@@ -1,10 +1,9 @@
 /**
  * What the voice path is actually doing, measured on the media itself.
  *
- * The signal next to the controls reports the Socket.IO round trip to the
- * signalling server. That number is green whenever chat works — which is most
- * of the time somebody is complaining about voice — so "my ping is fine" has
- * never been evidence about the call. Voice travels peer to peer over UDP and
+ * The Socket.IO round trip to the signalling server is fine whenever chat works
+ * — which is most of the time somebody is complaining about voice — so it has
+ * never been evidence about the call, and no member is shown it. Voice travels peer to peer over UDP and
  * is judged by entirely different quantities.
  *
  * The receiving decoder already keeps them, and each one corresponds to

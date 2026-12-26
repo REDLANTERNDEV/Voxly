@@ -19,7 +19,7 @@ export type CallControlsProps = Pick<
   Pick<ShellActions, "onLeaveVoice" | "onToggleControl">;
 
 /**
- * Microphone and headset. The account card keeps these beside the member's name
+ * Microphone and headset. The dock keeps these beside the member's name
  * through the whole call, and the full set below includes them, so a lock or an
  * owner's mute cannot show in only one.
  */
