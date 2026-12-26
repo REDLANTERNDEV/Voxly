@@ -53,9 +53,9 @@ import {
  * nothing is queued. Before either, there is nothing to pause, skip or resume,
  * and a button that did nothing would be indistinguishable from a broken one.
  *
- * It owns no scroll region. The call surface is the sole scroll owner, so the
- * Queue grows the page rather than becoming a little window of its own, and the
- * screen-share stage above it is never squeezed to make room.
+ * It owns no scroll region. The Music window around it is the sole scroll
+ * owner, so the Queue grows the window rather than becoming a smaller one of
+ * its own, and nothing here takes room from the call.
  */
 export function MusicPanel({
   members,
@@ -206,7 +206,11 @@ export function MusicPanel({
         // dialogs here already give. On the panel rather than on the list
         // itself, because the field is where a member goes to ask a different
         // question and Escape has to reach them there too.
-        if (event.key === "Escape" && results.length > 0) dismissResults();
+        if (event.key === "Escape" && results.length > 0) {
+          // Only the list: the window around it closes on the next one.
+          event.stopPropagation();
+          dismissResults();
+        }
       }}
     >
       <header className="compact-section-head music-accessible-heading">

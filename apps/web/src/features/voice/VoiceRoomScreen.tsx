@@ -1,11 +1,10 @@
 import type { VisualTarget } from "@voxly/shared";
 import type { TranslationKey } from "../../lib/i18n.js";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { serverPath } from "../../app/navigation.js";
 import { initial, presenceFromUser } from "../../app/presentation.js";
 import type { LiveWatchRequest, ShellActions, ShellModel, VoiceChromeModel } from "../../app/types.js";
+import { ChevronIcon, UsersIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
-import { resolveRememberedRoom } from "../../lib/channelState.js";
 import { isViewingOwnCall } from "../../lib/viewedCall.js";
 import { connectionStatusFor } from "../../lib/voiceNegotiation.js";
 import { visualTargetKey } from "../../lib/voiceResume.js";
@@ -18,7 +17,6 @@ import { StreamTile } from "./StreamTile.js";
 import { useCallScene } from "./useCallScene.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { DEFAULT_VOLUME_PERCENT } from "../../lib/voiceVolume.js";
-import { MusicPanel } from "./MusicPanel.js";
 import { RemoteAudio, RemoteVideo, VoiceStatusBadges, type StageSource } from "./VoicePresentation.js";
 
 type VoiceRoomProps = Pick<
@@ -27,9 +25,7 @@ type VoiceRoomProps = Pick<
   | "currentNickname"
   | "route"
   | "activeServerId"
-  | "rooms"
   | "socketState"
-  | "roomHistory"
   | "t"
   | "currentRoom"
   | "screenConnectionWarnings"
@@ -44,7 +40,6 @@ type VoiceRoomProps = Pick<
     | "controls"
     | "visualTargets"
     | "voiceSnapshots"
-    | "musicQueues"
     | "remoteStreams"
     | "peerConnectionStates"
     | "screenPlaybackStates"
@@ -56,7 +51,6 @@ type VoiceRoomProps = Pick<
   > &
   Pick<
     ShellActions,
-    | "onNavigate"
     | "onJoinVoice"
     | "onWatchLive"
     | "onLiveWatchHandled"
@@ -64,7 +58,6 @@ type VoiceRoomProps = Pick<
     | "onSetVisualSubscriptions"
     | "onMemberVolumeChange"
     | "onScreenVolumeChange"
-    | "onMusicControl"
     | "onScreenPlaybackReady"
     | "onRetryScreenPlayback"
   >;
@@ -77,7 +70,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   const suppressedRef = useRef(suppressedKeys);
   suppressedRef.current = suppressedKeys;
   const [focusedSourceKey, setFocusedSourceKey] = useState<string | null>(null);
-  const [peopleHidden, setPeopleHidden] = useState(false);
+  const [windowPeopleHidden, setWindowPeopleHidden] = useState(false);
   const [stageStatus, setStageStatus] = useState("");
   const [selectionPending, setSelectionPending] = useState(false);
   const selectionPendingRef = useRef(false);
@@ -172,6 +165,11 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   const focusedSource = stageSources.find((source) => source.key === focusedSourceKey) ?? null;
   const hasOtherStreams = visualSources.some((source) => source.kind === "screen" && source.key !== focusedSource?.key);
   const scene = useCallScene(Boolean(focusedSource));
+  const peopleHidden = scene.fullscreen ? !scene.fullscreenPeople : windowPeopleHidden;
+  const togglePeople = () => {
+    if (scene.fullscreen) scene.setFullscreenPeople(peopleHidden);
+    else setWindowPeopleHidden(!peopleHidden);
+  };
   // Notifications are drawn on the page that fullscreen covers, so an error
   // raised since it opened is repeated inside it.
   const seenErrorRevision = useRef(props.voiceErrorRevision);
@@ -183,7 +181,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   // Both, so an older stage message cannot hide a microphone that just failed.
   const sceneStatus = [coveredError, stageStatus].filter(Boolean).join(" ");
   const hasVoiceActivity = Boolean(props.activeVoiceRoomId || snapshotMembers.length > 0);
-  const targetTextRoom = resolveRememberedRoom(props.rooms.text, props.roomHistory[props.activeServerId]?.text);
 
   const selectionGeneration = useRef(0);
   const latestSelection = useRef({ targets: props.visualTargets, clear: props.onSetVisualSubscriptions });
@@ -227,7 +224,8 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   // The enlarged tile comes first, so a member who scrolled down to press Watch
   // would otherwise be left looking at the tiles beneath it.
   useEffect(() => {
-    if (focusedKey) tileButtons.current.get(focusedKey)?.closest("li")?.scrollIntoView({ block: "start" });
+    // The panel alone: scrollIntoView would move the page around it as well.
+    if (focusedKey) tileButtons.current.get(focusedKey)?.closest(".call-surface")?.scrollTo({ top: 0 });
   }, [focusedKey]);
 
   const updateRemoteSelection = async (targets: VisualTarget[], focusKey: string | null) => {
@@ -447,6 +445,23 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
       <CallControls {...props} />
     </div>
   ) : null;
+  // Hiding takes the whole row, so a stream that is in it is named here.
+  const hiddenStream = peopleHidden && hasOtherStreams;
+  const peopleLabel = props.t(peopleHidden ? "voice.showPeople" : "voice.hidePeople");
+  const peopleToggle = (
+    <button
+      className="people-toggle"
+      type="button"
+      aria-label={hiddenStream ? `${peopleLabel}, ${props.t("common.live")}` : peopleLabel}
+      title={peopleLabel}
+      onClick={togglePeople}
+    >
+      <ChevronIcon direction={peopleHidden ? "up" : "down"} />
+      <UsersIcon />
+      <span>{connectedCount}</span>
+      {hiddenStream ? <span className="stream-tile-badge is-live">{props.t("common.live")}</span> : null}
+    </button>
+  );
   const renderStream = (source: StageSource) => {
     const selected = selectedKeys.has(source.key);
     const enlarged = source.key === focusedSource?.key;
@@ -463,7 +478,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
           }
           enlarged={enlarged}
           fullscreen={enlarged && scene.fullscreen}
-          peopleHidden={peopleHidden}
           disabled={
             // Shrinking a screen, or leaving fullscreen, asks the server for nothing.
             enlarged
@@ -490,9 +504,9 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
             if (source.stream) props.onScreenVolumeChange(source.stream.id, value);
           }}
           onToggleFullscreen={scene.toggleFullscreen}
-          onTogglePeople={() => setPeopleHidden((hidden) => !hidden)}
           t={props.t}
         />
+        {enlarged ? peopleToggle : null}
       </li>
     );
   };
@@ -503,12 +517,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
         title={props.currentRoom?.name ?? props.t("room.lobbyVoice")}
         subtitle={props.t("common.connected", { count: connectedCount })}
         kind="voice"
-        actionLabel={targetTextRoom ? props.t("room.openChannel", { channel: targetTextRoom.name }) : undefined}
-        onAction={
-          targetTextRoom
-            ? () => props.onNavigate(serverPath(props.activeServerId, "text", targetTextRoom.id))
-            : undefined
-        }
       />
       {hasVoiceActivity ? (
         <section className="call-surface voice-control-room" aria-label={props.t("room.voiceRooms")}>
@@ -530,7 +538,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
             ))}
           <section
             ref={scene.sceneRef}
-            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""} ${hasOtherStreams ? "has-other-streams" : ""} ${scene.fullscreen ? "is-fullscreen" : ""}`}
+            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""} ${scene.fullscreen ? "is-fullscreen" : ""}`}
             aria-label={focusedSource ? props.t("voice.stage") : undefined}
             onPointerMove={focusedSource ? scene.wake : undefined}
             onPointerDown={focusedSource ? scene.wake : undefined}
@@ -575,7 +583,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                             {camera.stream ? (
                               <RemoteVideo stream={camera.stream} muted />
                             ) : (
-                              <span className="call-avatar" aria-hidden="true">
+                              <span className="avatar call-avatar" aria-hidden="true">
                                 {initial(participant.nickname)}
                               </span>
                             )}
@@ -586,7 +594,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                           </button>
                         ) : (
                           <>
-                            <span className="call-avatar" aria-hidden="true">
+                            <span className="avatar call-avatar" aria-hidden="true">
                               {initial(participant.nickname)}
                             </span>
                             <span className="voice-tile-caption">
@@ -611,17 +619,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
               </p>
             ) : null}
           </section>
-
-          {inViewedVoiceRoom ? (
-            <MusicPanel
-              members={snapshotMembers}
-              queues={props.musicQueues}
-              roomId={viewedRoomId ?? null}
-              connected={props.socketState === "live"}
-              onMusicControl={props.onMusicControl}
-              t={props.t}
-            />
-          ) : null}
         </section>
       ) : (
         <section className="call-surface">

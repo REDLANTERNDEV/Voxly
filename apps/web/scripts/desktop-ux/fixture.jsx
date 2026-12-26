@@ -199,6 +199,8 @@ function Qa() {
         clearPeers: []
       },
       voiceSnapshots: {},
+      musicQueues: {},
+      onMusicControl: async () => ({ ok: false, error: "no_music_bot" }),
       channelsByServer: { "fixture-server": { rooms: rooms.voice, categories: [], uncategorizedPosition: 0 } },
       serverAnswering: true,
       callStarts: {},

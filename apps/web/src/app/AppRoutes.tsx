@@ -354,13 +354,11 @@ export function AppRoutes({
           currentNickname={shellProps.currentNickname}
           route={shellProps.route}
           activeServerId={shellProps.activeServerId}
-          rooms={shellProps.rooms}
           socketState={shellProps.socketState}
           activeVoiceRoomId={shellProps.activeVoiceRoomId}
           controls={shellProps.controls}
           visualTargets={shellProps.visualTargets}
           voiceSnapshots={shellProps.voiceSnapshots}
-          musicQueues={shellProps.musicQueues}
           remoteStreams={shellProps.remoteStreams}
           peerConnectionStates={shellProps.peerConnectionStates}
           screenPlaybackStates={shellProps.screenPlaybackStates}
@@ -369,18 +367,15 @@ export function AppRoutes({
           localPreviews={shellProps.localPreviews}
           memberVolumes={shellProps.memberVolumes}
           screenVolumes={shellProps.screenVolumes}
-          roomHistory={shellProps.roomHistory}
           pendingLiveWatch={shellProps.pendingLiveWatch}
           audioLevels={shellProps.audioLevels}
           t={shellProps.t}
           currentRoom={shellProps.currentRoom}
-          onNavigate={shellProps.onNavigate}
           onJoinVoice={shellProps.onJoinVoice}
           onWatchLive={shellProps.onWatchLive}
           onLiveWatchHandled={shellProps.onLiveWatchHandled}
           onRequestVoiceSnapshot={shellProps.onRequestVoiceSnapshot}
           onSetVisualSubscriptions={shellProps.onSetVisualSubscriptions}
-          onMusicControl={shellProps.onMusicControl}
           onMemberVolumeChange={shellProps.onMemberVolumeChange}
           onScreenVolumeChange={shellProps.onScreenVolumeChange}
         />
@@ -420,10 +415,6 @@ export function AppRoutes({
         externalPreviews={shellProps.externalPreviews}
         t={shellProps.t}
         currentRoom={shellProps.currentRoom}
-        rooms={shellProps.rooms}
-        roomHistory={shellProps.roomHistory}
-        activeServerId={shellProps.activeServerId}
-        onNavigate={shellProps.onNavigate}
         messages={messages ?? []}
         historyLoading={messages === undefined}
         outbox={textRoomOutbox}

@@ -27,7 +27,6 @@ function render(source: Partial<StageSource>, props: Partial<Parameters<typeof S
       watched
       enlarged={false}
       fullscreen={false}
-      peopleHidden={false}
       disabled={false}
       retryDisabled={false}
       media={undefined}
@@ -37,7 +36,6 @@ function render(source: Partial<StageSource>, props: Partial<Parameters<typeof S
       onUnwatch={() => {}}
       onVolume={() => {}}
       onToggleFullscreen={() => {}}
-      onTogglePeople={() => {}}
       t={(key, values) => translate("en", key, values)}
       {...props}
     />
@@ -61,16 +59,15 @@ describe("stream tile", () => {
       assert.match(html, />LIVE</);
       assert.match(html, /Stream options — Alex/);
     }
-    assert.doesNotMatch(small, /Fullscreen|Hide people|Stream volume/);
+    assert.doesNotMatch(small, /Fullscreen|Stream volume/);
     assert.match(large, /Fullscreen/);
-    assert.match(large, /Hide people/);
     assert.match(large, /Stream volume/);
   });
 
   it("offers no fullscreen control where the browser has none to give", () => {
     const html = render({}, { enlarged: true, onToggleFullscreen: undefined });
     assert.doesNotMatch(html, /Fullscreen/);
-    assert.match(html, /Hide people/);
+    assert.match(html, /Stream options/);
   });
 
   it("offers Retry as its own button, so a failed stream can still be shrunk", () => {

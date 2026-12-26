@@ -11,11 +11,10 @@ import type { ConnectionHealth } from "../../lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../../lib/useVoiceQuality.js";
 import { selfPresenceState } from "../../lib/presenceChoice.js";
 import { AccountCard } from "./AccountCard.js";
-import { CallControls, VoiceToggles } from "./CallControls.js";
+import { CallControls, LeaveButton, VoiceToggles } from "./CallControls.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import { heldRoles } from "../../lib/roles.js";
 import { channelName } from "../../lib/serverChannels.js";
-import { isViewingOwnCall } from "../../lib/viewedCall.js";
 type VoiceDockProps = Pick<
   ShellModel,
   | "activeServerId"
@@ -56,7 +55,7 @@ type VoiceDockProps = Pick<
 
 /**
  * The dock at the foot of the channel list: the call it is in, the
- * call's buttons while another channel is on screen, and who you are. On a
+ * call's buttons whatever channel is on screen, and who you are. On a
  * narrow screen the same markup is the bottom call bar and the drawer's status.
  */
 export function VoiceDock(props: VoiceDockProps) {
@@ -75,14 +74,6 @@ export function VoiceDock(props: VoiceDockProps) {
         )
       }
     : null;
-  const viewedVoiceRoomId = props.route.name === "voice" ? (props.currentRoom?.id ?? props.route.roomId) : null;
-  // The call area draws the buttons there; only a wide screen hides these.
-  const callOnScreen = isViewingOwnCall(
-    viewedVoiceRoomId,
-    props.activeVoiceRoomId,
-    viewedVoiceRoomId ? props.voiceSnapshots[viewedVoiceRoomId] : undefined,
-    props.user.id
-  );
   const canJoinCurrentVoice = !props.activeVoiceRoomId && props.route.name === "voice";
   return (
     <footer className={`voice-dock ${props.surface === "drawer" ? "drawer-voice-status" : ""}`}>
@@ -93,6 +84,7 @@ export function VoiceDock(props: VoiceDockProps) {
           quality={props.voiceQuality}
           call={call}
           surface={props.surface ?? "dock"}
+          onLeaveVoice={props.onLeaveVoice}
           t={props.t}
         />
         {props.microphoneHealthWarning ? (
@@ -105,9 +97,7 @@ export function VoiceDock(props: VoiceDockProps) {
         ) : null}
         <ApplicationUpdateStatus t={props.t} />
       </div>
-      <div
-        className={`dock-controls ${canJoinCurrentVoice ? "is-join-only" : ""} ${callOnScreen ? "is-on-stage" : ""}`}
-      >
+      <div className={`dock-controls ${canJoinCurrentVoice ? "is-join-only" : ""}`}>
         {canJoinCurrentVoice ? (
           <button
             className="btn btn-primary"
@@ -197,11 +187,13 @@ export function ConnectionSignal({
   quality,
   call,
   surface,
+  onLeaveVoice,
   t
 }: Pick<ShellModel, "socketState" | "serverAnswering"> & {
   quality: VoiceQuality;
   call: CallPlace | null;
   surface: "dock" | "drawer";
+  onLeaveVoice: () => void;
   t: Translate;
 }) {
   const signal = voiceSignalPresentation({ socketState, serverAnswering }, quality, call, t);
@@ -212,7 +204,7 @@ export function ConnectionSignal({
         {signal?.value}
       </span>
       {signal && call ? (
-        <CallConnection signal={signal} roomName={call.roomName} surface={surface} t={t} />
+        <CallConnection signal={signal} roomName={call.roomName} surface={surface} onLeaveVoice={onLeaveVoice} t={t} />
       ) : signal ? (
         <div className="dock-connection dock-notice">
           <span className={`connection-signal is-${signal.tone}`} aria-hidden="true">
@@ -243,11 +235,13 @@ function CallConnection({
   signal,
   roomName,
   surface,
+  onLeaveVoice,
   t
 }: {
   signal: NonNullable<ReturnType<typeof voiceSignalPresentation>>;
   roomName: string;
   surface: "dock" | "drawer";
+  onLeaveVoice: () => void;
   t: Translate;
 }) {
   const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
@@ -298,6 +292,7 @@ function CallConnection({
           <VoiceConnectionDetail detail={signal.detail} t={t} />
         </ContextMenu>
       ) : null}
+      {surface === "dock" ? <LeaveButton t={t} onLeaveVoice={onLeaveVoice} /> : null}
     </div>
   );
 }

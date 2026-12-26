@@ -23,7 +23,7 @@ const publisher = {
   mediaInstanceId: "publisher-instance"
 };
 const stream = { id: "screen", getAudioTracks: () => [] } as unknown as MediaStream;
-it("renders no video, stage, speaking activity, or Music panel outside the channel even with stale streams", () => {
+it("renders no video, stage, speaking activity, or call buttons outside the channel even with stale streams", () => {
   const html = renderToStaticMarkup(
     <VoiceRoomScreen
       screenConnectionWarnings={{}}
@@ -39,14 +39,12 @@ it("renders no video, stage, speaking activity, or Music panel outside the chann
       currentNickname="Self"
       route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
       activeServerId="server"
-      rooms={{ text: [], voice: [room] }}
       currentRoom={room}
       socketState="live"
       activeVoiceRoomId="elsewhere"
       controls={createInitialVoiceControls()}
       visualTargets={[{ publisherUserId: "publisher", kind: "screen" }]}
       voiceSnapshots={{ voice: { roomId: "voice", viewerInVoiceRoom: false, members: [publisher] } }}
-      musicQueues={{}}
       remoteStreams={[
         { userId: "publisher", kind: "screen", stream },
         { userId: "publisher", kind: "camera", stream }
@@ -55,11 +53,9 @@ it("renders no video, stage, speaking activity, or Music panel outside the chann
       localPreviews={[]}
       memberVolumes={{}}
       screenVolumes={{}}
-      roomHistory={{}}
       pendingLiveWatch={null}
       audioLevels={{ input: 100, output: 100 }}
       t={(key, values) => translate("en", key, values)}
-      onNavigate={() => {}}
       onJoinVoice={async () => false}
       onWatchLive={() => {}}
       onLiveWatchHandled={() => {}}
@@ -67,10 +63,9 @@ it("renders no video, stage, speaking activity, or Music panel outside the chann
       onSetVisualSubscriptions={async () => ({ ok: true, targets: [] })}
       onMemberVolumeChange={() => {}}
       onScreenVolumeChange={() => {}}
-      onMusicControl={async () => ({ ok: false, error: "not_in_voice_room" })}
     />
   );
-  assert.doesNotMatch(html, /<video|is-enlarged|call-bar|is-speaking|music-panel/);
+  assert.doesNotMatch(html, /<video|is-enlarged|call-bar|is-speaking|people-toggle/);
   assert.match(html, /Watch stream/);
   assert.match(html, /stream-unwatched-background/);
 });
@@ -92,7 +87,6 @@ it("shows Connecting on first screen Watch even when the existing voice peer is 
         currentNickname="Self"
         route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
         activeServerId="server"
-        rooms={{ text: [], voice: [room] }}
         currentRoom={room}
         socketState="live"
         activeVoiceRoomId="voice"
@@ -113,18 +107,15 @@ it("shows Connecting on first screen Watch even when the existing voice peer is 
             ]
           }
         }}
-        musicQueues={{}}
         remoteStreams={[]}
         peerConnectionStates={{ publisher: "reconnecting" }}
         screenPlaybackStates={{}}
         localPreviews={[]}
         memberVolumes={{}}
         screenVolumes={{}}
-        roomHistory={{}}
         pendingLiveWatch={null}
         audioLevels={{ input: 100, output: 100 }}
         t={(key, values) => translate(language, key, values)}
-        onNavigate={() => {}}
         onJoinVoice={async () => false}
         onWatchLive={() => {}}
         onLiveWatchHandled={() => {}}
@@ -132,7 +123,6 @@ it("shows Connecting on first screen Watch even when the existing voice peer is 
         onSetVisualSubscriptions={async () => ({ ok: true, targets: [] })}
         onMemberVolumeChange={() => {}}
         onScreenVolumeChange={() => {}}
-        onMusicControl={async () => ({ ok: false, error: "not_in_voice_room" })}
       />
     );
     // Nothing is enlarged yet, so the one set of call buttons is under the tiles.

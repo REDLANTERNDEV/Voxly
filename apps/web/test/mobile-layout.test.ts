@@ -71,7 +71,7 @@ describe("narrow layout", () => {
       /className="btn\s+btn-primary\s+composer-send"[^>]*aria-label=/
     );
     assert.match(
-      declaration("VoiceDock", "ConnectionSignal"),
+      readFileSync("src/components/shell/CallControls.tsx", "utf8"),
       /className="btn\s+btn-danger\s+dock-leave"[^>]*aria-label=/
     );
     // The Owner panel row moved into the account card and keeps its name there.

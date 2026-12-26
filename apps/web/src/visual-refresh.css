@@ -962,7 +962,6 @@ select {
 
 /* Voice, screen share and Music */
 .voice-control-room {
-  align-content: start;
   display: grid;
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);
@@ -1780,18 +1779,27 @@ select {
     flex: 1 1 0;
     min-height: 44px;
   }
-  /* The microphone and headset are beside the name, and the call area has the
-     rest while it is on screen. */
-  .voice-dock > .dock-controls > .call-toggles,
-  .voice-dock > .dock-controls:is(:empty, .is-on-stage) {
+  /* The microphone and headset are beside the name, and Leave is beside the
+     connection. */
+  .voice-dock > .dock-controls > :is(.call-toggles, .dock-leave),
+  .voice-dock > .dock-controls:empty {
     display: none;
+  }
+  .dock-connection > .dock-leave {
+    border-radius: 10px;
+    flex: none;
+    height: 36px;
+    margin-left: auto;
+    min-height: 36px;
+    min-width: 44px;
+    width: 44px;
   }
   .voice-dock > .dock-self {
     gap: 4px;
     position: relative;
   }
   .voice-dock:has(.dock-room > .dock-notice) > .dock-self,
-  .voice-dock:has(> .dock-controls:not(:empty, .is-on-stage)) > .dock-self {
+  .voice-dock:has(> .dock-controls:not(:empty)) > .dock-self {
     border-top: 1px solid var(--rail-border);
     padding-top: 8px;
   }
@@ -1850,11 +1858,7 @@ select {
   height: 17px;
   width: 17px;
 }
-/* Both side panels are open beside a narrow header: the link keeps its mark. */
 @media (min-width: 901px) and (max-width: 1180px) {
-  .app-shell:not(.is-voice-stage, .is-members-hidden) .room-action-link > span {
-    display: none;
-  }
   .room-header .room-actions {
     flex-wrap: nowrap;
   }
@@ -2113,15 +2117,11 @@ select {
   min-height: 140px;
   border-radius: inherit;
 }
+/* The app's own avatar, larger. */
 .stage-member-actions .call-avatar {
   width: 72px;
   height: 72px;
   font-size: 28px;
-  border-radius: 50%;
-  background: var(--selected-fill);
-  color: var(--fg);
-  display: grid;
-  place-items: center;
 }
 .voice-tile-grid video {
   width: 100%;
@@ -4950,6 +4950,10 @@ select {
 .call-scene .voice-stream-tile {
   border-color: transparent;
 }
+/* Darker than the avatar on it, as every surface behind one is. */
+.call-scene .voice-person-tile {
+  background: var(--surface);
+}
 .call-scene .voice-stream-tile {
   background: var(--scene);
 }
@@ -5142,8 +5146,35 @@ select {
   }
 }
 
-/* Enlarged: one stream across the top, everybody else in a row beneath. */
+/* The call area fills the panel, so nothing is left over around it. */
+.call-surface.voice-control-room {
+  align-content: stretch;
+  container: call-surface / size;
+  grid-template-rows: minmax(max-content, 1fr);
+}
+.call-scene {
+  align-content: start;
+  grid-template-rows: 1fr;
+}
+/* Rows keep their gap, in the middle of whatever height is left. */
+.call-scene .voice-tile-grid {
+  align-content: safe center;
+}
+
+/* Enlarged: one stream across the top, everybody else in a row beneath. The
+   picture takes the height the row leaves: `--stage-rest` is what is not
+   picture, and `--stage-foot` is what is drawn over its foot. */
+.call-scene.is-enlarged {
+  --stage-foot: 0px;
+  --stage-rest: 176px;
+  --toggle: 28px;
+}
+.call-scene.is-people-hidden {
+  --stage-foot: calc(var(--toggle) + 4px);
+  --stage-rest: 26px;
+}
 .call-scene.is-enlarged .voice-tile-grid {
+  align-content: start;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -5156,16 +5187,61 @@ select {
   width: min(176px, calc(50% - 4px));
 }
 .call-scene.is-enlarged .voice-tile-grid > li.is-enlarged {
-  aspect-ratio: 16 / 9;
+  aspect-ratio: auto;
   flex-basis: 100%;
-  /* Scrolled into view when it opens, with the call area's own edge above it. */
-  scroll-margin-top: 40px;
-  /* Leaves the people row on screen beneath it. */
-  max-height: clamp(220px, 100dvh - 244px, 680px);
+  height: max(220px, 100cqb - var(--stage-rest));
+  /* The people button's place, between the picture and the row. */
+  margin-bottom: var(--toggle);
   width: 100%;
 }
-.call-scene.is-people-hidden:not(.has-other-streams) .voice-tile-grid > li.is-enlarged {
-  max-height: clamp(220px, 100dvh - 124px, 800px);
+.call-scene.is-people-hidden .voice-tile-grid > li.is-enlarged {
+  margin-bottom: 0;
+}
+/* The space beside a picture of another shape is the call area's, not a frame. */
+.call-scene:not(:fullscreen) > .voice-tile-grid > li.is-enlarged,
+.call-scene:not(:fullscreen) > .voice-tile-grid > li.is-enlarged .call-video {
+  background: var(--bg);
+}
+.people-toggle {
+  align-items: center;
+  background: var(--surface-2);
+  border: 0;
+  border-radius: 999px;
+  color: #ffffff;
+  cursor: pointer;
+  display: flex;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  gap: 5px;
+  height: var(--toggle);
+  justify-content: center;
+  left: 50%;
+  min-width: 64px;
+  padding: 0 12px;
+  position: absolute;
+  top: calc(100% + 4px);
+  transform: translateX(-50%);
+  transition: opacity 160ms ease;
+  z-index: 2;
+}
+.call-scene.is-enlarged .people-toggle:hover {
+  background: var(--selected-fill);
+}
+.people-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.people-toggle .ui-icon {
+  color: inherit;
+  height: 16px;
+  opacity: 1;
+  width: 16px;
+}
+.call-scene:is(.is-people-hidden, :fullscreen) .people-toggle {
+  background: var(--tile-pill);
+  bottom: calc(var(--stage-foot) - var(--toggle) + 4px);
+  top: auto;
 }
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) :is(.stage-member-actions, .voice-stream-watch) {
   min-height: 0;
@@ -5181,8 +5257,7 @@ select {
   font-size: 12px;
   padding: 6px 10px;
 }
-/* Another stream stays: hidden, nothing would say that it had started. */
-.call-scene.is-people-hidden .voice-tile-grid > .voice-person-tile {
+.call-scene.is-people-hidden .voice-tile-grid > li:not(.is-enlarged) {
   display: none;
 }
 .voice-stream-tile.is-enlarged .stream-tile-badges,
@@ -5194,7 +5269,7 @@ select {
   top: 12px;
 }
 .voice-stream-tile.is-enlarged .stream-tile-footer {
-  bottom: 12px;
+  bottom: calc(var(--stage-foot) + 12px);
 }
 .voice-stream-tile.is-enlarged .stream-tile-badge,
 .voice-stream-tile.is-enlarged .stream-tile-footer,
@@ -5208,6 +5283,13 @@ select {
   .call-scene.is-idle:not(:has(:focus-visible, [aria-expanded="true"], details[open]))
     .voice-stream-tile.is-enlarged
     :is(.stream-tile-badge, .stream-tile-footer) {
+    opacity: 0;
+  }
+  /* Only over the picture: beside the row it covers nothing. */
+  .call-scene.is-idle:is(.is-people-hidden, :fullscreen):not(
+      :has(:focus-visible, [aria-expanded="true"], details[open])
+    )
+    :is(.people-toggle, .voice-tile-grid > li:not(.is-enlarged)) {
     opacity: 0;
   }
   .call-scene.is-idle:fullscreen,
@@ -5258,6 +5340,21 @@ select {
   height: 24px;
   width: 24px;
 }
+.music-button.is-playing {
+  color: var(--success);
+}
+
+/* The window is the surface, and its heading is the panel's. */
+.chat-dialog:has(> .music-panel) {
+  width: min(560px, 100%);
+}
+.chat-dialog > .music-panel {
+  background: none;
+  border: 0;
+  margin: 0;
+  max-width: none;
+  padding: 4px 0 0;
+}
 
 /* Fullscreen is edge-to-edge picture: any seam reads as a frame around it. */
 .call-scene:fullscreen {
@@ -5269,16 +5366,46 @@ select {
   overflow-y: auto;
   padding: 0;
 }
+/* The picture is the whole screen, and the row is drawn over its foot. One line
+   of it, scrolling sideways, so a crowd cannot cover the picture. */
+.call-scene:fullscreen {
+  --stage-foot: calc(var(--toggle) + 126px);
+}
+.call-scene.is-people-hidden:fullscreen {
+  --stage-foot: calc(var(--toggle) + 4px);
+}
+.call-scene:fullscreen .voice-tile-grid {
+  bottom: 0;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  left: 0;
+  overflow-x: auto;
+  padding: 8px;
+  pointer-events: none;
+  position: fixed;
+  right: 0;
+}
+.call-scene:fullscreen .voice-tile-grid > li {
+  pointer-events: auto;
+  transition: opacity 160ms ease;
+  width: 176px;
+  z-index: 1;
+}
 .call-scene:fullscreen .voice-tile-grid > li.is-enlarged {
-  aspect-ratio: auto;
   border: 0;
   border-radius: 0;
-  height: calc(100dvh - 126px);
-  max-height: none;
-}
-.call-scene:fullscreen .voice-tile-grid > li.is-enlarged:only-child,
-.call-scene.is-people-hidden:not(.has-other-streams):fullscreen .voice-tile-grid > li.is-enlarged {
   height: 100dvh;
+  inset: 0;
+  margin: 0;
+  position: fixed;
+  width: 100%;
+  z-index: 0;
+}
+/* Its own surface, or a dialog opened from fullscreen would inherit the hidden
+   pointer of a resting picture. */
+.call-scene > [data-floating-ui-portal] {
+  cursor: auto;
+  position: absolute;
 }
 /* Name, call buttons, then the stream's own controls. Two rows where the
    picture, not the window, is too narrow for all three. */
@@ -5295,6 +5422,15 @@ select {
 }
 .voice-stream-tile.is-enlarged .stream-tile-controls {
   justify-self: end;
+}
+@container stream-tile (max-width: 400px) {
+  .call-bar-controls {
+    gap: 4px;
+  }
+  .call-bar-controls :is(.control-icon, .dock-leave) {
+    min-width: 0;
+    width: 40px;
+  }
 }
 @container stream-tile (max-width: 760px) {
   .voice-stream-tile.is-enlarged .stream-tile-footer:has(> .call-bar-controls) {
@@ -5318,6 +5454,13 @@ select {
   .stream-tile-notice.is-action {
     min-height: 44px;
   }
+  .call-scene.is-enlarged {
+    --stage-rest: 192px;
+    --toggle: 44px;
+  }
+  .call-scene.is-people-hidden {
+    --stage-rest: 26px;
+  }
 }
 @media (max-width: 900px) {
   .call-scene {
@@ -5333,11 +5476,11 @@ select {
   .call-scene:not(.is-fullscreen) .voice-stream-tile.is-enlarged .stream-tile-footer:has(> .call-bar-controls) {
     display: flex;
   }
-  .call-scene.is-enlarged:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
-    max-height: clamp(220px, 100dvh - 400px, 680px);
-  }
-  .call-scene.is-people-hidden:not(.has-other-streams, :fullscreen) .voice-tile-grid > li.is-enlarged {
-    max-height: clamp(220px, 100dvh - 280px, 800px);
+  /* Taller than the picture would only be black above and below it. */
+  .call-scene:not(.is-people-hidden, :fullscreen) .voice-tile-grid > li.is-enlarged {
+    aspect-ratio: 16 / 9;
+    height: auto;
+    max-height: max(220px, 100cqb - var(--stage-rest));
   }
 }
 @media (max-width: 720px) {
@@ -5353,11 +5496,16 @@ select {
     left: 4px;
     right: 4px;
   }
+  .call-scene .is-enlarged > .stream-actions > .stream-tile-footer {
+    bottom: calc(var(--stage-foot) + 4px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .voice-stream-tile.is-enlarged .stream-tile-badge,
   .voice-stream-tile.is-enlarged .stream-tile-footer,
-  .voice-stream-tile.is-enlarged .stream-tile-controls {
+  .voice-stream-tile.is-enlarged .stream-tile-controls,
+  .call-scene .people-toggle,
+  .call-scene:fullscreen .voice-tile-grid > li {
     transition: none;
   }
 }

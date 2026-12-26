@@ -4,9 +4,8 @@ import type { VoiceSnapshot } from "@voxly/shared";
  * Whether the voice channel on screen is the call this Device is in, as the
  * server's snapshot confirms it.
  *
- * The call area and the dock both ask this one question: the call area
- * draws the call buttons when it is true and the dock draws them when it is
- * not, so two answers would show Leave twice or nowhere.
+ * The call area draws the call buttons, streams and speaking rings only when it
+ * is, and the Music window offers nothing until it is.
  */
 export function isViewingOwnCall(
   viewedRoomId: string | null | undefined,

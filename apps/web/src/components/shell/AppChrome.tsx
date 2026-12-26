@@ -15,6 +15,7 @@ import { channelAudience } from "../../lib/memberDirectory.js";
 import { settingsRequestEvent, type RequestedSettingsSection } from "../../lib/settingsNavigation.js";
 import { ChannelRail } from "./ChannelRail.js";
 import { MemberPanel } from "./MemberPanel.js";
+import { MusicWindow } from "./MusicWindow.js";
 import { ProfileDialog } from "./ProfileDialog.js";
 import { SettingsDialog, type SettingsSection } from "./SettingsDialog.js";
 import type { SidebarActionMenuController } from "./SidebarMenus.js";
@@ -200,230 +201,240 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
           <span>{props.t("common.users")}</span>
         </button>
       </div>
-      <div
-        className={`app-shell ${props.route.name === "voice" ? "is-voice-stage" : ""} ${
-          props.route.name === "text" && !props.memberPanelOpen ? "is-members-hidden" : ""
-        } drawer-${props.drawer ?? "none"}`}
+      <MusicWindow
+        activeVoiceRoomId={props.activeVoiceRoomId}
+        voiceSnapshots={props.voiceSnapshots}
+        musicQueues={props.musicQueues}
+        socketState={props.socketState}
+        user={props.user}
+        onMusicControl={props.onMusicControl}
+        t={props.t}
       >
-        <WorkspaceRail
-          actionMenu={actionMenu}
-          serverNotificationState={props.serverNotificationState}
-          serverNotificationTime={props.serverNotificationTime}
-          serverNotificationError={props.serverNotificationError}
-          onServerNotificationSettingsChange={props.onServerNotificationSettingsChange}
-          activeServerId={props.activeServerId}
-          serverVoiceActivity={serverVoiceActivity}
-          rooms={props.rooms}
-          roomHistory={props.roomHistory}
-          servers={props.servers}
-          t={props.t}
-          onNavigate={props.onNavigate}
-          onSelectServer={async (serverId) => {
-            await props.onSelectServer(serverId);
-            props.onDrawerChange(null);
-            mobileRoomsRef.current?.focus();
-          }}
-          onCloseDrawer={() => {
-            props.onDrawerChange(null);
-            mobileRoomsRef.current?.focus();
-          }}
-          onOpenSettings={() => openSettings()}
-          onServerMenuItem={(serverId, item) => {
-            void runServerMenuItem(serverId, item).catch(() => undefined);
-          }}
-        />
-        <ChannelRail
-          railRequest={railRequest}
-          onRailRequestHandled={clearRailRequest}
-          mobileStatus={
-            <div className="mobile-drawer-status">
-              <VoiceDock
-                {...props}
-                surface="drawer"
-                onOpenSettings={() => openSettings()}
-                onOpenAudioSettings={() => openSettings("audio")}
-                onOpenProfile={openProfile}
-              />
-            </div>
-          }
-          onOpenSettings={() => openSettings()}
-          onToggleControl={props.onToggleControl}
-          micLockedByRoom={props.micLockedByRoom}
-          activeServerId={props.activeServerId}
-          activeVoiceRoomId={props.activeVoiceRoomId}
-          appConfig={props.appConfig}
-          audioDevices={props.audioDevices}
-          audioLevels={props.audioLevels}
-          controls={props.controls}
-          currentNickname={props.currentNickname}
-          language={props.language}
-          memberVolumes={props.memberVolumes}
-          microphoneTestActive={props.microphoneTestActive}
-          microphoneTestError={props.microphoneTestError}
-          noiseSuppression={props.noiseSuppression}
-          noiseSuppressionSupported={props.noiseSuppressionSupported}
-          notificationSounds={props.notificationSounds}
-          rooms={props.rooms}
-          categories={props.categories}
-          uncategorizedPosition={props.uncategorizedPosition}
-          route={props.route}
-          servers={props.servers}
-          socketState={props.socketState}
-          t={props.t}
-          theme={props.theme}
-          roomIndicators={props.roomIndicators}
-          roomNotificationStates={props.roomNotificationStates}
-          serverNotificationTime={props.serverNotificationTime}
-          onRoomNotificationSettingsChange={props.onRoomNotificationSettingsChange}
-          onMarkRoomRead={props.onMarkRoomRead}
-          user={props.user}
-          voiceModeration={props.voiceModeration}
-          voiceSnapshots={props.voiceSnapshots}
-          callStarts={props.callStarts}
-          onCloseAudioSettings={props.onCloseAudioSettings}
-          onCreateRoom={props.onCreateRoom}
-          onCreateCategory={props.onCreateCategory}
-          onRenameCategory={props.onRenameCategory}
-          onDeleteCategory={props.onDeleteCategory}
-          onSaveRoomLayout={props.onSaveRoomLayout}
-          onRenameRoom={props.onRenameRoom}
-          onUpdateRoomAccess={props.onUpdateRoomAccess}
-          serverMembers={props.serverMembers}
-          onDeleteRoom={props.onDeleteRoom}
-          onInputVolumeChange={props.onInputVolumeChange}
-          onJoinVoice={props.onJoinVoice}
-          onLanguageChange={props.onLanguageChange}
-          onMemberVolumeChange={props.onMemberVolumeChange}
-          onNavigate={props.onNavigate}
-          onNoiseSuppressionChange={props.onNoiseSuppressionChange}
-          onNotificationSoundsChange={props.onNotificationSoundsChange}
-          onOutputVolumeChange={props.onOutputVolumeChange}
-          onSelectServer={props.onSelectServer}
-          onThemeChange={props.onThemeChange}
-          onToggleMicrophoneTest={props.onToggleMicrophoneTest}
-          onSetMemberRole={props.onSetMemberRole}
-          serverRoles={props.serverRoles}
-          onMoveMember={props.onMoveMember}
-          onVoiceModeration={props.onVoiceModeration}
-          onWatchLive={props.onWatchLive}
-          actionMenu={actionMenu}
-          onRequestNickname={(member, returnFocus) => setNicknameTarget({ user: member, returnFocus })}
-          onRequestMemberAction={(member, action, roomId) => {
-            closeActionMenu();
-            setPendingMemberAction({ user: member, action, roomId });
-          }}
-        />
-        <StageActionsContext.Provider
-          value={{
-            activeServerId: props.activeServerId,
-            servers: props.servers,
-            serverRoles: props.serverRoles,
-            user: props.user,
-            rooms: props.rooms,
-            memberVolumes: props.memberVolumes,
-            activeVoiceRoomId: props.activeVoiceRoomId,
-            controls: props.controls,
-            micLockedByRoom: props.micLockedByRoom,
-            voiceModeration: props.voiceModeration,
-            socketState: props.socketState,
-            microphoneTestActive: props.microphoneTestActive,
-            t: props.t,
-            onMemberVolumeChange: props.onMemberVolumeChange,
-            onVoiceModeration: props.onVoiceModeration,
-            onSetMemberRole: props.onSetMemberRole,
-            onMoveMember: props.onMoveMember,
-            onToggleControl: props.onToggleControl,
-            actionMenu,
-            onRequestNickname: (member, returnFocus) => setNicknameTarget({ user: member, returnFocus }),
-            onRequestMemberAction: (member, action, roomId) => {
+        <div
+          className={`app-shell ${props.route.name === "voice" ? "is-voice-stage" : ""} ${
+            props.route.name === "text" && !props.memberPanelOpen ? "is-members-hidden" : ""
+          } drawer-${props.drawer ?? "none"}`}
+        >
+          <WorkspaceRail
+            actionMenu={actionMenu}
+            serverNotificationState={props.serverNotificationState}
+            serverNotificationTime={props.serverNotificationTime}
+            serverNotificationError={props.serverNotificationError}
+            onServerNotificationSettingsChange={props.onServerNotificationSettingsChange}
+            activeServerId={props.activeServerId}
+            serverVoiceActivity={serverVoiceActivity}
+            rooms={props.rooms}
+            roomHistory={props.roomHistory}
+            servers={props.servers}
+            t={props.t}
+            onNavigate={props.onNavigate}
+            onSelectServer={async (serverId) => {
+              await props.onSelectServer(serverId);
+              props.onDrawerChange(null);
+              mobileRoomsRef.current?.focus();
+            }}
+            onCloseDrawer={() => {
+              props.onDrawerChange(null);
+              mobileRoomsRef.current?.focus();
+            }}
+            onOpenSettings={() => openSettings()}
+            onServerMenuItem={(serverId, item) => {
+              void runServerMenuItem(serverId, item).catch(() => undefined);
+            }}
+          />
+          <ChannelRail
+            railRequest={railRequest}
+            onRailRequestHandled={clearRailRequest}
+            mobileStatus={
+              <div className="mobile-drawer-status">
+                <VoiceDock
+                  {...props}
+                  surface="drawer"
+                  onOpenSettings={() => openSettings()}
+                  onOpenAudioSettings={() => openSettings("audio")}
+                  onOpenProfile={openProfile}
+                />
+              </div>
+            }
+            onOpenSettings={() => openSettings()}
+            onToggleControl={props.onToggleControl}
+            micLockedByRoom={props.micLockedByRoom}
+            activeServerId={props.activeServerId}
+            activeVoiceRoomId={props.activeVoiceRoomId}
+            appConfig={props.appConfig}
+            audioDevices={props.audioDevices}
+            audioLevels={props.audioLevels}
+            controls={props.controls}
+            currentNickname={props.currentNickname}
+            language={props.language}
+            memberVolumes={props.memberVolumes}
+            microphoneTestActive={props.microphoneTestActive}
+            microphoneTestError={props.microphoneTestError}
+            noiseSuppression={props.noiseSuppression}
+            noiseSuppressionSupported={props.noiseSuppressionSupported}
+            notificationSounds={props.notificationSounds}
+            rooms={props.rooms}
+            categories={props.categories}
+            uncategorizedPosition={props.uncategorizedPosition}
+            route={props.route}
+            servers={props.servers}
+            socketState={props.socketState}
+            t={props.t}
+            theme={props.theme}
+            roomIndicators={props.roomIndicators}
+            roomNotificationStates={props.roomNotificationStates}
+            serverNotificationTime={props.serverNotificationTime}
+            onRoomNotificationSettingsChange={props.onRoomNotificationSettingsChange}
+            onMarkRoomRead={props.onMarkRoomRead}
+            user={props.user}
+            voiceModeration={props.voiceModeration}
+            voiceSnapshots={props.voiceSnapshots}
+            callStarts={props.callStarts}
+            onCloseAudioSettings={props.onCloseAudioSettings}
+            onCreateRoom={props.onCreateRoom}
+            onCreateCategory={props.onCreateCategory}
+            onRenameCategory={props.onRenameCategory}
+            onDeleteCategory={props.onDeleteCategory}
+            onSaveRoomLayout={props.onSaveRoomLayout}
+            onRenameRoom={props.onRenameRoom}
+            onUpdateRoomAccess={props.onUpdateRoomAccess}
+            serverMembers={props.serverMembers}
+            onDeleteRoom={props.onDeleteRoom}
+            onInputVolumeChange={props.onInputVolumeChange}
+            onJoinVoice={props.onJoinVoice}
+            onLanguageChange={props.onLanguageChange}
+            onMemberVolumeChange={props.onMemberVolumeChange}
+            onNavigate={props.onNavigate}
+            onNoiseSuppressionChange={props.onNoiseSuppressionChange}
+            onNotificationSoundsChange={props.onNotificationSoundsChange}
+            onOutputVolumeChange={props.onOutputVolumeChange}
+            onSelectServer={props.onSelectServer}
+            onThemeChange={props.onThemeChange}
+            onToggleMicrophoneTest={props.onToggleMicrophoneTest}
+            onSetMemberRole={props.onSetMemberRole}
+            serverRoles={props.serverRoles}
+            onMoveMember={props.onMoveMember}
+            onVoiceModeration={props.onVoiceModeration}
+            onWatchLive={props.onWatchLive}
+            actionMenu={actionMenu}
+            onRequestNickname={(member, returnFocus) => setNicknameTarget({ user: member, returnFocus })}
+            onRequestMemberAction={(member, action, roomId) => {
               closeActionMenu();
               setPendingMemberAction({ user: member, action, roomId });
+            }}
+          />
+          <StageActionsContext.Provider
+            value={{
+              activeServerId: props.activeServerId,
+              servers: props.servers,
+              serverRoles: props.serverRoles,
+              user: props.user,
+              rooms: props.rooms,
+              memberVolumes: props.memberVolumes,
+              activeVoiceRoomId: props.activeVoiceRoomId,
+              controls: props.controls,
+              micLockedByRoom: props.micLockedByRoom,
+              voiceModeration: props.voiceModeration,
+              socketState: props.socketState,
+              microphoneTestActive: props.microphoneTestActive,
+              t: props.t,
+              onMemberVolumeChange: props.onMemberVolumeChange,
+              onVoiceModeration: props.onVoiceModeration,
+              onSetMemberRole: props.onSetMemberRole,
+              onMoveMember: props.onMoveMember,
+              onToggleControl: props.onToggleControl,
+              actionMenu,
+              onRequestNickname: (member, returnFocus) => setNicknameTarget({ user: member, returnFocus }),
+              onRequestMemberAction: (member, action, roomId) => {
+                closeActionMenu();
+                setPendingMemberAction({ user: member, action, roomId });
+              }
+            }}
+          >
+            {props.children}
+          </StageActionsContext.Provider>
+          <MemberPanel
+            selfVoice={
+              props.activeVoiceRoomId
+                ? {
+                    mic: props.controls.mic.on,
+                    deafen: props.controls.deafen.on,
+                    micEnabled:
+                      !props.micLockedByRoom &&
+                      !props.voiceModeration.muted &&
+                      props.controls.mic.enabled &&
+                      props.socketState === "live",
+                    deafenEnabled:
+                      !props.voiceModeration.deafened &&
+                      props.controls.deafen.enabled &&
+                      !props.microphoneTestActive &&
+                      props.socketState === "live",
+                    onToggle: props.onToggleControl
+                  }
+                : undefined
             }
-          }}
-        >
-          {props.children}
-        </StageActionsContext.Provider>
-        <MemberPanel
-          selfVoice={
-            props.activeVoiceRoomId
-              ? {
-                  mic: props.controls.mic.on,
-                  deafen: props.controls.deafen.on,
-                  micEnabled:
-                    !props.micLockedByRoom &&
-                    !props.voiceModeration.muted &&
-                    props.controls.mic.enabled &&
-                    props.socketState === "live",
-                  deafenEnabled:
-                    !props.voiceModeration.deafened &&
-                    props.controls.deafen.enabled &&
-                    !props.microphoneTestActive &&
-                    props.socketState === "live",
-                  onToggle: props.onToggleControl
-                }
-              : undefined
-          }
-          // A private channel lists only those with access to it (ADR-0037),
-          // and follows its access as the room list refreshes.
-          members={[...channelAudience(props.currentRoom, props.serverMembers, props.serverRoles)]}
-          onlineUsers={[...channelAudience(props.currentRoom, props.onlineUsers, props.serverRoles)]}
-          scopedToChannel={Boolean(props.currentRoom?.isPrivate && props.currentRoom.canEnter)}
-          selfPresence={selfPresence}
-          voiceRooms={props.rooms.voice}
-          voiceSnapshots={props.voiceSnapshots}
-          currentUser={props.user}
-          actor={moderationActor(props)}
-          memberVolumes={props.memberVolumes}
-          onMemberVolumeChange={props.onMemberVolumeChange}
-          onVoiceModeration={props.onVoiceModeration}
-          serverRoles={props.serverRoles}
-          rolesMenuFor={(member) => memberRolesMenu(props, member)}
-          onMoveMember={props.onMoveMember}
-          onRequestNickname={(member, returnFocus) => setNicknameTarget({ user: member, returnFocus })}
-          onRequestMemberAction={(member, action, roomId) => {
-            closeActionMenu();
-            setPendingMemberAction({ user: member, action, roomId });
-          }}
-          actionMenu={actionMenu}
-          t={props.t}
-        />
-        <VoiceDock
-          activeServerId={props.activeServerId}
-          serverRoles={props.serverRoles}
-          activeVoiceRoomId={props.activeVoiceRoomId}
-          channelsByServer={props.channelsByServer}
-          serverAnswering={props.serverAnswering}
-          voiceQuality={props.voiceQuality}
-          voiceSnapshots={props.voiceSnapshots}
-          microphoneHealthWarning={props.microphoneHealthWarning}
-          onOpenAudioSettings={() => openSettings("audio")}
-          onOpenSettings={() => openSettings()}
-          onOpenProfile={openProfile}
-          controls={props.controls}
-          currentNickname={props.currentNickname}
-          currentRoom={props.currentRoom}
-          onlineUsers={props.onlineUsers}
-          serverMembers={props.serverMembers}
-          presenceChoice={props.presenceChoice}
-          language={props.language}
-          timeFormat={props.timeFormat}
-          onPresenceChoiceChange={props.onPresenceChoiceChange}
-          microphoneTestActive={props.microphoneTestActive}
-          route={props.route}
-          rooms={props.rooms}
-          servers={props.servers}
-          socketState={props.socketState}
-          t={props.t}
-          user={props.user}
-          voiceModeration={props.voiceModeration}
-          micLockedByRoom={props.micLockedByRoom}
-          onJoinVoice={props.onJoinVoice}
-          onLeaveVoice={props.onLeaveVoice}
-          onLogout={props.onLogout}
-          onNavigate={props.onNavigate}
-          onToggleControl={props.onToggleControl}
-        />
-      </div>
+            // A private channel lists only those with access to it (ADR-0037),
+            // and follows its access as the room list refreshes.
+            members={[...channelAudience(props.currentRoom, props.serverMembers, props.serverRoles)]}
+            onlineUsers={[...channelAudience(props.currentRoom, props.onlineUsers, props.serverRoles)]}
+            scopedToChannel={Boolean(props.currentRoom?.isPrivate && props.currentRoom.canEnter)}
+            selfPresence={selfPresence}
+            voiceRooms={props.rooms.voice}
+            voiceSnapshots={props.voiceSnapshots}
+            currentUser={props.user}
+            actor={moderationActor(props)}
+            memberVolumes={props.memberVolumes}
+            onMemberVolumeChange={props.onMemberVolumeChange}
+            onVoiceModeration={props.onVoiceModeration}
+            serverRoles={props.serverRoles}
+            rolesMenuFor={(member) => memberRolesMenu(props, member)}
+            onMoveMember={props.onMoveMember}
+            onRequestNickname={(member, returnFocus) => setNicknameTarget({ user: member, returnFocus })}
+            onRequestMemberAction={(member, action, roomId) => {
+              closeActionMenu();
+              setPendingMemberAction({ user: member, action, roomId });
+            }}
+            actionMenu={actionMenu}
+            t={props.t}
+          />
+          <VoiceDock
+            activeServerId={props.activeServerId}
+            serverRoles={props.serverRoles}
+            activeVoiceRoomId={props.activeVoiceRoomId}
+            channelsByServer={props.channelsByServer}
+            serverAnswering={props.serverAnswering}
+            voiceQuality={props.voiceQuality}
+            voiceSnapshots={props.voiceSnapshots}
+            microphoneHealthWarning={props.microphoneHealthWarning}
+            onOpenAudioSettings={() => openSettings("audio")}
+            onOpenSettings={() => openSettings()}
+            onOpenProfile={openProfile}
+            controls={props.controls}
+            currentNickname={props.currentNickname}
+            currentRoom={props.currentRoom}
+            onlineUsers={props.onlineUsers}
+            serverMembers={props.serverMembers}
+            presenceChoice={props.presenceChoice}
+            language={props.language}
+            timeFormat={props.timeFormat}
+            onPresenceChoiceChange={props.onPresenceChoiceChange}
+            microphoneTestActive={props.microphoneTestActive}
+            route={props.route}
+            rooms={props.rooms}
+            servers={props.servers}
+            socketState={props.socketState}
+            t={props.t}
+            user={props.user}
+            voiceModeration={props.voiceModeration}
+            micLockedByRoom={props.micLockedByRoom}
+            onJoinVoice={props.onJoinVoice}
+            onLeaveVoice={props.onLeaveVoice}
+            onLogout={props.onLogout}
+            onNavigate={props.onNavigate}
+            onToggleControl={props.onToggleControl}
+          />
+        </div>
+      </MusicWindow>
       <NotificationViewport
         items={notifications.notifications}
         suspended={settingsOpen || profileOpen}

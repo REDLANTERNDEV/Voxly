@@ -36,7 +36,8 @@ export function ChatDialog({
   const role = useRole(context, { role: "dialog" });
   const { getFloatingProps } = useInteractions([dismiss, role]);
   return (
-    <FloatingPortal>
+    // Fullscreen covers the body, so a dialog opened from it is drawn inside it.
+    <FloatingPortal root={(document.fullscreenElement as HTMLElement | null) ?? undefined}>
       <div
         className="chat-dialog-backdrop"
         onPointerDown={(event) => {

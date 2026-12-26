@@ -10,13 +10,13 @@ const browser = await chromium.launch({
 });
 const enlarged = "li.is-enlarged";
 
-async function open({ width, height, touch = false, query = "", noFullscreen = false }) {
+async function open({ width, height, touch = false, query = "", noFullscreen = false, crowd = true }) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   if (noFullscreen)
     await page.addInitScript(() => Object.defineProperty(Document.prototype, "fullscreenEnabled", { value: false }));
-  await page.goto(base + query);
+  await page.goto((crowd ? base : base.replace("&crowd", "")) + query);
   await page.locator(".voice-tile-grid").waitFor();
   return page;
 }
@@ -46,10 +46,11 @@ const collisions = (page) =>
     const found = [];
     if (document.documentElement.scrollWidth > innerWidth) found.push("page scrolls sideways");
     const parts =
-      ".voice-tile-caption, .stream-tile-badge, .stream-tile-controls, .stream-watch-label, .call-avatar, .sidebar-menu-trigger, .call-bar-controls";
+      ".voice-tile-caption, .stream-tile-badge, .stream-tile-controls, .stream-watch-label, .call-avatar, .sidebar-menu-trigger, .call-bar-controls, .people-toggle";
     for (const tile of document.querySelectorAll(".voice-tile-grid > li")) {
       const frame = tile.getBoundingClientRect();
       const boxes = [...tile.querySelectorAll(parts)]
+        .filter((part) => !part.matches(".people-toggle *"))
         .map((part) => ({ name: part.classList[0], box: part.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && box.height > 0);
       const name = tile.querySelector("strong").textContent;
@@ -58,7 +59,8 @@ const collisions = (page) =>
           box.left < frame.left - 1 ||
           box.right > frame.right + 1 ||
           box.top < frame.top - 1 ||
-          box.bottom > frame.bottom + 1
+          // The people button hangs beneath the picture, beside the row.
+          (part !== "people-toggle" && box.bottom > frame.bottom + 1)
         )
           found.push(`${name}: ${part} leaves its tile`);
         for (const other of boxes.slice(index + 1)) {
@@ -80,8 +82,17 @@ async function checkLayout([width, height, touch]) {
   assert.deepEqual(await collisions(page), [], `${size} enlarged`);
   await fullscreen(page, true);
   assert.deepEqual(await collisions(page), [], `${size} fullscreen`);
-  const picture = await page.locator(enlarged).evaluate((tile) => tile.getBoundingClientRect().height / innerHeight);
-  assert(picture > 0.6, `${size} fullscreen picture fills only ${Math.round(picture * 100)}%`);
+  const fills = () =>
+    page.locator(`${enlarged} video`).evaluate((video) => {
+      const box = video.getBoundingClientRect();
+      return [box.x, box.y, box.width - innerWidth, box.height - innerHeight].map(Math.round);
+    });
+  assert.deepEqual(await fills(), [0, 0, 0, 0], `${size} fullscreen is not the whole screen`);
+  assert.equal(await page.locator(".voice-person-tile:visible").count(), 0, `${size} fullscreen opens with people`);
+  await page.locator(".people-toggle").click();
+  await page.locator(".voice-person-tile").first().waitFor();
+  assert.deepEqual(await fills(), [0, 0, 0, 0], `${size} people take room from the fullscreen picture`);
+  assert.deepEqual(await collisions(page), [], `${size} fullscreen with people`);
   await page.context().close();
 }
 async function checkStopAnother() {
@@ -90,6 +101,7 @@ async function checkStopAnother() {
   await page.locator(`${enlarged} .voice-stream-watch`).click({ position: { x: 20, y: 20 } });
   await watch(page, "Zoë");
   await fullscreen(page, true);
+  await page.locator(".people-toggle").click();
   await page.getByRole("button", { name: "Stream options — Alex" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Stop watching", exact: true }).click();
@@ -138,11 +150,8 @@ async function checkFocusMoves() {
   );
   await page.context().close();
 }
-/**
- * Leave, camera and screen are drawn once in every state. The microphone and
- * headset stay in the dock on a wide screen, whatever else shows them.
- */
-async function checkOneCallRow(width, height, query = "") {
+/** A wide screen has every call button in the dock and on the call; a narrow one has one bar. */
+async function checkCallButtons(width, height, query = "") {
   const page = await open({ width, height, query: `&dock${query}` });
   const wide = width > 900;
   const shot = (name) =>
@@ -151,8 +160,13 @@ async function checkOneCallRow(width, height, query = "") {
       : undefined;
   const check = async (state, onStage) => {
     const label = `${width}px ${state}`;
-    const root = state === "fullscreen" ? ".call-scene " : "";
-    assert.equal(await page.locator(`${root}.dock-leave:visible`).count(), 1, `${label}: Leave`);
+    assert.equal(await page.locator(".voice-dock .dock-leave:visible").count(), 1, `${label}: Leave in the dock`);
+    for (const name of [/^(Music|Müzik)/, /camera|kamera/i, /screen|ekran/i])
+      assert.equal(
+        await page.locator(".dock-controls").getByRole("button", { name }).count(),
+        1,
+        `${label}: ${name} in the dock`
+      );
     assert.equal(await page.locator(".call-scene .dock-leave").isVisible(), onStage, `${label}: where Leave is`);
     assert.equal(await page.locator(".dock-toggles .control-icon:visible").count(), wide ? 2 : 0, `${label}: card`);
     if (!onStage || !wide) return;
@@ -219,13 +233,65 @@ async function checkCameraFits(width, height) {
   assert((await spill()) <= 0, `${width}px: the camera leaves its tile in the grid`);
   await page.context().close();
 }
-async function checkHidePeople() {
-  const page = await open({ width: 1366, height: 768, query: "&dock" });
+/** Hiding people hands their row's space to the picture and leaves nothing behind. */
+async function checkHidePeople(width, height, touch, crowd) {
+  const page = await open({ width, height, touch, query: "&dock", crowd });
   await watch(page, "Alex");
-  await page.getByRole("button", { name: "Hide people", exact: true }).click();
-  assert.equal(await page.locator(".voice-person-tile:visible").count(), 0);
-  const other = await page.locator('.voice-stream-watch[aria-label$="— Zoë"]').boundingBox();
-  assert(other && other.y + 40 < 768, "the other stream is hidden with the people");
+  const label = `${width}x${height}${crowd ? " crowded" : ""}`;
+  const toggle = page.locator(".people-toggle");
+  const row = page.locator(".voice-tile-grid > li:not(.is-enlarged):visible");
+  const before = await page.locator(enlarged).boundingBox();
+  await toggle.click();
+  assert.equal(await row.count(), 0, `${label}: something is left in the row`);
+  assert.equal(await toggle.locator(".is-live").count(), crowd ? 1 : 0, `${label}: LIVE mark`);
+  const after = await page.locator(enlarged).boundingBox();
+  const surface = await page.locator(".call-surface").boundingBox();
+  const over = await page.locator(".call-surface").evaluate((panel) => panel.scrollHeight - panel.clientHeight);
+  assert(after.height > before.height + 60, `${label}: the picture grew only ${after.height - before.height}px`);
+  assert(surface.height - after.height < 60, `${label}: ${surface.height - after.height}px is left empty`);
+  assert(over <= 1, `${label}: the panel scrolls by ${over}px`);
+  const box = await toggle.boundingBox();
+  assert(box.height >= (touch ? 44 : 28) && box.y + box.height <= surface.y + surface.height, `${label}: button`);
+  await toggle.click();
+  assert((await row.count()) >= 2, `${label}: people did not come back`);
+  await page.context().close();
+}
+async function checkMusicWindow() {
+  const page = await open({ width: 1366, height: 768, query: "&dock&music" });
+  await watch(page, "Alex");
+  const dialog = page.getByRole("dialog", { name: "Music" });
+  const results = dialog.getByText("Results", { exact: true });
+  const inDock = page.locator(".dock-controls .music-button");
+  const onCall = page.locator(".call-bar-controls .music-button");
+  const shut = (how) =>
+    dialog.waitFor({ state: "detached" }).catch(() => assert.fail(`the Music window stays after ${how}`));
+  await inDock.click();
+  await dialog.getByText("Night drive").first().waitFor();
+  await dialog.getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  await results.waitFor();
+  await page.keyboard.press("Escape");
+  await results.waitFor({ state: "detached" });
+  assert.equal(await dialog.count(), 1, "the first Escape closed the window with the results");
+  await page.keyboard.press("Escape");
+  await shut("Escape");
+  await page.waitForFunction(() => document.activeElement?.closest(".dock-controls .music-button"));
+  await onCall.click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await shut("Close");
+  await fullscreen(page, true);
+  await onCall.click();
+  await dialog.waitFor();
+  assert(await page.evaluate(() => document.fullscreenElement.contains(document.querySelector(".chat-dialog"))));
+  await page.mouse.click(20, 400);
+  await shut("a click outside");
+  await fullscreen(page, false);
+  await inDock.click();
+  await dialog.waitFor();
+  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText === "Leave room").click());
+  await shut("the call ends");
+  await watch(page, "Alex");
+  assert.equal(await dialog.count(), 0, "the Music window came back with the next call");
   await page.context().close();
 }
 async function checkRetryTarget() {
@@ -254,19 +320,23 @@ const queue = [
   () => checkFocus(1280, "Deafen"),
   () => checkFocus(800, "Remove Alex from stage"),
   checkFocusMoves,
-  () => checkOneCallRow(1920, 1080),
-  () => checkOneCallRow(1366, 768),
-  () => checkOneCallRow(1366, 768, "&ownerMuted&theme=light&lang=tr"),
-  () => checkOneCallRow(1366, 600),
-  () => checkOneCallRow(1181, 768),
-  () => checkOneCallRow(901, 700),
-  () => checkOneCallRow(390, 844),
+  () => checkCallButtons(1920, 1080),
+  () => checkCallButtons(1366, 768),
+  () => checkCallButtons(1366, 768, "&ownerMuted&theme=light&lang=tr"),
+  () => checkCallButtons(1366, 600),
+  () => checkCallButtons(1181, 768),
+  () => checkCallButtons(901, 700),
+  () => checkCallButtons(390, 844),
   () => checkOpensInView(1024, 600, false),
   () => checkOpensInView(844, 390, true),
   () => checkOpensInView(667, 375, true),
   () => checkCameraFits(1366, 768),
   () => checkCameraFits(320, 568),
-  checkHidePeople,
+  () => checkHidePeople(1366, 768, false, false),
+  () => checkHidePeople(1920, 1080, false, false),
+  () => checkHidePeople(1366, 768, false, true),
+  () => checkHidePeople(390, 844, true, false),
+  checkMusicWindow,
   checkRetryTarget,
   checkWithoutFullscreen,
   checkLeaveHover
@@ -286,5 +356,5 @@ if (failures.length) {
   process.exitCode = 1;
 } else
   console.log(
-    `Call area: ${sizes.length} sizes, stopping another stream, focus, one call row, opening in view, cameras, hidden people, hover, and no fullscreen`
+    `Call area: ${sizes.length} sizes, stopping another stream, focus, call buttons in both places, opening in view, cameras, hidden people, the Music window, hover, and no fullscreen`
   );

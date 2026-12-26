@@ -9,15 +9,11 @@ export function RoomHeader({
   title,
   subtitle,
   kind = "text",
-  actionLabel,
-  onAction,
   actions
 }: {
   title: string;
   subtitle: string;
   kind?: "text" | "voice";
-  actionLabel?: string;
-  onAction?: () => void;
   actions?: ReactNode;
 }) {
   return (
@@ -31,21 +27,7 @@ export function RoomHeader({
           <span className="muted small">{subtitle}</span>
         </div>
       </div>
-      <div className="room-actions">
-        {actions}
-        {actionLabel && onAction ? (
-          <button
-            className="btn btn-ghost room-action-link"
-            type="button"
-            aria-label={actionLabel}
-            title={actionLabel}
-            onClick={onAction}
-          >
-            <ChatIcon />
-            <span>{actionLabel}</span>
-          </button>
-        ) : null}
-      </div>
+      {actions ? <div className="room-actions">{actions}</div> : null}
     </header>
   );
 }

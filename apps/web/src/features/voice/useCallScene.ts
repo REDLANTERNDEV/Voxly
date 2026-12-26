@@ -11,6 +11,8 @@ export function useCallScene(enlarged: boolean) {
   const movedFocus = useRef(-1);
   const [fullscreen, setFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
+  // Fullscreen starts with the picture alone, whatever the window shows.
+  const [fullscreenPeople, setFullscreenPeople] = useState(false);
 
   const wake = useCallback(() => {
     clearTimeout(timer.current);
@@ -32,6 +34,7 @@ export function useCallScene(enlarged: boolean) {
     const sync = () => {
       barHeldFocus.current = Boolean(callBar.current?.contains(document.activeElement));
       setFullscreen(isOurs());
+      setFullscreenPeople(false);
     };
     const exitOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented && isOurs()) void document.exitFullscreen?.();
@@ -86,6 +89,8 @@ export function useCallScene(enlarged: boolean) {
     sceneRef,
     callBarRef,
     fullscreen,
+    fullscreenPeople,
+    setFullscreenPeople,
     idle: enlarged && idle,
     wake,
     /** Absent where the browser cannot show an element fullscreen, as on iPhone. */

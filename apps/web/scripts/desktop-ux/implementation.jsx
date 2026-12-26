@@ -5,6 +5,7 @@ import { LiveStreamPopover } from "../../src/components/LiveStreamPopover.js";
 import { ScreenIcon } from "../../src/components/ui/Icons.js";
 import { createRoot } from "react-dom/client";
 import { StageActionsContext } from "../../src/components/shell/StageMemberActions.js";
+import { MusicWindow } from "../../src/components/shell/MusicWindow.js";
 import { VoiceDock } from "../../src/components/shell/VoiceDock.js";
 import { VoiceRoomScreen } from "../../src/features/voice/VoiceRoomScreen.js";
 import { InviteScreen } from "../../src/features/auth/InviteScreen.js";
@@ -194,6 +195,15 @@ function Check() {
       }))
     : [];
   const members = [
+    ...(params.has("music")
+      ? [
+          {
+            ...member,
+            user: { userId: "bot", nickname: "Music", role: "member", isBot: true },
+            media: { ...member.media, screen: false, speaking: false }
+          }
+        ]
+      : []),
     ...crowd,
     { ...member, media: { ...member.media, screen: live, camera: params.has("camera") } },
     ...(joined
@@ -234,6 +244,23 @@ function Check() {
     onRequestMemberAction: () => {}
   };
   const voiceSnapshots = { voice: { roomId: room.id, viewerInVoiceRoom: joined, members } };
+  // `music` brings the bot, with one Track playing and one waiting.
+  const musicQueues = params.has("music")
+    ? {
+        voice: {
+          roomId: room.id,
+          playing: true,
+          entries: ["Night drive", "A much longer Track title that has to wrap or be cut somewhere"].map(
+            (title, index) => ({
+              entryId: `entry-${index}`,
+              requestedByUserId: "publisher",
+              track: { title, durationSeconds: 215 + index }
+            })
+          ),
+          log: []
+        }
+      }
+    : {};
   const voiceModeration = { muted: params.has("ownerMuted"), deafened: false };
   const toolbar = (
     <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
@@ -279,12 +306,10 @@ function Check() {
       currentRoom={room}
       route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
       activeServerId={room.serverId}
-      rooms={{ text: [], voice: [room] }}
       activeVoiceRoomId={joined ? room.id : null}
       controls={createInitialVoiceControls()}
       visualTargets={targets}
       voiceSnapshots={voiceSnapshots}
-      musicQueues={{}}
       remoteStreams={
         joined && live
           ? [
@@ -297,11 +322,9 @@ function Check() {
       localPreviews={[]}
       memberVolumes={{}}
       screenVolumes={{}}
-      roomHistory={{}}
       pendingLiveWatch={pending}
       audioLevels={{ input: 100, output: 100 }}
       t={t}
-      onNavigate={() => {}}
       onJoinVoice={async () => {
         if (params.has("failJoin")) return false;
         setJoined(true);
@@ -317,52 +340,66 @@ function Check() {
       }}
       onMemberVolumeChange={() => {}}
       onScreenVolumeChange={() => {}}
-      onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
     />
   );
+  const results = ["Harbour", "Harbour (live)"].map((title, index) => ({
+    url: `https://example.com/${index}`,
+    channel: "Fixture",
+    track: { id: `result-${index}`, title, durationSeconds: 200 + index }
+  }));
   return (
     <StageActionsContext value={stageActions}>
-      {params.has("dock") ? (
-        <div className="app-shell is-voice-stage">
-          <aside className="workspace-rail" />
-          <aside className="rail">{toolbar}</aside>
-          {voiceRoom}
-          <VoiceDock
-            {...{ t, user, controls: createInitialVoiceControls(), activeServerId: room.serverId, currentRoom: room }}
-            language={params.get("lang") ?? "en"}
-            timeFormat="auto"
-            activeVoiceRoomId={joined ? room.id : null}
-            currentNickname="Mira"
-            route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
-            rooms={{ text: [], voice: [room] }}
-            servers={[]}
-            serverRoles={[]}
-            channelsByServer={{ fixture: { rooms: [room], categories: [], uncategorizedPosition: 0 } }}
-            serverAnswering
-            serverMembers={[]}
-            onlineUsers={[]}
-            presenceChoice={{ status: "online", expiresAt: null }}
-            socketState="live"
-            voiceModeration={voiceModeration}
-            voiceQuality={{ grade: "measuring", symptom: "none", reading: null, transport: null }}
-            voiceSnapshots={voiceSnapshots}
-            onToggleControl={() => {}}
-            onLeaveVoice={() => {
-              setJoined(false);
-              setTargets([]);
-            }}
-            onJoinVoice={async () => {
-              setJoined(true);
-              return true;
-            }}
-          />
-        </div>
-      ) : (
-        <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto minmax(0, 1fr)" }}>
-          {toolbar}
-          {voiceRoom}
-        </div>
-      )}
+      <MusicWindow
+        activeVoiceRoomId={joined ? room.id : null}
+        voiceSnapshots={voiceSnapshots}
+        musicQueues={musicQueues}
+        socketState="live"
+        user={user}
+        onMusicControl={async () => ({ ok: true, kind: "results", results })}
+        t={t}
+      >
+        {params.has("dock") ? (
+          <div className="app-shell is-voice-stage">
+            <aside className="workspace-rail" />
+            <aside className="rail">{toolbar}</aside>
+            {voiceRoom}
+            <VoiceDock
+              {...{ t, user, controls: createInitialVoiceControls(), activeServerId: room.serverId, currentRoom: room }}
+              language={params.get("lang") ?? "en"}
+              timeFormat="auto"
+              activeVoiceRoomId={joined ? room.id : null}
+              currentNickname="Mira"
+              route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
+              rooms={{ text: [], voice: [room] }}
+              servers={[]}
+              serverRoles={[]}
+              channelsByServer={{ fixture: { rooms: [room], categories: [], uncategorizedPosition: 0 } }}
+              serverAnswering
+              serverMembers={[]}
+              onlineUsers={[]}
+              presenceChoice={{ status: "online", expiresAt: null }}
+              socketState="live"
+              voiceModeration={voiceModeration}
+              voiceQuality={{ grade: "measuring", symptom: "none", reading: null, transport: null }}
+              voiceSnapshots={voiceSnapshots}
+              onToggleControl={() => {}}
+              onLeaveVoice={() => {
+                setJoined(false);
+                setTargets([]);
+              }}
+              onJoinVoice={async () => {
+                setJoined(true);
+                return true;
+              }}
+            />
+          </div>
+        ) : (
+          <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto minmax(0, 1fr)" }}>
+            {toolbar}
+            {voiceRoom}
+          </div>
+        )}
+      </MusicWindow>
     </StageActionsContext>
   );
 }

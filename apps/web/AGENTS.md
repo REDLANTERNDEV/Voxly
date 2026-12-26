@@ -703,23 +703,26 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   shrinking it asks the server for nothing.
 - Room and voice errors raised in fullscreen are shown inside the call area; the
   notification region is on the page it covers.
-- Camera, screen share and Leave are drawn once, wherever the member is looking:
-  in the call area while the call's own room is on screen, otherwise in the dock.
-  `isViewingOwnCall` answers for both, so they can never show twice or nowhere.
-- On a wide screen the microphone and headset also stay in the dock through the
-  whole call. The call area's copy fades over a picture and scrolls away with it,
-  and muting must never need looking for. Both copies are `VoiceToggles`, so a
-  lock or an owner's mute reads the same in either.
+- Camera, screen share, Music and Leave stay in the dock for the whole call, and
+  the call area draws the same set on the call. Both come from `CallControls`, so
+  the copies cannot disagree. The dock puts Leave on the connection's line and
+  the other three in one row; a narrow screen has one bottom bar with all of
+  them instead.
+- On a wide screen the dock keeps the microphone and headset beside the member's
+  name. The call area's copy fades over a picture, and muting must never need
+  looking for. Every copy is `VoiceToggles`, so a lock or an owner's mute reads
+  the same in each.
 - In the call area the buttons sit on the enlarged picture, between the name and
   the stream's controls, in two rows where the picture itself is narrow. With
   nothing enlarged they sit under the tiles and never fade. Under 900px the
   bottom bar has them, and the call area draws them only in fullscreen, which
   covers that bar. Moving or hiding them must keep keyboard focus.
 - Fullscreen is the whole call area, not the video, so the people row, the menus
-  and the call bar stay reachable. It carries no border: with no page behind it,
-  one reads as a coloured line drawn around the video. It ends with the stream.
+  and the call bar stay reachable. The picture fills the screen and people start
+  hidden each time; the people button draws their row over the picture's foot in
+  one line that scrolls sideways. It carries no border and ends with the stream.
 - After three seconds without pointer movement the enlarged tile's badges and
-  controls fade. They never fade for a coarse pointer, for keyboard focus, or
+  controls fade, and so does whatever of the people row is over the picture. They never fade for a coarse pointer, for keyboard focus, or
   while a menu or the volume popover is open, and a connection warning never
   fades at all.
 - Rail status icons cover both moderation and media. Owner-enforced deafen
@@ -735,9 +738,11 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   `microphoneEnabled: true`, subscribe to that user's screen, and focus it on
   the stage. When already in that room, do not rejoin.
 - Enlarging a camera gives it its own tile; the person's tile stays beneath it,
-  because their menu is there. "Hide people" clears the people and never another
-  stream, whose tile is the only sign that it started. Enlarging scrolls the
-  picture into view.
+  because their menu is there. The small people button between the picture and
+  the row hides everything in that row, other streams included, and the picture
+  takes the space. Hidden, the button sits on the picture's foot and carries a
+  LIVE mark when the row holds a stream. Enlarging scrolls the call surface to
+  its top, never the page.
 - Unwatched remote LIVE tiles use a neutral blurred CSS background with a
   localized Watch Stream action. The background carries neither an avatar nor
   captured stream imagery. Watch reuses `pendingLiveWatch` outside the active
@@ -750,7 +755,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   menus with stream volume and icon-labelled Stop watching at every size.
   Stop watching suppresses playback immediately, including after a failed acknowledgement;
   show recoverable feedback and reject late Watch acknowledgements. Keep the
-  volume, people and fullscreen controls independent of video clicks.
+  volume and fullscreen controls independent of video clicks.
 - Media previews, speaking rings, selected stages, and Music controls require
   confirmed membership in the viewed voice room. Observers see identities and
   public camera/LIVE status only.
@@ -789,26 +794,23 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   immediately when disconnected, open the already-active room without a new
   join, and require one localized confirmation before moving from another
   voice room. Navigate only after the acknowledged join succeeds.
-- The call surface is the sole voice-room scroll owner. Keep the call area (the enlarged tile, the
-  other tiles, then the call buttons) and music in normal flow in that order; do not add
-  nested scrollbars, sticky sections, or absolute positioning. The call buttons
-  alone are sticky, inside the call area only, so a crowded room does not push
-  them off the screen.
-- Music comes **after** the participants, not before them. The panel used to
-  precede them, when it was two controls and a status line; it now carries the
-  Queue, and a list that grows with every paste sitting above the roster pushes
-  the people in the room off the screen. The design and ticket 08 both place it
-  after the participant list.
-- The Queue grows the panel and the panel grows the page. A scroll region inside
-  it would also make it a fixed-height block the stage has to shrink for, which
-  is the one thing adding music must not do to somebody who was already sharing
-  a screen. The same holds for a search's Results: bound the _count_ — five, at
-  `musicSearchResultsMax` — rather than reaching for a height.
+- The call surface is the sole voice-room scroll owner. The call area (the
+  enlarged tile, the other tiles, then the call buttons) fills it in normal flow;
+  do not add nested scrollbars or sticky sections. The call buttons alone are
+  sticky, so a crowded channel does not push them off the screen.
+- Music is a window, not part of the call area: a Queue grows with every paste
+  and would push the people or the picture off the screen. `MusicWindow` holds
+  it for the call rather than for the screen, so the button opens it from any
+  channel. It closes when the call ends and never affects playback. A fullscreen
+  call covers the page, so the window is drawn inside the fullscreen element.
+- The Music window is the only scroll region around the panel, which adds none
+  of its own. A search's Results stay bounded by _count_ — five, at
+  `musicSearchResultsMax` — rather than by a height.
 - Allow the stage to contract on short viewports without covering later
   sections, and to leave the people row on screen where the height
   allows. Fullscreen remains exempt from in-panel height bounds.
-- The Music panel requires the viewed room to be active and its authoritative
-  snapshot to confirm this Device is in that room.
+- The Music button is disabled until the authoritative snapshot confirms this
+  Device is in the call, and is green while the published Queue is playing.
   Being in the channel is what entitles a member to summon, the server enforces
   that, and a control that could only ever be refused is worse than no control.
 - Read whether the music is playing from the published Queue
@@ -875,7 +877,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   invents a person. The three sentences have no subject at all, which is what
   makes the empty field safe to read. ADR-0011.
 - **The Set log goes last, below the transport controls.** Everything in this
-  panel grows the page, but the Queue grows only when somebody adds while the
+  panel grows the window, but the Queue grows only when somebody adds while the
   log grows on every press anyone makes — including a pause that changes nothing
   else here. Anything above it drifts down under a member reaching for it, so
   the part that grows goes last and every control's position stays a function of

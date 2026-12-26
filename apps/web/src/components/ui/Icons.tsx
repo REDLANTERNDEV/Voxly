@@ -38,10 +38,10 @@ export function ArrowIcon() {
     </svg>
   );
 }
-export function ChevronIcon({ direction }: { direction: "down" | "right" }) {
+export function ChevronIcon({ direction }: { direction: "down" | "right" | "up" }) {
   return (
     <svg className="ui-icon channel-category-chevron" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={direction === "down" ? "m6 9 6 6 6-6" : "m9 6 6 6-6 6"} />
+      <path d={{ down: "m6 9 6 6 6-6", right: "m9 6 6 6-6 6", up: "m6 15 6-6 6 6" }[direction]} />
     </svg>
   );
 }
@@ -384,11 +384,19 @@ export function DownloadIcon() {
 export function PushPinIcon() {
   return (
     <SolidIcon>
-      <g transform="rotate(40 12 12)">
-        <rect x="6.8" y="1" width="10.4" height="3.8" rx="1.9" />
-        <path d="M8.6 5.5h6.8l.5 4.6c1.7.8 2.9 2.2 2.9 3.8 0 .8-.6 1.4-1.4 1.4H6.6c-.8 0-1.4-.6-1.4-1.4 0-1.6 1.2-3 2.9-3.8Z" />
-        <Line d="M12 15v7" />
+      <g transform="rotate(45 12 12)">
+        <path d="M6.6 1.2h10.8c.9 0 1.6.7 1.6 1.6s-.7 1.6-1.6 1.6h-.9v4.9c1.8.9 3.2 2.5 3.6 4.4.2 1-.6 1.8-1.5 1.8H5.4c-.9 0-1.7-.8-1.5-1.8.4-1.9 1.8-3.5 3.6-4.4V4.4h-.9C5.7 4.4 5 3.7 5 2.8s.7-1.6 1.6-1.6Z" />
+        <Line d="M12 15v7.6" />
       </g>
+    </SolidIcon>
+  );
+}
+export function MusicIcon() {
+  return (
+    <SolidIcon>
+      <path d="M8.4 5.1c0-.9.6-1.6 1.5-1.8l9-1.9c1.2-.2 2.2.6 2.2 1.8v12.9h-2.9V8.3l-6.9 1.5v8.6H8.4Z" />
+      <ellipse cx="7.3" cy="18.6" rx="4.1" ry="3.5" />
+      <ellipse cx="17" cy="16.2" rx="4.1" ry="3.5" />
     </SolidIcon>
   );
 }

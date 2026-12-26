@@ -1,8 +1,10 @@
+import { useContext } from "react";
 import type { ShellActions, ShellModel } from "../../app/types.js";
 import type { TranslationKey } from "../../lib/i18n.js";
 import { controlPresentation } from "../../lib/voiceControls.js";
-import { CameraIcon, HangUpIcon, HeadsetIcon, MicIcon, ScreenIcon } from "../ui/Icons.js";
+import { CameraIcon, HangUpIcon, HeadsetIcon, MicIcon, MusicIcon, ScreenIcon } from "../ui/Icons.js";
 import { ControlButton } from "../ui/Primitives.js";
+import { MusicWindowContext } from "./MusicWindow.js";
 
 export type CallControlsProps = Pick<
   ShellModel,
@@ -86,7 +88,43 @@ export function VoiceToggles(props: CallControlsProps) {
   );
 }
 
-/** Every call button: the call area on a wide screen, the bottom bar on a narrow one. */
+/** Opens the Music window, and says while something is playing. */
+function MusicButton({ t }: Pick<CallControlsProps, "t">) {
+  const music = useContext(MusicWindowContext);
+  if (!music) return null;
+  const label = music.playing ? `${t("music.title")}, ${t("music.nowPlaying")}` : t("music.title");
+  return (
+    <button
+      className={`icon-btn control-icon is-off music-button ${music.playing ? "is-playing" : ""}`}
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded={music.open}
+      aria-label={label}
+      title={label}
+      disabled={!music.available}
+      onClick={music.onOpen}
+    >
+      <MusicIcon />
+    </button>
+  );
+}
+
+export function LeaveButton({ t, onLeaveVoice }: Pick<CallControlsProps, "t" | "onLeaveVoice">) {
+  return (
+    <button
+      className="btn btn-danger dock-leave"
+      type="button"
+      aria-label={t("common.leave")}
+      title={t("common.leave")}
+      onClick={onLeaveVoice}
+    >
+      <HangUpIcon />
+      <span>{t("common.leave")}</span>
+    </button>
+  );
+}
+
+/** Every call button: the call area, the dock, and the bottom bar on a narrow screen. */
 export function CallControls(props: CallControlsProps) {
   const cameraControl = controlPresentation("camera", props.controls);
   const screenControl = controlPresentation("screenShare", props.controls);
@@ -113,16 +151,8 @@ export function CallControls(props: CallControlsProps) {
       >
         <ScreenIcon off={props.controls.screenShare.on} />
       </ControlButton>
-      <button
-        className="btn btn-danger dock-leave"
-        type="button"
-        aria-label={props.t("common.leave")}
-        title={props.t("common.leave")}
-        onClick={props.onLeaveVoice}
-      >
-        <HangUpIcon />
-        <span>{props.t("common.leave")}</span>
-      </button>
+      <MusicButton t={props.t} />
+      <LeaveButton t={props.t} onLeaveVoice={props.onLeaveVoice} />
     </>
   );
 }

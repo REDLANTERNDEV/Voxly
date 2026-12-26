@@ -135,6 +135,9 @@ try {
           await checkPlaces(grade);
           await expect(dock.locator(".dock-toggles .control-icon:visible")).toHaveCount(2);
           await expect(dock.locator(".dock-controls").getByRole("button")).toHaveCount(3);
+          const leave = await dock.locator(".dock-connection .dock-leave").boundingBox();
+          const line = await dock.locator(".dock-connection").boundingBox();
+          assert(leave.x + leave.width >= line.x + line.width - 1, "Leave is not at the end of the connection's line");
           await shot(grade);
         }
         await page.evaluate((next) => window.fixtureOverride(next), {
@@ -145,6 +148,12 @@ try {
         });
         await checkPlaces("long name and warning");
         await shot("long");
+        // Music opens over a text channel too: it belongs to the call.
+        await dock.locator(".dock-controls .music-button").click();
+        await expect(page.locator(".chat-dialog .music-panel")).toBeVisible();
+        await shot("music");
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".chat-dialog")).toHaveCount(0);
         const signal = dock.locator("button.connection-signal");
         await expect(signal).toContainText(label.connected);
         assert.doesNotMatch(await signal.innerText(), /\d ms/);

@@ -31,6 +31,7 @@ const musicPanel = readFileSync("src/features/voice/MusicPanel.tsx", "utf8");
 const styles = readFileSync("src/styles.css", "utf8");
 const queueHook = readFileSync("src/lib/useMusicQueue.ts", "utf8");
 const voiceRoom = readFileSync("src/features/voice/VoiceRoomScreen.tsx", "utf8");
+const musicWindow = readFileSync("src/components/shell/MusicWindow.tsx", "utf8");
 
 function member(userId: string, overrides: Partial<VoiceMemberState> = {}): VoiceMemberState {
   return {
@@ -846,7 +847,7 @@ describe("the results on the page", () => {
     assert.match(panelSection, /onKeyDown=\{\s*\(\s*event\s*\)\s+=>\s+\{\s*/);
     assert.match(
       musicPanel,
-      /if\s+\(\s*event\.key\s+===\s+"Escape"\s+&&\s+results\.length\s+>\s+0\s*\)\s+dismissResults\(\s*\);/
+      /event\.key === "Escape" && results\.length > 0\) \{[^}]*event\.stopPropagation\(\);\s*dismissResults\(\);/
     );
     assert.doesNotMatch(musicPanel, /className="music-results"\s*\n?\s*onKeyDown/);
   });
@@ -933,17 +934,14 @@ describe("the Queue on the page", () => {
     assert.match(queueHook, /setQueues\(\s*\{\s*\}\s*\);\s*\n\s*if\s+\(\s*!socket\s*\)\s+return;/);
   });
 
-  it("sits after the participant list, in the page's own flow", () => {
-    const voiceRoomFlow = voiceRoom.slice(voiceRoom.indexOf('className="voice-tile-grid"'));
-
-    assert.match(voiceRoomFlow, /<MusicPanel/, "the panel comes after the participants, not before them");
-    assert.doesNotMatch(styles, /\.music-panel\s*\{\s*[^}]*position:\s*(?:fixed|absolute|sticky)/);
+  it("opens in its own window, so it never takes room from the call", () => {
+    assert.doesNotMatch(voiceRoom, /MusicPanel/);
+    assert.match(musicWindow, /<ChatDialog[\s\S]{0,160}<MusicPanel/);
   });
 
-  it("introduces no scroll region of its own, so the stage is never squeezed", () => {
-    // The call surface is the sole scroll owner. A Queue with its own scrollbar
-    // would also be a fixed-height block the screen-share stage has to shrink
-    // to make room for, which is the one thing the panel must not do.
+  it("introduces no scroll region of its own, so the window is the only one", () => {
+    // The window around it is the sole scroll owner; a Queue with its own
+    // scrollbar would be a second one inside it.
     for (const selector of ["music-panel", "music-queue", "music-queue-list", "music-log", "music-log-list"]) {
       const rule = styles.match(new RegExp(`\\.${selector}\\s*\\{[^}]+\\}`))?.[0];
       // Found, not merely absent: a rule this test cannot see is a rule it
@@ -1006,12 +1004,16 @@ describe("the Set log on the page", () => {
 });
 
 describe("the control's placement", () => {
+  it("cannot come back with the next call once the last one ended", () => {
+    assert.match(musicWindow, /if \(openFor && openFor !== activeVoiceRoomId\) setOpenFor\(null\);/);
+  });
+
   it("is offered only to someone who is in the voice channel", () => {
-    // The server refuses a summon from outside the room, so offering the
-    // control there would be a button that only ever produces an error. The
-    // leading `viewedRoomId &&` matters: without it two nulls compare equal and
-    // the panel renders for no room at all.
-    assert.match(voiceRoom, /inViewedVoiceRoom\s+\?\s+\(\s*<MusicPanel/);
+    // The server refuses a summon from outside the room, so a button there
+    // would only ever produce an error.
+    const controls = readFileSync("src/components/shell/CallControls.tsx", "utf8");
+    assert.match(musicWindow, /const available = isViewingOwnCall\(activeVoiceRoomId, activeVoiceRoomId, snapshot/);
+    assert.match(controls, /disabled=\{!music\.available\}/);
   });
 
   it("reads playback from the published Queue rather than remembering a press", () => {

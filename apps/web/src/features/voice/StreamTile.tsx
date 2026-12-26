@@ -1,14 +1,7 @@
 import type { VoiceMediaState, VoiceModerationState } from "@voxly/shared";
 import type { ReactNode, Ref } from "react";
 import type { Translate } from "../../app/types.js";
-import {
-  CameraIcon,
-  MaximizeIcon,
-  MinimizeIcon,
-  ScreenIcon,
-  UsersIcon,
-  VolumeIcon
-} from "../../components/ui/Icons.js";
+import { CameraIcon, MaximizeIcon, MinimizeIcon, ScreenIcon, VolumeIcon } from "../../components/ui/Icons.js";
 import { VolumeControl } from "../../components/ui/Primitives.js";
 import { StreamActions } from "./StreamActions.js";
 import {
@@ -31,7 +24,6 @@ export function StreamTile({
   watched,
   enlarged,
   fullscreen,
-  peopleHidden,
   disabled,
   retryDisabled,
   media,
@@ -44,7 +36,6 @@ export function StreamTile({
   onUnwatch,
   onVolume,
   onToggleFullscreen,
-  onTogglePeople,
   t
 }: {
   source: StageSource;
@@ -52,7 +43,6 @@ export function StreamTile({
   watched: boolean;
   enlarged: boolean;
   fullscreen: boolean;
-  peopleHidden: boolean;
   disabled: boolean;
   /** Retry asks the publisher again, which needs a live connection. */
   retryDisabled: boolean;
@@ -69,7 +59,6 @@ export function StreamTile({
   onVolume(value: number): void;
   /** Absent where the browser has no fullscreen to offer. */
   onToggleFullscreen?(): void;
-  onTogglePeople(): void;
   t: Translate;
 }) {
   const isScreen = source.kind === "screen";
@@ -164,16 +153,6 @@ export function StreamTile({
               ) : null}
               {enlarged ? (
                 <>
-                  <button
-                    className="icon-btn"
-                    type="button"
-                    onClick={onTogglePeople}
-                    aria-pressed={peopleHidden}
-                    aria-label={t("voice.hidePeople")}
-                    title={t("voice.hidePeople")}
-                  >
-                    <UsersIcon />
-                  </button>
                   {onToggleFullscreen ? (
                     <button
                       className="icon-btn"

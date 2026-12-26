@@ -1,12 +1,10 @@
 import type { ChatMessage, ChatMessageReply, MessageMention, RoomUnreadState } from "@voxly/shared";
 import type { FormEvent } from "react";
 import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
 import { ArrowIcon, CloseIcon, ReplyIcon, PushPinIcon, UsersIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { MessageListSkeleton } from "../../components/AppShellSkeleton.js";
-import { resolveRememberedRoom } from "../../lib/channelState.js";
 import {
   continuesGroup,
   formatDividerDate,
@@ -42,13 +40,10 @@ type TextRoomProps = Pick<
   | "externalPreviews"
   | "t"
   | "currentRoom"
-  | "rooms"
-  | "roomHistory"
-  | "activeServerId"
   | "serverMembers"
   | "onlineUsers"
 > &
-  Pick<ShellActions, "onNavigate" | "onMemberPanelOpenChange"> & {
+  Pick<ShellActions, "onMemberPanelOpenChange"> & {
     messages: ChatMessage[];
     /** The room's recent history has not arrived yet, so an empty list says nothing. */
     historyLoading: boolean;
@@ -125,7 +120,6 @@ export function TextRoomScreen(props: TextRoomProps) {
   useEffect(() => {
     if (roomId) composerDrafts.write(userId, roomId, { body: draft, mentions: draftMentions, replyTo: replyTarget });
   }, [userId, roomId, draft, draftMentions, replyTarget]);
-  const targetVoiceRoom = resolveRememberedRoom(props.rooms.voice, props.roomHistory[props.activeServerId]?.voice);
 
   const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
     const list = listRef.current;
@@ -309,12 +303,6 @@ export function TextRoomScreen(props: TextRoomProps) {
           </>
         }
         subtitle={props.t("room.generalTalk")}
-        actionLabel={targetVoiceRoom ? props.t("room.openChannel", { channel: targetVoiceRoom.name }) : undefined}
-        onAction={
-          targetVoiceRoom
-            ? () => props.onNavigate(serverPath(props.activeServerId, "voice", targetVoiceRoom.id))
-            : undefined
-        }
       />
       <div className="message-viewport chat-message-viewport">
         {showUnreadBar ? (
