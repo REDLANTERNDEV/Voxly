@@ -1,5 +1,5 @@
 import { resolveBotEnvironment } from "./config.js";
-import { createSessionHolder } from "./credentials.js";
+import { createBotSessions } from "./credentials.js";
 import { createMusicResponder } from "./music.js";
 import { createMusicBotPresence } from "./presence.js";
 import { publishQueueVia, setSocketFor } from "./socket.js";
@@ -27,10 +27,12 @@ process.on("unhandledRejection", (reason) => {
   console.error("unhandled rejection", reason);
 });
 
+const sessions = createBotSessions(environment);
+
 const presence = createMusicBotPresence({
   environment,
+  requestCredentials: () => sessions.exchange(),
   attach: ({ socket, session, cookieName }) => {
-    const credentials = createSessionHolder(environment, session);
     const log = (message: string) => console.log(`[${session.serverId}] ${message}`);
     const responder = createMusicResponder({
       socket: setSocketFor(socket),
@@ -41,8 +43,8 @@ const presence = createMusicBotPresence({
         fetchRtcConfig({
           serverUrl: environment.serverUrl,
           cookieName,
-          sessionToken: credentials.token,
-          refreshSession: () => credentials.refresh()
+          sessionToken: sessions.tokenFor(session.serverId) ?? session.token,
+          refreshSession: (refusedToken) => sessions.replace(session.serverId, refusedToken)
         }),
       log
     });

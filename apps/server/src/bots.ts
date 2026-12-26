@@ -194,25 +194,63 @@ export function issueBotSession(database: VoxlyDatabase, userId: string) {
   return { token, expiresAt };
 }
 
-/** Small enough that clearing a long backlog never holds up other requests. */
-export const retiredBotSessionBatch = 200;
+/**
+ * Each deleted row rewrites pages at random places in two indexes, so a step
+ * is kept to a few rows and the event loop runs freely between steps.
+ */
+export const retiredBotSessionBatch = 10;
+export const retiredBotSessionSteps = 20;
+export const retiredBotSessionPauseMs = 2_000;
+
+/** Deletes one small batch, and reports whether there may be more. */
+function deleteRetiredBotSessions(database: VoxlyDatabase) {
+  const { changes } = database.sqlite
+    .prepare(
+      `delete from sessions where rowid in (
+         select rowid from sessions
+         where revoked_at is not null
+           and user_id in (select id from users where is_bot = 1)
+         limit ?
+       )`
+    )
+    .run(retiredBotSessionBatch);
+  database.save();
+  return changes === retiredBotSessionBatch;
+}
 
 /**
  * Deletes sessions the bot no longer uses. The bot repeats the exchange every
- * minute for every server, so keeping them, as a person's are kept, grows the
- * table without end. One bounded batch per exchange outpaces what an exchange
- * adds and works through an existing backlog without a long pause at start-up.
+ * minute and each one retires a session per server, so keeping them, as a
+ * person's are kept, grows the table without end. Each exchange allows a fixed number of steps, which
+ * outpaces what it adds and works through an existing backlog, while no single
+ * step holds up other requests for long.
  */
-export function deleteRetiredBotSessions(database: VoxlyDatabase) {
-  run(
-    database.sqlite,
-    `delete from sessions where rowid in (
-       select rowid from sessions
-       where revoked_at is not null
-         and user_id in (select id from users where is_bot = 1)
-       limit ?
-     )`,
-    [retiredBotSessionBatch]
-  );
-  database.save();
+export function createRetiredBotSessionCleaner(database: VoxlyDatabase) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stepsLeft = 0;
+
+  function schedule() {
+    timer = setTimeout(() => {
+      timer = undefined;
+      stepsLeft -= 1;
+      try {
+        if (deleteRetiredBotSessions(database) && stepsLeft > 0) schedule();
+      } catch (cause) {
+        // Housekeeping only: the next exchange tries again.
+        console.error("Could not delete retired bot sessions.", cause);
+      }
+    }, retiredBotSessionPauseMs);
+    timer.unref();
+  }
+
+  return {
+    start() {
+      stepsLeft = retiredBotSessionSteps;
+      if (!timer) schedule();
+    },
+    stop() {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
 }

@@ -14,7 +14,7 @@ export interface IceServer {
 
 export type FetchJson = (
   url: string,
-  init: { headers: Record<string, string> }
+  init: { headers: Record<string, string>; signal?: AbortSignal }
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -26,12 +26,12 @@ export interface VoxlyHttp {
   cookieName: string;
   sessionToken: string;
   /**
-   * Obtains a replacement session for this account. Bot sessions last an hour
-   * and a live socket outlives one, because a socket is authorized at its
-   * handshake and never again — so the first HTTP call after that hour is the
-   * one that finds the credential gone.
+   * Obtains a session to use instead of the refused one. Bot sessions last an
+   * hour at most and a live socket outlives one, because a socket is authorized
+   * at its handshake and never again — so an HTTP call is what finds the
+   * credential gone.
    */
-  refreshSession?: () => Promise<string>;
+  refreshSession?: (refusedToken: string) => Promise<string>;
   fetchImpl?: FetchJson;
 }
 
@@ -72,15 +72,19 @@ async function getJsonAuthenticated(http: VoxlyHttp, path: string) {
   if (response.status !== 401 || !http.refreshSession) {
     return readJson(response, path);
   }
-  return readJson(await get(http, path, await http.refreshSession()), path);
+  return readJson(await get(http, path, await http.refreshSession(http.sessionToken)), path);
 }
+
+/** A Summon waits for this read, and leaving the room waits for the Summon. */
+const readTimeoutMs = 10_000;
 
 function get(http: VoxlyHttp, path: string, sessionToken: string) {
   const fetchImpl = http.fetchImpl ?? (globalThis.fetch as unknown as FetchJson);
   return fetchImpl(`${http.serverUrl}${path}`, {
     // The session travels as the cookie the server named, exactly as it does on
     // the handshake. Never as a query parameter: that is a token in a log line.
-    headers: { cookie: `${http.cookieName}=${sessionToken}` }
+    headers: { cookie: `${http.cookieName}=${sessionToken}` },
+    signal: AbortSignal.timeout(readTimeoutMs)
   });
 }
 

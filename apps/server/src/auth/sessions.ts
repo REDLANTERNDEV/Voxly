@@ -737,7 +737,7 @@ export function revokeSessionsForUser(sqlite: DatabaseSync, userId: string, now 
  * A member's own Devices: the sessions that could still be used, newest first.
  *
  * Revoked and expired rows are left out. The owner's console below deliberately
- * shows everything ever issued, because it answers a different question — this
+ * keeps them, because it answers a different question — this
  * one answers "what is signed in as me right now", and a list padded with dead
  * rows is one nobody reads.
  */
@@ -776,7 +776,10 @@ export function revokeOwnDevice(database: VoxlyDatabase, userId: string, session
   return true;
 }
 
-/** Every session ever issued, newest first, for the owner's session console. */
+/**
+ * Every session ever issued, newest first, for the owner's session console. The
+ * Music bot's retired ones are the exception: `bots.ts` deletes them.
+ */
 export function allSessions(sqlite: DatabaseSync) {
   return all<SessionSummary>(
     sqlite,

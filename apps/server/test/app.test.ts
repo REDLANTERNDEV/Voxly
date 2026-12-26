@@ -16,7 +16,7 @@ import { createVoxlyApp, type VoxlyApp } from "../src/app.js";
 import { hashToken } from "../src/auth/tokens.js";
 import { createOwnerClaim, createOwnerLoginClaim } from "../src/auth/ownerClaims.js";
 import { defaultServerId, one, openDatabase, run } from "../src/db/database.js";
-import { retiredBotSessionBatch } from "../src/bots.js";
+import { retiredBotSessionBatch, retiredBotSessionPauseMs, retiredBotSessionSteps } from "../src/bots.js";
 import { createRtcConfigProvider } from "../src/rtcConfig.js";
 
 const closedApps = new WeakSet<VoxlyApp>();
@@ -3233,8 +3233,9 @@ describe("music bot credentials", () => {
     }
   });
 
-  it("deletes retired bot sessions in batches and leaves a person's alone", async () => {
+  it("deletes retired bot sessions in small steps and leaves a person's alone", async (t) => {
     const app = await createAppWithBot();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     try {
       const { sqlite } = app;
       const exchange = () =>
@@ -3251,14 +3252,23 @@ describe("music bot credentials", () => {
         "insert into sessions (id, token_hash, user_id, created_at, expires_at, revoked_at) values (?, ?, ?, ?, ?, ?)"
       );
       const then = "2026-01-01T00:00:00.000Z";
+      const perExchange = retiredBotSessionBatch * retiredBotSessionSteps;
       insert.run("person-old", "person-old", "person", then, then, then);
-      for (let index = 0; index < retiredBotSessionBatch + 10; index += 1) {
+      for (let index = 0; index < perExchange + 5; index += 1) {
         insert.run(`old-${index}`, `old-${index}`, botId, then, then, then);
       }
 
+      // One live session, and the one this exchange retires.
+      const before = perExchange + 5 + 2;
+      const step = () => t.mock.timers.tick(retiredBotSessionPauseMs);
       assert.equal((await exchange()).statusCode, 201);
-      assert.equal(count(botId), 12);
+      assert.equal(count(botId), before, "the exchange itself deletes nothing");
+      step();
+      assert.equal(count(botId), before - retiredBotSessionBatch);
+      for (let index = 0; index < retiredBotSessionSteps + 5; index += 1) step();
+      assert.equal(count(botId), before - perExchange, "one exchange allows a fixed number of steps");
       assert.equal((await exchange()).statusCode, 201);
+      step();
       assert.equal(count(botId), 1);
       assert.equal(count("person"), 1);
     } finally {

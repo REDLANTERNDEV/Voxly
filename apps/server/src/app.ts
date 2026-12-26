@@ -32,7 +32,7 @@ import {
   bearerToken,
   isBotTokenValid,
   isBotUser,
-  deleteRetiredBotSessions,
+  createRetiredBotSessionCleaner,
   issueBotSession,
   musicBotAccounts,
   rejectBotTarget,
@@ -401,6 +401,9 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
 
   const botConfig = options.bot;
   if (botConfig) {
+    const retiredSessionCleaner = createRetiredBotSessionCleaner(database);
+    server.addHook("onClose", async () => retiredSessionCleaner.stop());
+
     /**
      * The Music bot's way in. It holds the operator's credential, not a session,
      * and trades it for one ordinary session per bot account — after which it is
@@ -425,7 +428,7 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
           expiresAt: session.expiresAt
         };
       });
-      deleteRetiredBotSessions(database);
+      retiredSessionCleaner.start();
       // The cookie name is the server's to choose, and the bot is not a browser
       // that was told one at sign-in. Naming it here keeps the two from drifting.
       return reply.code(201).send({ cookieName: sessionCookieName, sessions });

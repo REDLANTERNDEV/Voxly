@@ -135,7 +135,7 @@ web serving, and owner recovery CLIs.
   presence, text rooms, and the moderation surface routes call.
 - `src/bots.ts` owns the Music bot's account and the credential its process
   presents: the operator config, the constant-time token check, account seeding
-  and creation, and bot session minting.
+  and creation, bot session minting, and deleting the bot sessions it retired.
 - `src/music.ts` owns the Music bot's control plane: whether a member's request
   reaches the bot, and nothing about what the bot then does.
 - `src/rooms.ts` owns the room row shape and the lookup both routes and voice
@@ -191,7 +191,8 @@ queries across endpoints.
 - SQLite files from earlier releases must remain usable. Add columns with the
   existing `addColumnIfMissing` migration pattern and choose safe defaults for
   legacy rows.
-- Do not drop or reinterpret audit-relevant rows as an incidental cleanup.
+- Do not drop or reinterpret audit-relevant rows as an incidental cleanup. A
+  person's revoked sessions are such rows; a bot's are not (see The Music Bot).
 - Keep schema metadata, runtime initialization, SQL queries, and migration tests
   synchronized.
 - Migrate `users.is_bot` additively with a `0` default, so every account in an
@@ -427,9 +428,12 @@ credential there first.
   operator who removed one by hand from being handed it back.
 - Give a bot account a UUID. Every server-scoped moderation route validates
   `userId` as a UUID, so a readable id would make the bot unmuteable.
-- Delete a bot's retired sessions, in bounded batches, as part of the credential
-  exchange. It repeats every minute per server, so rows that are only revoked
-  accumulate until each exchange blocks the whole process.
+- Delete a bot's retired sessions after each credential exchange, in small steps
+  with pauses between them. The exchange repeats every minute and retires one
+  session per server, so rows that are only revoked accumulate without end, and
+  one large delete blocks the whole process on a slow disk. These rows are the
+  exception to keeping audit-relevant ones: they record a process renewing its
+  credential, not anyone signing in.
 - `is_bot` is presentation and moderation policy, never a permission. No
   authorization decision may branch on it: the bot is authorized exactly like the
   member it is. The one exception is Roles: a Bot holds none, so its

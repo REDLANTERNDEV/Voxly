@@ -6,7 +6,7 @@ import { checkSessionAfterDisconnect } from "../lib/sessionCheck.js";
 import type { VoiceErrorKey } from "../lib/i18n.js";
 import { getInviteToken, resolveInitialRoute } from "../lib/navigation.js";
 import type { AppConfigResponse, RtcConfigResponse } from "../types.js";
-import { rtcConfigAfterFetchFailure, rtcConfigRetryMs } from "./rtcConfig.js";
+import { rtcConfigAfterFetchFailure, rtcConfigRetryMs, scheduleRtcConfigRefresh } from "./rtcConfig.js";
 import type { LoadState, Route } from "./types.js";
 import { rememberInstallationPublicUrl } from "../lib/invites.js";
 
@@ -115,7 +115,7 @@ export function useSessionController(route: Route, navigate: (path: string) => v
     setRtcConfigError("");
     let cancelled = false;
     let hasSuccessfulConfig = false;
-    let refreshTimer: number | null = null;
+    let cancelNextLoad: (() => void) | null = null;
     const load = async () => {
       try {
         const config = await fetchRtcConfig();
@@ -123,16 +123,14 @@ export function useSessionController(route: Route, navigate: (path: string) => v
         hasSuccessfulConfig = true;
         setRtcConfig(config);
         setRtcConfigError("");
-        if (config.expiresAt) {
-          const refreshInMs = Math.max(60_000, config.expiresAt * 1000 - Date.now() - 5 * 60_000);
-          refreshTimer = window.setTimeout(() => void load(), refreshInMs);
-        }
+        if (config.expiresAt) cancelNextLoad = scheduleRtcConfigRefresh(config.expiresAt, () => void load());
       } catch {
         if (!cancelled) {
           setRtcConfig((current) => rtcConfigAfterFetchFailure(current, hasSuccessfulConfig));
           setRtcConfigError("voiceError.rtcConfigUnavailable");
           setRtcConfigErrorRevision((current) => current + 1);
-          refreshTimer = window.setTimeout(() => void load(), rtcConfigRetryMs);
+          const retryTimer = window.setTimeout(() => void load(), rtcConfigRetryMs);
+          cancelNextLoad = () => window.clearTimeout(retryTimer);
         }
       } finally {
         if (!cancelled) setRtcConfigReady(true);
@@ -141,7 +139,7 @@ export function useSessionController(route: Route, navigate: (path: string) => v
     void load();
     return () => {
       cancelled = true;
-      if (refreshTimer) window.clearTimeout(refreshTimer);
+      cancelNextLoad?.();
     };
   }, [accountId]);
 

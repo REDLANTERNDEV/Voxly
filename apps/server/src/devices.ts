@@ -2,7 +2,7 @@
  * A member's own Devices: what is signed in as them, and how they close one.
  *
  * Deliberately separate from the owner's session console in `ownerPanel.ts`,
- * which lists every session ever issued for every account and answers an
+ * which lists every account's sessions, revoked ones included, and answers an
  * operator's question. This module answers a member's: *is that one mine, and
  * how do I get rid of it?* The two look alike and must not be merged — the
  * owner's view is a moderation tool, and this one is the only place a member

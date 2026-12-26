@@ -12,8 +12,9 @@ no HTTP surface, and no authority over anything.
 
 - `src/config.ts` resolves the two operator values and refuses to start without
   both. A configuration fault exits; everything after that logs and keeps going.
-- `src/credentials.ts` performs the credential exchange and validates the
-  response shape before anything downstream trusts it.
+- `src/credentials.ts` performs the credential exchange, validates the response
+  shape before anything downstream trusts it, and holds the newest session of
+  every bot account for whatever needs one.
 - `src/presence.ts` owns the connection lifecycle: one socket per bot account,
   the reconnect loop, and the hook each connected server's playback attaches to.
 - `src/main.ts` is the composition root: it reads the Track once, wires a
@@ -97,6 +98,15 @@ changing how the bot gets in.
   sessions were minted together and the next exchange revokes the previous ones,
   so refreshing a single account would invalidate the credentials the others are
   still holding.
+- For the same reason only one exchange runs at a time. Presence and the HTTP
+  reads share one `createBotSessions`, and a refused token is replaced by the
+  newest one, not by another exchange, unless the newest itself was refused. A
+  sync stops once a reconnect begins, and the reconnect waits for it before
+  exchanging.
+- Every step a reconnect waits on must end by itself: the exchange, the
+  handshake, and closing what was attached to a connection each have a time
+  limit, and a handshake cut short is a failure. So is an account that drops
+  while the others are still connecting, since nothing reports it later.
 - Never log a session token or the operator credential, and never put either in
   a URL. Report which value is missing or rejected, not its content.
 

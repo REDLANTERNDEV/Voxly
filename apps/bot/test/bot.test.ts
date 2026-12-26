@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resolveBotEnvironment, type BotEnvironment } from "../src/config.js";
 import { parseBotCredentials, requestBotCredentials, type BotSession, type FetchLike } from "../src/credentials.js";
-import { createMusicBotPresence, retryDelayMs, type BotSocket } from "../src/presence.js";
+import {
+  createMusicBotPresence,
+  detachTimeoutMs,
+  handshakeTimeoutMs,
+  retryDelayMs,
+  type AttachToServer,
+  type BotSocket
+} from "../src/presence.js";
 
 const environment: BotEnvironment = {
   serverUrl: "http://127.0.0.1:3000",
@@ -27,13 +34,15 @@ function session(serverId: string): BotSession {
  * decides whether the handshake succeeds, which is the difference between a
  * server that is reachable and one that answers HTTP but refuses the upgrade.
  */
-function socketDouble(connects = true) {
+function socketDouble(connects = true, answers = true) {
   const listeners = new Map<string, Array<(payload?: unknown) => void>>();
   const state = { disconnected: false };
   const add = (event: string, handler: (payload?: unknown) => void) => {
     listeners.set(event, [...(listeners.get(event) ?? []), handler]);
   };
   const socket = {
+    // As on a real client: up from the handshake until something closes it.
+    connected: false,
     on(event: string, handler: (payload?: unknown) => void) {
       add(event, handler);
       return socket;
@@ -42,8 +51,11 @@ function socketDouble(connects = true) {
       add(event, handler);
       // The supervisor waits for the handshake before wiring anything else, so
       // the double has to answer it rather than sit silent.
-      if (event === (connects ? "connect" : "connect_error")) {
-        queueMicrotask(() => handler(new Error("websocket error")));
+      if (answers && event === (connects ? "connect" : "connect_error")) {
+        queueMicrotask(() => {
+          socket.connected = connects;
+          handler(new Error("websocket error"));
+        });
       }
       return socket;
     },
@@ -53,6 +65,7 @@ function socketDouble(connects = true) {
     },
     disconnect() {
       state.disconnected = true;
+      socket.connected = false;
       return socket;
     }
   };
@@ -60,6 +73,8 @@ function socketDouble(connects = true) {
     socket: socket as unknown as BotSocket,
     state,
     emit(event: string) {
+      if (event === "connect") socket.connected = true;
+      if (event === "disconnect") socket.connected = false;
       for (const handler of listeners.get(event) ?? []) handler();
     }
   };
@@ -148,6 +163,16 @@ describe("bot credentials", () => {
       credentials.sessions.map((entry) => entry.serverId),
       ["one"]
     );
+  });
+
+  it("limits how long an exchange may take, because a reconnect waits for it", async () => {
+    let signal: AbortSignal | undefined;
+    const { fetchImpl } = fetchDouble(201, { cookieName: "voxly_session", sessions: [] });
+    await requestBotCredentials(environment, (url, init) => {
+      signal = init.signal;
+      return fetchImpl(url, init);
+    });
+    assert.ok(signal instanceof AbortSignal);
   });
 
   it("says which side is misconfigured rather than reporting a bare status", async () => {
@@ -518,5 +543,166 @@ describe("bot presence", () => {
     assert.equal(doubles.get("two")?.state.disconnected, false);
 
     await presence.stop();
+  });
+
+  it("never lets a sync and a reconnect hold sessions from competing exchanges", async () => {
+    let exchanges = 0;
+    let rejected = 0;
+    let holdNext = false;
+    let release = () => {};
+    let releaseReconnect = () => {};
+    const doubles: ReturnType<typeof socketDouble>[] = [];
+    const presence = createMusicBotPresence({
+      environment,
+      log: () => {},
+      wait: () => new Promise<void>((resolve) => (releaseReconnect = resolve)),
+      requestCredentials: async () => {
+        if (holdNext) {
+          holdNext = false;
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        // As on the server: the newest exchange is the only one still honoured.
+        exchanges += 1;
+        return {
+          cookieName: "voxly_session",
+          sessions: ["one", "two"].map((id) => ({ ...session(id), token: `${exchanges}` }))
+        };
+      },
+      connect: (_serverUrl, _cookieName, entry) => {
+        const honoured = entry.token === `${exchanges}`;
+        if (!honoured) rejected += 1;
+        const double = socketDouble(honoured);
+        doubles.push(double);
+        return double.socket;
+      }
+    });
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    await presence.start();
+
+    holdNext = true;
+    const sync = presence.sync();
+    doubles[0].emit("disconnect");
+    await settle();
+    releaseReconnect();
+    await settle();
+    assert.equal(exchanges, 1, "the reconnect waits for the sync's exchange");
+    await presence.sync();
+    assert.equal(exchanges, 1, "no sync starts while reconnecting");
+
+    release();
+    await sync;
+    await settle();
+
+    assert.equal(exchanges, 3);
+    assert.equal(rejected, 0);
+    assert.equal(doubles.length, 4, "the superseded sync opens nothing");
+    assert.deepEqual(presence.connectedServerIds(), ["one", "two"]);
+    assert.equal(doubles.filter((double) => !double.state.disconnected).length, 2);
+    await presence.stop();
+  });
+
+  /** Presence whose handshakes go unanswered for as long as `answering` is false. */
+  function silentHandshakes(attach?: AttachToServer) {
+    const messages: string[] = [];
+    const control = { answering: true, servers: ["one"], doubles: [] as ReturnType<typeof socketDouble>[] };
+    const presence = createMusicBotPresence({
+      environment,
+      attach,
+      log: (message) => messages.push(message),
+      wait: () => Promise.resolve(),
+      requestCredentials: () =>
+        Promise.resolve({ cookieName: "voxly_session", sessions: control.servers.map((id) => session(id)) }),
+      connect: () => {
+        const double = socketDouble(true, control.answering);
+        control.doubles.push(double);
+        return double.socket;
+      }
+    });
+    return { control, presence, messages, settle: () => new Promise<void>((resolve) => setImmediate(resolve)) };
+  }
+
+  it("recovers when a reconnect's handshake is cut short or never answered", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { control, presence, settle } = silentHandshakes();
+    await presence.start();
+
+    control.answering = false;
+    control.doubles[0].emit("disconnect");
+    await settle();
+    assert.equal(control.doubles.length, 2);
+    // The transport closed before the handshake was answered.
+    control.doubles[1].emit("disconnect");
+    await settle();
+    assert.equal(control.doubles.length, 3, "a cut handshake is retried");
+
+    control.answering = true;
+    t.mock.timers.tick(handshakeTimeoutMs);
+    await settle();
+    assert.equal(control.doubles.length, 4, "a silent handshake is retried");
+    assert.equal(control.doubles[2].state.disconnected, true);
+    assert.deepEqual(presence.connectedServerIds(), ["one"]);
+    await presence.stop();
+  });
+
+  it("does not let a sync's cut handshake hold up a reconnect", async () => {
+    const { control, presence, settle } = silentHandshakes();
+    await presence.start();
+
+    control.servers = ["one", "two"];
+    control.answering = false;
+    const sync = presence.sync();
+    await settle();
+    control.doubles[0].emit("disconnect");
+    control.answering = true;
+    control.doubles[1].emit("disconnect");
+    await sync;
+    await settle();
+    assert.deepEqual(presence.connectedServerIds(), ["one", "two"]);
+    await presence.stop();
+  });
+
+  it("retries when an account drops while the others are still connecting", async () => {
+    const { control, presence, settle } = silentHandshakes();
+    control.servers = ["one", "two"];
+    const started = presence.start();
+    // "one" is up by the time "two" is opened, so only "two" goes unanswered.
+    while (control.doubles.length === 0) await Promise.resolve();
+    control.answering = false;
+    await settle();
+    assert.equal(control.doubles.length, 2);
+
+    control.doubles[0].emit("disconnect");
+    control.answering = true;
+    control.doubles[1].emit("connect");
+    await started;
+
+    assert.equal(control.doubles.length, 4, "the whole set connects again");
+    assert.equal(control.doubles[1].state.disconnected, true);
+    assert.deepEqual(presence.connectedServerIds(), ["one", "two"]);
+    assert.equal(control.doubles.filter((double) => !double.state.disconnected).length, 2);
+    await presence.stop();
+  });
+
+  it("reconnects even when what it attached never finishes", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { control, presence, settle, messages } = silentHandshakes(() => () => new Promise<void>(() => {}));
+    control.servers = ["one", "two"];
+    await presence.start();
+
+    control.doubles[0].emit("disconnect");
+    await settle();
+    assert.equal(control.doubles.length, 2, "it is given time to finish first");
+    assert.equal(control.doubles[1].state.disconnected, false);
+
+    t.mock.timers.tick(detachTimeoutMs);
+    await settle();
+    assert.equal(control.doubles.length, 4, "one limit covers every connection");
+    assert.equal(control.doubles[1].state.disconnected, true);
+    assert.deepEqual(presence.connectedServerIds(), ["one", "two"]);
+    assert.ok(messages.some((message) => message.includes(`not finished after ${detachTimeoutMs} ms`)));
+
+    const stopped = presence.stop();
+    t.mock.timers.tick(detachTimeoutMs);
+    await stopped;
   });
 });

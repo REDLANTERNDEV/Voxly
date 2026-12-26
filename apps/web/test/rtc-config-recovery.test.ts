@@ -23,4 +23,36 @@ describe("RTC configuration recovery", () => {
     });
     assert.equal(recover?.(workingTurn, true), workingTurn);
   });
+
+  it("refreshes as soon as a sleeping Device wakes past the due time", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
+    const page = new EventTarget();
+    let refreshes = 0;
+    appModule.scheduleRtcConfigRefresh(3_600, () => (refreshes += 1), page);
+
+    page.dispatchEvent(new Event("focus"));
+    assert.equal(refreshes, 0, "coming back early refreshes nothing");
+
+    // Asleep: the clock moves on while no timer runs.
+    t.mock.timers.setTime(4 * 3_600_000);
+    page.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(refreshes, 1);
+    page.dispatchEvent(new Event("focus"));
+    t.mock.timers.tick(appModule.rtcConfigCheckMs * 2);
+    assert.equal(refreshes, 1, "one schedule refreshes once");
+  });
+
+  it("refreshes five minutes before expiry without any event, unless cancelled", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
+    const page = new EventTarget();
+    const refreshed: string[] = [];
+    appModule.scheduleRtcConfigRefresh(3_600, () => refreshed.push("kept"), page);
+    const cancel = appModule.scheduleRtcConfigRefresh(3_600, () => refreshed.push("cancelled"), page);
+    cancel();
+
+    t.mock.timers.tick(55 * 60_000 - 1);
+    assert.deepEqual(refreshed, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(refreshed, ["kept"]);
+  });
 });

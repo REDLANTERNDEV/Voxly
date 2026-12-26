@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { BotEnvironment } from "../src/config.js";
 import { describe, it } from "node:test";
-import { createSessionHolder } from "../src/credentials.js";
+import { createBotSessions } from "../src/credentials.js";
 import { fetchIceServers, fetchRtcConfig, type FetchJson } from "../src/voxly.js";
 
 const environment: BotEnvironment = {
@@ -76,7 +76,7 @@ describe("reading the RTC configuration", () => {
     // A socket is authorized at its handshake and never again, so it outlives
     // the hour its session lasts. Without this, every Set after that hour would
     // silently run with no TURN.
-    const holder = createSessionHolder(environment, session("one", "stale"), async () => ({
+    const sessions = createBotSessions(environment, async () => ({
       cookieName: "voxly_session",
       sessions: [session("one", "fresh")]
     }));
@@ -88,8 +88,8 @@ describe("reading the RTC configuration", () => {
     const servers = await fetchIceServers({
       serverUrl: environment.serverUrl,
       cookieName: "voxly_session",
-      sessionToken: holder.token,
-      refreshSession: () => holder.refresh(),
+      sessionToken: "stale",
+      refreshSession: (refusedToken) => sessions.replace("one", refusedToken),
       fetchImpl
     });
 
@@ -98,7 +98,22 @@ describe("reading the RTC configuration", () => {
       calls.map((call) => call.cookie),
       ["voxly_session=stale", "voxly_session=fresh"]
     );
-    assert.equal(holder.token, "fresh");
+    assert.equal(sessions.tokenFor("one"), "fresh");
+  });
+
+  it("limits how long the read may take, because leaving a room can wait for it", async () => {
+    const { fetchImpl } = fetchDouble([{ status: 200, body: { iceServers: [] } }]);
+    let signal: AbortSignal | undefined;
+    await fetchRtcConfig({
+      serverUrl: environment.serverUrl,
+      cookieName: "c",
+      sessionToken: "t",
+      fetchImpl: (url, init) => {
+        signal = init.signal;
+        return fetchImpl(url, init);
+      }
+    });
+    assert.ok(signal instanceof AbortSignal);
   });
 
   it("does not retry a refusal that a fresh session would not fix", async () => {
@@ -134,23 +149,76 @@ describe("reading the RTC configuration", () => {
 });
 
 describe("replacing a session without reconnecting", () => {
-  it("hands back the token for this account, not another server's", async () => {
-    const holder = createSessionHolder(environment, session("two", "stale"), async () => ({
-      cookieName: "voxly_session",
-      sessions: [session("one", "one-fresh"), session("two", "two-fresh")]
-    }));
+  /** A server that, like the real one, honours only what its newest exchange minted. */
+  function exchangingServer(serverIds = ["one", "two"]) {
+    const server = { serverIds, exchanges: 0, hold: null as Promise<void> | null };
+    const sessions = createBotSessions(environment, async () => {
+      server.exchanges += 1;
+      const minted = server.exchanges;
+      await server.hold;
+      return {
+        cookieName: "voxly_session",
+        sessions: server.serverIds.map((serverId) => session(serverId, `${serverId}-${minted}`))
+      };
+    });
+    return { server, sessions };
+  }
 
-    assert.equal(await holder.refresh(), "two-fresh");
-    assert.equal(holder.token, "two-fresh");
+  it("hands back the token for this account, not another server's", async () => {
+    const { sessions } = exchangingServer();
+
+    assert.equal(await sessions.replace("two", "stale"), "two-1");
+    assert.equal(sessions.tokenFor("two"), "two-1");
   });
 
   it("says so when the account has gone rather than presenting somebody else's", async () => {
-    const holder = createSessionHolder(environment, session("two", "stale"), async () => ({
-      cookieName: "voxly_session",
-      sessions: [session("one", "one-fresh")]
-    }));
+    const { sessions } = exchangingServer(["one"]);
 
-    await assert.rejects(holder.refresh(), /no longer has a Music bot account for server two/);
-    assert.equal(holder.token, "stale");
+    await assert.rejects(sessions.replace("two", "stale"), /no longer has a Music bot account for server two/);
+    assert.equal(sessions.tokenFor("two"), undefined);
+  });
+
+  it("uses the newer token a sync already brought instead of retiring it", async () => {
+    // Every sync retires the token a connected account was using. Answering that
+    // with another exchange would retire what the sync had just been given.
+    const { server, sessions } = exchangingServer();
+    await sessions.exchange();
+    await sessions.exchange();
+
+    assert.equal(await sessions.replace("one", "one-1"), "one-2");
+    assert.equal(server.exchanges, 2);
+    assert.equal(await sessions.replace("one", "one-2"), "one-3", "the newest itself was refused");
+    assert.equal(server.exchanges, 3);
+  });
+
+  it("never runs two exchanges at once", async () => {
+    const { server, sessions } = exchangingServer();
+    await sessions.exchange();
+    let release = () => {};
+    server.hold = new Promise<void>((resolve) => (release = resolve));
+
+    // The server has retired "one-1" already; its answer is still on the way.
+    const sync = sessions.exchange();
+    const other = sessions.exchange();
+    const replaced = sessions.replace("one", "one-1");
+    release();
+
+    assert.equal(await sync, await other);
+    assert.equal(await replaced, "one-2");
+    assert.equal(server.exchanges, 2);
+  });
+
+  it("tries again itself when the exchange it waited for failed", async () => {
+    let attempts = 0;
+    const sessions = createBotSessions(environment, async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("connect ECONNREFUSED");
+      return { cookieName: "voxly_session", sessions: [session("one", "fresh")] };
+    });
+    const failed = sessions.exchange();
+    const replaced = sessions.replace("one", "stale");
+
+    await assert.rejects(failed, /ECONNREFUSED/);
+    assert.equal(await replaced, "fresh");
   });
 });

@@ -129,6 +129,9 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   a no-op while a restart is under way, and restarts ICE when the unanswered
   offer was only a renegotiation. A resent offer can be answered twice, so an
   answer that finds no offer waiting is dropped, not applied.
+- Schedule the TURN credential refresh against the clock, never with one long
+  timer: timers stop while a computer sleeps, and a Device that wakes with
+  expired credentials cannot use the relay (`scheduleRtcConfigRefresh`).
 - A TURN credential refresh applies the new servers to every peer but restarts
   only routes that may run through a relay: a relayed route, and one whose
   statistics cannot be read, since a relay left on expiring credentials drops

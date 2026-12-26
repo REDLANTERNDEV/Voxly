@@ -16,9 +16,20 @@ import type { BotSocket } from "./socket.js";
 
 export type { BotSocket };
 
+/** How long a server may leave a handshake unanswered before it counts as failed. */
+export const handshakeTimeoutMs = 30_000;
+
+/** How long what was attached to a connection may take to finish before it is closed anyway. */
+export const detachTimeoutMs = 10_000;
+
 /** Backs off to a minute, which is the right pace for a server that is down. */
 export function retryDelayMs(attempt: number) {
   return Math.min(1000 * 2 ** Math.max(0, attempt - 1), 60_000);
+}
+
+function closeSocket(socket: BotSocket) {
+  socket.removeAllListeners();
+  socket.disconnect();
 }
 
 export function connectBotSession(serverUrl: string, cookieName: string, session: BotSession): BotSocket {
@@ -92,6 +103,13 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
   const detachers = new Map<string, () => void | Promise<void>>();
   let running = false;
   let cycle: Promise<void> | null = null;
+  /**
+   * True from the moment the whole set starts connecting until it is up. Every
+   * exchange revokes the sessions of the one before it, so a sync that ran
+   * beside a reconnect would leave one of them presenting revoked sessions.
+   */
+  let connecting = false;
+  let syncing: Promise<void> | null = null;
 
   /**
    * Awaited, not fired and forgotten. A Set says it is leaving — `speaking:
@@ -100,6 +118,30 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
    * leave the room's last word on the bot being that it was playing, until the
    * server noticed the socket had gone.
    *
+   * Only for so long, though. A reconnect waits for this, and a detacher can be
+   * held up by a request to the very server that went away.
+   */
+  async function closeConnection(serverId: string, socket: BotSocket, detach?: () => void | Promise<void>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // `try` rather than `.catch`, because a detacher that throws
+      // synchronously never produces a promise to catch on — and a failure
+      // here must still leave the socket closed.
+      await Promise.race([
+        detach?.(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error(`not finished after ${detachTimeoutMs} ms`)), detachTimeoutMs);
+        })
+      ]);
+    } catch (cause) {
+      log(`Music bot could not close its work for server ${serverId} cleanly: ${String(cause)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    closeSocket(socket);
+  }
+
+  /**
    * The maps are emptied up front, before the first await, so a second
    * disconnect arriving mid-teardown finds nothing to tear down again.
    */
@@ -108,18 +150,8 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
     const detaching = new Map(detachers);
     sockets.clear();
     detachers.clear();
-    for (const [serverId, socket] of closing) {
-      try {
-        // `try` rather than `.catch`, because a detacher that throws
-        // synchronously never produces a promise to catch on — and a failure
-        // here must still leave the socket closed.
-        await detaching.get(serverId)?.();
-      } catch (cause) {
-        log(`Music bot could not close its work for server ${serverId} cleanly: ${String(cause)}`);
-      }
-      socket.removeAllListeners();
-      socket.disconnect();
-    }
+    // Together, so the limit holds for all of them rather than for each in turn.
+    await Promise.all(closing.map(([serverId, socket]) => closeConnection(serverId, socket, detaching.get(serverId))));
   }
 
   /**
@@ -135,6 +167,7 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
   function onConnectionLost(serverId: string, cause: string) {
     if (!running || !sockets.has(serverId)) return;
     log(`Music bot lost its connection for server ${serverId} (${cause}); re-authenticating.`);
+    connecting = true;
     cycle = reconnect();
     void cycle.catch(() => {});
   }
@@ -152,23 +185,42 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
    * the retry loop can see. Wiring the loss handlers here instead would report
    * that failure after `connectOnce` had already claimed success, and the
    * backoff would never run.
+   *
+   * It must always settle, because a reconnect waits for it and no sync runs
+   * meanwhile. A server that goes away between accepting the transport and
+   * answering the handshake produces only `disconnect`, and one that stays
+   * silent produces nothing at all.
    */
   function openSession(cookieName: string, session: BotSession) {
     return new Promise<BotSocket>((resolve, reject) => {
       const socket = connect(options.environment.serverUrl, cookieName, session);
-      socket.once("connect", () => resolve(socket));
-      socket.once("connect_error", (cause: Error) => {
-        socket.removeAllListeners();
-        socket.disconnect();
-        reject(new Error(`server ${session.serverId} refused the connection: ${cause.message}`));
+      let settled = false;
+      const settle = () => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        return true;
+      };
+      const fail = (cause: string) => {
+        if (!settle()) return;
+        closeSocket(socket);
+        reject(new Error(`server ${session.serverId} did not accept the connection: ${cause}`));
+      };
+      const timer = setTimeout(() => fail("the handshake was never answered"), handshakeTimeoutMs);
+      socket.once("connect", () => {
+        if (settle()) resolve(socket);
       });
+      socket.once("connect_error", (cause: Error) => fail(cause.message));
+      socket.once("disconnect", (reason: string) => fail(reason));
     });
   }
 
   async function syncServers() {
-    if (!running) return;
+    // Checked after every wait: once a reconnect has begun, it owns the sockets.
+    const superseded = () => !running || connecting;
     try {
       const credentials = await requestCredentials(options.environment);
+      if (superseded()) return;
       const targetServerIds = new Set(credentials.sessions.map((s) => s.serverId));
 
       // Remove sockets for servers that no longer exist
@@ -178,25 +230,22 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
           sockets.delete(serverId);
           const detach = detachers.get(serverId);
           detachers.delete(serverId);
-          if (detach) {
-            try {
-              await detach();
-            } catch (cause) {
-              log(`Music bot could not close its work for server ${serverId} cleanly: ${String(cause)}`);
-            }
-          }
-          socket.removeAllListeners();
-          socket.disconnect();
+          await closeConnection(serverId, socket, detach);
+          if (superseded()) return;
         }
       }
 
       // Add sockets for new servers
       for (const session of credentials.sessions) {
-        if (!running) return;
+        if (superseded()) return;
         if (sockets.has(session.serverId)) continue;
 
         try {
           const socket = await openSession(credentials.cookieName, session);
+          if (superseded()) {
+            closeSocket(socket);
+            return;
+          }
           sockets.set(session.serverId, socket);
           socket.on("disconnect", (reason: string) => onConnectionLost(session.serverId, reason));
           socket.on("connect_error", (cause: Error) => onConnectionLost(session.serverId, cause.message));
@@ -213,9 +262,8 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
     }
   }
 
-  let syncing: Promise<void> | null = null;
   function triggerSync(): Promise<void> {
-    if (!running) return Promise.resolve();
+    if (!running || connecting) return Promise.resolve();
     if (syncing) return syncing;
     syncing = syncServers().finally(() => {
       syncing = null;
@@ -230,6 +278,12 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
     for (const session of credentials.sessions) {
       if (!running) return;
       sockets.set(session.serverId, await openSession(credentials.cookieName, session));
+    }
+    // Nothing was listening for a loss while the later accounts were still
+    // connecting. Unreported, it would leave that account offline for good: no
+    // event comes again, and a sync skips a server it already has a socket for.
+    for (const [serverId, socket] of sockets) {
+      if (!socket.connected) throw new Error(`server ${serverId} dropped while the others were connecting`);
     }
     // Only once every account is up, so a failure part-way through is reported
     // to the retry loop rather than mistaken for a connection that dropped.
@@ -249,9 +303,14 @@ export function createMusicBotPresence(options: MusicBotPresenceOptions): MusicB
   }
 
   async function connectAll() {
+    connecting = true;
+    // Let a sync already under way stop first, so its exchange cannot land after
+    // this one and revoke what this one was given.
+    await syncing;
     for (let attempt = 1; running; attempt += 1) {
       try {
         await connectOnce();
+        connecting = false;
         if (pollTimer) cancel(pollTimer);
         pollTimer = schedule(() => {
           if (!running) return;
