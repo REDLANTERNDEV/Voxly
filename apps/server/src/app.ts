@@ -32,6 +32,7 @@ import {
   bearerToken,
   isBotTokenValid,
   isBotUser,
+  deleteRetiredBotSessions,
   issueBotSession,
   musicBotAccounts,
   rejectBotTarget,
@@ -424,6 +425,7 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
           expiresAt: session.expiresAt
         };
       });
+      deleteRetiredBotSessions(database);
       // The cookie name is the server's to choose, and the bot is not a browser
       // that was told one at sign-in. Naming it here keeps the two from drifting.
       return reply.code(201).send({ cookieName: sessionCookieName, sessions });

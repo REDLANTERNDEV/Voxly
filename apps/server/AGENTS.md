@@ -427,6 +427,9 @@ credential there first.
   operator who removed one by hand from being handed it back.
 - Give a bot account a UUID. Every server-scoped moderation route validates
   `userId` as a UUID, so a readable id would make the bot unmuteable.
+- Delete a bot's retired sessions, in bounded batches, as part of the credential
+  exchange. It repeats every minute per server, so rows that are only revoked
+  accumulate until each exchange blocks the whole process.
 - `is_bot` is presentation and moderation policy, never a permission. No
   authorization decision may branch on it: the bot is authorized exactly like the
   member it is. The one exception is Roles: a Bot holds none, so its

@@ -193,3 +193,26 @@ export function issueBotSession(database: VoxlyDatabase, userId: string) {
   database.save();
   return { token, expiresAt };
 }
+
+/** Small enough that clearing a long backlog never holds up other requests. */
+export const retiredBotSessionBatch = 200;
+
+/**
+ * Deletes sessions the bot no longer uses. The bot repeats the exchange every
+ * minute for every server, so keeping them, as a person's are kept, grows the
+ * table without end. One bounded batch per exchange outpaces what an exchange
+ * adds and works through an existing backlog without a long pause at start-up.
+ */
+export function deleteRetiredBotSessions(database: VoxlyDatabase) {
+  run(
+    database.sqlite,
+    `delete from sessions where rowid in (
+       select rowid from sessions
+       where revoked_at is not null
+         and user_id in (select id from users where is_bot = 1)
+       limit ?
+     )`,
+    [retiredBotSessionBatch]
+  );
+  database.save();
+}

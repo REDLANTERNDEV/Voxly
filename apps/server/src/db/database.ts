@@ -482,6 +482,8 @@ function migrate(sqlite: DatabaseSync) {
   addColumnIfMissing(sqlite, "roles", "mentionable", "integer not null default 0");
 
   sqlite.exec(`
+    create index if not exists idx_sessions_user_live
+      on sessions (user_id) where revoked_at is null;
     create index if not exists idx_server_members_user
       on server_members (user_id, banned_at, removed_at);
     create index if not exists idx_rooms_server_position

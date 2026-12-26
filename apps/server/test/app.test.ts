@@ -16,6 +16,7 @@ import { createVoxlyApp, type VoxlyApp } from "../src/app.js";
 import { hashToken } from "../src/auth/tokens.js";
 import { createOwnerClaim, createOwnerLoginClaim } from "../src/auth/ownerClaims.js";
 import { defaultServerId, one, openDatabase, run } from "../src/db/database.js";
+import { retiredBotSessionBatch } from "../src/bots.js";
 import { createRtcConfigProvider } from "../src/rtcConfig.js";
 
 const closedApps = new WeakSet<VoxlyApp>();
@@ -3227,6 +3228,51 @@ describe("music bot credentials", () => {
       });
 
       assert.equal(response.json().sessions.length, 2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("deletes retired bot sessions in batches and leaves a person's alone", async () => {
+    const app = await createAppWithBot();
+    try {
+      const { sqlite } = app;
+      const exchange = () =>
+        app.server.inject({
+          method: "POST",
+          url: "/api/bot/sessions",
+          headers: { authorization: `Bearer ${botToken}` }
+        });
+      const count = (userId: string) =>
+        (sqlite.prepare("select count(*) as n from sessions where user_id = ?").get(userId) as { n: number }).n;
+      const botId = (await exchange()).json().sessions[0].userId as string;
+      sqlite.prepare("insert into users (id, nickname, role) values ('person', 'Person', 'member')").run();
+      const insert = sqlite.prepare(
+        "insert into sessions (id, token_hash, user_id, created_at, expires_at, revoked_at) values (?, ?, ?, ?, ?, ?)"
+      );
+      const then = "2026-01-01T00:00:00.000Z";
+      insert.run("person-old", "person-old", "person", then, then, then);
+      for (let index = 0; index < retiredBotSessionBatch + 10; index += 1) {
+        insert.run(`old-${index}`, `old-${index}`, botId, then, then, then);
+      }
+
+      assert.equal((await exchange()).statusCode, 201);
+      assert.equal(count(botId), 12);
+      assert.equal((await exchange()).statusCode, 201);
+      assert.equal(count(botId), 1);
+      assert.equal(count("person"), 1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("finds an account's live sessions through an index", async () => {
+    const app = await createAppWithBot();
+    try {
+      const plan = app.sqlite
+        .prepare("explain query plan update sessions set revoked_at = ? where user_id = ? and revoked_at is null")
+        .all("now", "user");
+      assert.match(JSON.stringify(plan), /idx_sessions_user_live/);
     } finally {
       await app.close();
     }
