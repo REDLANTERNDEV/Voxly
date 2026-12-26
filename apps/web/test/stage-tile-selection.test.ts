@@ -55,7 +55,7 @@ it("dismisses the focused stage through the same source toggle without covering 
   assert.equal(stageClickAction(false, false), "focus");
   assert.match(
     stageSource,
-    /stageClickAction\(scene\.fullscreen, true\) === "exit-fullscreen"\) scene\.toggleFullscreen\(\);\s+else dismissStage\(source\);/
+    /stageClickAction\(scene\.fullscreen, true\) === "exit-fullscreen"\) scene\.toggleFullscreen\?\.\(\);\s+else dismissStage\(source\);/
   );
   assert.match(stageSource, /onToggleFullscreen=\{scene\.toggleFullscreen\}/);
 });

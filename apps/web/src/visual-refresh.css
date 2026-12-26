@@ -2122,12 +2122,14 @@ select {
   }
   .stage-member-actions,
   .voice-stream-watch {
-    min-height: 110px;
+    min-height: 0;
   }
   .stage-member-actions .call-avatar {
     width: 48px;
     height: 48px;
     font-size: 20px;
+    /* Clear of the name beneath it. */
+    translate: 0 -10px;
   }
   .voice-tile-caption {
     left: 4px;
@@ -2136,7 +2138,6 @@ select {
     gap: 4px;
     padding: 3px;
     font-size: 11px;
-    flex-wrap: wrap;
   }
   .composer .textarea {
     max-height: min(153px, 40dvh);
@@ -4979,7 +4980,8 @@ select {
 }
 .stream-tile-controls .icon-btn:not(:disabled):hover,
 .stream-tile-controls .icon-btn[aria-pressed="true"],
-.stream-tile-controls .volume-popover > summary:hover {
+.stream-tile-controls .volume-popover > summary:hover,
+.stream-tile-controls .volume-popover[open] > summary {
   background: var(--selected-fill);
 }
 .stream-tile-controls .stage-volume {
@@ -5079,7 +5081,7 @@ select {
 .call-scene.is-enlarged .voice-tile-grid > li {
   flex: 0 0 auto;
   max-height: none;
-  width: 176px;
+  width: min(176px, calc(50% - 4px));
 }
 .call-scene.is-enlarged .voice-tile-grid > li.is-enlarged {
   aspect-ratio: 16 / 9;
@@ -5097,6 +5099,8 @@ select {
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) .call-avatar {
   font-size: 18px;
   height: 44px;
+  /* Clear of the name beneath it. */
+  translate: 0 -12px;
   width: 44px;
 }
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) .stream-watch-label {
@@ -5164,6 +5168,11 @@ select {
   color: #ffffff;
   width: 56px;
 }
+.call-bar-controls .btn-danger.dock-leave:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--live), #000000 14%);
+  border-color: color-mix(in oklab, var(--live), #000000 14%);
+  color: #ffffff;
+}
 .call-bar-controls .ui-icon {
   height: 24px;
   width: 24px;
@@ -5220,9 +5229,6 @@ select {
   }
 }
 @media (max-width: 720px) {
-  .call-scene.is-enlarged .voice-tile-grid > li {
-    width: calc(50% - 4px);
-  }
   .call-scene .stream-watch-label {
     font-size: 12px;
     padding: 6px 10px;
@@ -5243,9 +5249,6 @@ select {
     grid-column: 1 / -1;
     grid-row: 2;
     justify-self: center;
-  }
-  .call-scene:fullscreen .voice-tile-grid > li:not(.is-enlarged) {
-    width: 120px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

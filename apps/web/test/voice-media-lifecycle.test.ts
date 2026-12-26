@@ -173,7 +173,8 @@ describe("voice snapshot reconciliation", () => {
       /<RemoteAudio\s+key=\{\s*source.key\s*\}\s+stream=\{\s*source.stream!\s*\}\s+muted=\{\s*false\s*\}\s*/
     );
     assert.doesNotMatch(visualStage, /^\s*muted:\s*boolean;/m);
-    assert.doesNotMatch(voiceRoom, /<VisualStage[\s\S]*?muted=\{\s*props\.controls\.deafen\.on\s*\}\s*/);
+    assert.match(voiceRoom, /<StreamTile/);
+    assert.doesNotMatch(voiceRoom, /muted=\{\s*props\.controls\.deafen\.on\s*\}\s*/);
   });
 
   it("exposes a retry action only when native audio playback is blocked", () => {

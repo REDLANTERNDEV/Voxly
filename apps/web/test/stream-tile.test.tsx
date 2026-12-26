@@ -67,6 +67,12 @@ describe("stream tile", () => {
     assert.match(large, /Stream volume/);
   });
 
+  it("offers no fullscreen control where the browser has none to give", () => {
+    const html = render({}, { enlarged: true, onToggleFullscreen: undefined });
+    assert.doesNotMatch(html, /Fullscreen/);
+    assert.match(html, /Hide people/);
+  });
+
   it("offers Retry as its own button, so a failed stream can still be shrunk", () => {
     const html = render({ connectionStatus: "failed" }, { enlarged: true, onRetry: () => {} });
     assert.match(html, /<button class="stream-tile-notice is-action"[^>]*>Connection failed/);

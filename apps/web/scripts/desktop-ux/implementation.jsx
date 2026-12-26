@@ -184,7 +184,16 @@ function Check() {
     return (
       <DesktopBrowserApproval {...entry} id="12345678-1234-1234-1234-123456789abc" user={user} authState="ready" />
     );
+  // `crowd` fills the room: long names, every status mark, and a second share.
+  const crowd = params.has("crowd")
+    ? ["Christopher Montgomery-Smith", "Zoë", "Mehmet Can Yıldırım", "Sam"].map((nickname, index) => ({
+        ...member,
+        user: { ...member.user, userId: `crowd-${index}`, nickname },
+        media: { ...member.media, screen: index === 1, mic: index !== 0, deafened: index === 0, speaking: index === 3 }
+      }))
+    : [];
   const members = [
+    ...crowd,
     { ...member, media: { ...member.media, screen: live, camera: params.has("camera") } },
     ...(joined
       ? [

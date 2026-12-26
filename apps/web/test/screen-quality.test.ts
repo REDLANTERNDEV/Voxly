@@ -203,6 +203,37 @@ describe("screen quality", () => {
     assert.equal(other.startHint(first.id, first.peer, false), null);
     other.clear();
   });
+  it("divides the opening budget only between viewers who are still opening", async () => {
+    const owner = new ScreenQualityOwner(() => true);
+    const peer = { connectionState: "connected" } as RTCPeerConnection;
+    const join = (id: string, entry = harness()) => {
+      owner.sync(id, peer, entry.sender, entry.track);
+      return owner.startHint(id, peer, false)?.kbps ?? null;
+    };
+    const settle = async (id: string) => {
+      const controller = (
+        owner as unknown as { entries: Map<string, { controller: ScreenQualityController }> }
+      ).entries.get(id)!.controller;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < openingSamples; i++) await controller.sample();
+      assert.equal(controller.opening, false);
+    };
+    for (let i = 0; i < 9; i++) {
+      assert.equal(join(`settled-${i}`), 1_500);
+      await settle(`settled-${i}`);
+    }
+    // A sender that refuses its parameters stops being watched, and stops counting.
+    const refused = harness();
+    refused.sender.setParameters = async () => {
+      throw new Error("unsupported");
+    };
+    assert.equal(join("refused", refused), 1_500);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(join("late"), 1_500);
+    assert.equal(join("later"), 1_500);
+    assert.equal(join("last"), null);
+    owner.clear();
+  });
   it("reduces only the congested viewer and restores quality after sustained healthy measurements", async () => {
     const healthy = harness(),
       constrained = harness();

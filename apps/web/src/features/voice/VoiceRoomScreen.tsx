@@ -179,11 +179,12 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   // raised since it opened is repeated inside it.
   const seenErrorRevision = useRef(props.voiceErrorRevision);
   if (!scene.fullscreen) seenErrorRevision.current = props.voiceErrorRevision;
-  const sceneStatus =
-    stageStatus ||
-    (scene.fullscreen && props.voiceError && props.voiceErrorRevision !== seenErrorRevision.current
+  const coveredError =
+    scene.fullscreen && props.voiceError && props.voiceErrorRevision !== seenErrorRevision.current
       ? props.t(props.voiceError as TranslationKey)
-      : "");
+      : "";
+  // Both, so an older stage message cannot hide a microphone that just failed.
+  const sceneStatus = [coveredError, stageStatus].filter(Boolean).join(" ");
   const hasVoiceActivity = Boolean(props.activeVoiceRoomId || snapshotMembers.length > 0);
   const targetTextRoom = resolveRememberedRoom(props.rooms.text, props.roomHistory[props.activeServerId]?.text);
 
@@ -325,7 +326,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   const activateSource = (source: StageSource) => {
     const enlarged = source.key === focusedSource?.key;
     if (!enlarged) watchSource(source);
-    else if (stageClickAction(scene.fullscreen, true) === "exit-fullscreen") scene.toggleFullscreen();
+    else if (stageClickAction(scene.fullscreen, true) === "exit-fullscreen") scene.toggleFullscreen?.();
     else dismissStage(source);
   };
   const unwatchSource = (source: StageSource) => {
@@ -337,7 +338,8 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     suppressedRef.current = nextSuppressed;
     setSuppressedKeys(nextSuppressed);
     setScreenStageKeys((keys) => keys.filter((key) => key !== source.key));
-    setFocusedSourceKey(null);
+    // Another stream may be the enlarged one; stopping this one leaves it there.
+    setFocusedSourceKey((key) => (key === source.key ? null : key));
     if (pendingLiveWatch?.publisherUserId === source.ownerId) props.onLiveWatchHandled();
     const generation = selectionGeneration.current;
     void props
@@ -436,7 +438,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
   }, [pendingLiveWatch, hasViewedSnapshot, requestedLiveSourceKey, props.socketState]);
 
   const callBar = inViewedVoiceRoom ? (
-    <div className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
+    <div ref={scene.callBarRef} className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
       <CallControls {...props} />
     </div>
   ) : null;

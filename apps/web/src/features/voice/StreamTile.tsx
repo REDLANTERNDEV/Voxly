@@ -67,7 +67,8 @@ export function StreamTile({
   onRetry?(): void;
   onUnwatch(): void;
   onVolume(value: number): void;
-  onToggleFullscreen(): void;
+  /** Absent where the browser has no fullscreen to offer. */
+  onToggleFullscreen?(): void;
   onTogglePeople(): void;
   t: Translate;
 }) {
@@ -173,15 +174,17 @@ export function StreamTile({
                   >
                     <UsersIcon />
                   </button>
-                  <button
-                    className="icon-btn"
-                    type="button"
-                    onClick={onToggleFullscreen}
-                    aria-label={t(fullscreen ? "common.exitFullscreen" : "common.fullscreen")}
-                    title={t(fullscreen ? "common.exitFullscreen" : "common.fullscreen")}
-                  >
-                    {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
-                  </button>
+                  {onToggleFullscreen ? (
+                    <button
+                      className="icon-btn"
+                      type="button"
+                      onClick={onToggleFullscreen}
+                      aria-label={t(fullscreen ? "common.exitFullscreen" : "common.fullscreen")}
+                      title={t(fullscreen ? "common.exitFullscreen" : "common.fullscreen")}
+                    >
+                      {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+                    </button>
+                  ) : null}
                 </>
               ) : null}
               {menuTrigger}

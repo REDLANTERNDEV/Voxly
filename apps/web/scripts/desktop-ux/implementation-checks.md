@@ -15,6 +15,13 @@ and `viewport` capability:
   1280 pixels. It checks overflow and the single shared header, and returns
   named screenshot bytes for visual review. It resets the viewport afterward.
 
+`call-scene-check.mjs` runs by itself with Playwright: `node
+scripts/desktop-ux/call-scene-check.mjs` from `apps/web`, with
+`VOXLY_TEST_BROWSER_PATH` naming a browser if the bundled one is missing. In a
+crowded room (`crowd`) it checks that tiles keep their parts apart from 320 to
+1920 pixels, that stopping one stream leaves another enlarged, and that
+focus survives fullscreen.
+
 Account fixtures are at `/implementation.html?screen=invite` (also
 `owner-claim`, `access-claim`, `link`, `recover`, `approval`). Use `lang=tr`,
 `theme=light`, or `state=loading` for variants. Invites and submitted codes

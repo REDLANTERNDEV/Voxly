@@ -22,7 +22,7 @@ export class ScreenQualityController {
     private readonly peer?: RTCPeerConnection
   ) {}
   get opening() {
-    return this.state.samples < openingSamples;
+    return !this.disposed && this.state.samples < openingSamples;
   }
   private live() {
     return !this.disposed && this.current() && this.sender.track === this.track && this.track.readyState === "live";
@@ -154,9 +154,9 @@ export class ScreenQualityOwner {
     const entry = this.entries.get(userId);
     if (!entry || entry.peer !== peer) return null;
     if (entry.startKbps === undefined) {
-      let opening = 0;
-      for (const other of this.entries.values()) if (other.controller.opening) opening += other.startKbps ?? 0;
-      entry.startKbps = recovering || !this.hinted() ? null : screenStartBitrateKbps(this.entries.size, opening);
+      const opening = [...this.entries.values()].filter((other) => other.controller.opening);
+      const givenKbps = opening.reduce((sum, other) => sum + (other.startKbps ?? 0), 0);
+      entry.startKbps = recovering || !this.hinted() ? null : screenStartBitrateKbps(opening.length, givenKbps);
     }
     return entry.startKbps === null ? null : { sender: entry.sender, kbps: entry.startKbps };
   }
