@@ -1,4 +1,11 @@
-import { initialScreenQuality, screenQualityProfiles, screenSenderSample, stepScreenQuality } from "./screenQuality.js";
+import {
+  initialScreenQuality,
+  openingSamples,
+  screenQualityProfiles,
+  screenSenderSample,
+  stepScreenQuality
+} from "./screenQuality.js";
+import { readsStartBitrateHint, screenStartBitrateKbps } from "./screenStartBitrate.js";
 import { safeScreenStats, voiceDiagnostics } from "./voiceDiagnostics.js";
 
 /** One sender generation; at most one async measurement/parameter write is in flight. */
@@ -7,26 +14,39 @@ export class ScreenQualityController {
   private disposed = false;
   private busy = false;
   private configured = false;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(
     private readonly sender: RTCRtpSender,
     private readonly track: MediaStreamTrack,
     private readonly current: () => boolean,
     private readonly peer?: RTCPeerConnection
   ) {}
+  get opening() {
+    return this.state.samples < openingSamples;
+  }
   private live() {
     return !this.disposed && this.current() && this.sender.track === this.track && this.track.readyState === "live";
   }
   start() {
     if (this.timer || this.disposed) return;
     void this.sample(false);
-    this.timer = setInterval(() => void this.sample(true), 2_000);
+    this.schedule();
     this.track.addEventListener("ended", this.end);
+  }
+  /** The opening seconds are when a viewer is waiting, so look twice as often. */
+  private schedule() {
+    this.timer = setTimeout(
+      () => {
+        void this.sample(true);
+        if (!this.disposed) this.schedule();
+      },
+      this.opening ? 1_000 : 2_000
+    );
   }
   private end = () => this.dispose();
   dispose() {
     this.disposed = true;
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     this.timer = undefined;
     this.track.removeEventListener("ended", this.end);
   }
@@ -90,19 +110,31 @@ export class ScreenQualityController {
   }
 }
 
+interface ScreenSenderEntry {
+  peer: RTCPeerConnection;
+  sender: RTCRtpSender;
+  track: MediaStreamTrack;
+  controller: ScreenQualityController;
+  /** Undecided until the first negotiation, then fixed for this sender. */
+  startKbps?: number | null;
+}
+
 /** Repeated track synchronization retains startup/recovery state for a viewer. */
 export class ScreenQualityOwner {
-  private entries = new Map<
-    string,
-    { peer: RTCPeerConnection; sender: RTCRtpSender; track: MediaStreamTrack; controller: ScreenQualityController }
-  >();
+  private entries = new Map<string, ScreenSenderEntry>();
+  constructor(private readonly hinted = () => readsStartBitrateHint(navigator.userAgent)) {}
   sync(userId: string, peer: RTCPeerConnection, sender: RTCRtpSender | null, track: MediaStreamTrack | null) {
     const previous = this.entries.get(userId);
     if (previous?.peer === peer && previous.sender === sender && previous.track === track) return;
     previous?.controller.dispose();
     this.entries.delete(userId);
     if (!sender || !track) return;
-    const entry = { peer, sender, track, controller: null as unknown as ScreenQualityController };
+    const entry: ScreenSenderEntry = {
+      peer,
+      sender,
+      track,
+      controller: null as unknown as ScreenQualityController
+    };
     entry.controller = new ScreenQualityController(
       sender,
       track,
@@ -111,6 +143,22 @@ export class ScreenQualityOwner {
     );
     this.entries.set(userId, entry);
     entry.controller.start();
+  }
+  /**
+   * The opening bitrate for one viewer's sender. Chromium restarts its estimate
+   * when the value changes, so a share already running keeps the one it began
+   * with however many viewers come and go. A sender first negotiated while its
+   * link is being recovered gets none.
+   */
+  startHint(userId: string, peer: RTCPeerConnection, recovering: boolean) {
+    const entry = this.entries.get(userId);
+    if (!entry || entry.peer !== peer) return null;
+    if (entry.startKbps === undefined) {
+      let opening = 0;
+      for (const other of this.entries.values()) if (other.controller.opening) opening += other.startKbps ?? 0;
+      entry.startKbps = recovering || !this.hinted() ? null : screenStartBitrateKbps(this.entries.size, opening);
+    }
+    return entry.startKbps === null ? null : { sender: entry.sender, kbps: entry.startKbps };
   }
   release(userId: string) {
     this.entries.get(userId)?.controller.dispose();

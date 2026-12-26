@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   initialScreenQuality,
+  openingSamples,
+  requiredBitrate,
+  screenQualityProfiles,
   stepScreenQuality,
   screenSenderSample,
   stepScreenConnectionWarning
@@ -36,6 +39,7 @@ describe("screen quality", () => {
     assert.equal(state.profile, "high");
     state = stepScreenQuality(state, { loss: 0.12 });
     assert.equal(state.profile, "startup");
+    assert.equal(state.reduced, true);
     state = stepScreenQuality(state, {});
     state = stepScreenQuality(state, {});
     assert.equal(state.profile, "startup");
@@ -43,15 +47,46 @@ describe("screen quality", () => {
     assert.equal(state.profile, "high");
   });
   it("limits sustained congestion, capacity and profile bounds", () => {
-    let state = stepScreenQuality(initialScreenQuality(), { bandwidthLimited: true });
-    assert.equal(state.profile, "startup");
-    state = stepScreenQuality(state, { bandwidthLimited: true });
-    state = stepScreenQuality(state, { bandwidthLimited: true });
+    let state = initialScreenQuality();
+    for (let i = 0; i < 2; i++) state = stepScreenQuality(state, { rttMs: 300 });
     assert.equal(state.profile, "low");
+    assert.equal(state.reduced, true);
     for (let i = 0; i < 10; i++) state = stepScreenQuality(state, { loss: 0.5 });
     assert.equal(state.profile, "low");
     for (let i = 0; i < 10; i++) state = stepScreenQuality(state, { availableBitrate: 1_000_000 });
     assert.equal(state.profile, "low");
+  });
+  it("reaches full quality in two samples on a link that proves it has room", () => {
+    let state = initialScreenQuality();
+    for (const availableBitrate of [2_800_000, 3_100_000]) state = stepScreenQuality(state, { availableBitrate });
+    assert.equal(state.profile, "high");
+  });
+  it("shrinks a starved opening and restores it as soon as the climb fits", () => {
+    let state = initialScreenQuality();
+    // Light steady loss throughout: the estimate has already accounted for it.
+    const step = (kbps: number) => (state = stepScreenQuality(state, { availableBitrate: kbps * 1000, loss: 0.03 }));
+    step(300);
+    assert.equal(step(320).profile, "low");
+    assert.equal(state.reduced, false);
+    step(700);
+    step(1_200);
+    assert.equal(step(1_600).profile, "startup");
+    step(2_500);
+    assert.equal(step(2_900).profile, "high");
+  });
+  it("stays at full resolution while a climb without an estimate reports itself limited", () => {
+    let state = initialScreenQuality();
+    for (let i = 0; i < 2; i++) state = stepScreenQuality(state, { bandwidthLimited: true });
+    assert.equal(state.profile, "high");
+    state = { ...initialScreenQuality(), samples: openingSamples };
+    for (let i = 0; i < 3; i++) state = stepScreenQuality(state, { bandwidthLimited: true });
+    assert.equal(state.profile, "low");
+  });
+  it("never holds a recovering viewer below the estimate it must reach", () => {
+    // WebRTC lets an estimate run about half past what is being sent.
+    const { low, startup } = screenQualityProfiles;
+    assert.ok(low.maxBitrate * 1.5 > requiredBitrate.startup);
+    assert.ok(startup.maxBitrate * 1.5 > requiredBitrate.high);
   });
   it("links only the sender's remote and selected transport measurements", () => {
     assert.deepEqual(
@@ -136,6 +171,37 @@ describe("screen quality", () => {
     assert.equal(a.profiles.length, 1);
     owner.sync("viewer", peer, null, null);
     owner.clear();
+  });
+  it("fixes one opening bitrate per viewer sender, and gives a recovering link none", () => {
+    const viewers = [harness(), harness(), harness()].map((entry, index) => ({
+      ...entry,
+      id: `viewer-${index}`,
+      peer: { connectionState: "connected" } as RTCPeerConnection
+    }));
+    const owner = new ScreenQualityOwner(() => true);
+    const [first, second, third] = viewers;
+    owner.sync(first.id, first.peer, first.sender, first.track);
+    assert.equal(owner.startHint(first.id, first.peer, false)?.kbps, 1_500);
+    owner.sync(second.id, second.peer, second.sender, second.track);
+    owner.sync(third.id, third.peer, third.sender, third.track);
+    assert.equal(owner.startHint(third.id, third.peer, false)?.kbps, 1_000);
+    assert.equal(owner.startHint(first.id, first.peer, true)?.kbps, 1_500);
+    assert.equal(owner.startHint(second.id, second.peer, true), null);
+    assert.equal(owner.startHint(second.id, second.peer, false), null);
+    assert.equal(owner.startHint(second.id, first.peer, false), null);
+    assert.equal(owner.startHint("nobody", first.peer, false), null);
+    owner.clear();
+    // Viewers arriving one by one still open within the one budget.
+    const hints = viewers.map((viewer) => {
+      owner.sync(viewer.id, viewer.peer, viewer.sender, viewer.track);
+      return owner.startHint(viewer.id, viewer.peer, false)?.kbps ?? null;
+    });
+    assert.deepEqual(hints, [1_500, 1_500, null]);
+    owner.clear();
+    const other = new ScreenQualityOwner(() => false);
+    other.sync(first.id, first.peer, first.sender, first.track);
+    assert.equal(other.startHint(first.id, first.peer, false), null);
+    other.clear();
   });
   it("reduces only the congested viewer and restores quality after sustained healthy measurements", async () => {
     const healthy = harness(),

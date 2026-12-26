@@ -1,4 +1,5 @@
 import { ScreenQualityOwner } from "./screenQualityController.js";
+import { applyRemoteDescription } from "./screenStartBitrate.js";
 import { ScreenRecoveryOwner, type ScreenPlaybackStatus } from "./screenRecovery.js";
 import { VoicePeerOwner } from "./voicePeerOwner.js";
 import { nextCallStart } from "./callLength.js";
@@ -658,6 +659,14 @@ export function useVoiceMedia({
           peer.removeTrack(sender);
         }
       }
+    },
+    [screenQualityOwner]
+  );
+
+  const screenStartHint = useCallback(
+    (peerUserId: string, peer: RTCPeerConnection) => {
+      const phase = peerRecoveryStatesRef.current.get(peerUserId)?.phase;
+      return screenQualityOwner.startHint(peerUserId, peer, phase === "restarting" || phase === "rebuilding");
     },
     [screenQualityOwner]
   );
@@ -2292,7 +2301,11 @@ export function useVoiceMedia({
         }
         if (!isCurrentPeer(payload.fromUserId, peer, peerGeneration)) return;
         ignoredOfferPeersRef.current.delete(payload.fromUserId);
-        await peer.setRemoteDescription({ type: "offer", sdp: signal.sdp });
+        await applyRemoteDescription(
+          peer,
+          { type: "offer", sdp: signal.sdp },
+          screenStartHint(payload.fromUserId, peer)
+        );
         if (!isCurrentPeer(payload.fromUserId, peer, peerGeneration)) return;
         await flushPendingCandidates(payload.fromUserId, peer, peerGeneration);
         if (!isCurrentPeer(payload.fromUserId, peer, peerGeneration)) return;
@@ -2318,7 +2331,11 @@ export function useVoiceMedia({
         if (peer.signalingState !== "have-local-offer") return;
         ignoredOfferPeersRef.current.delete(payload.fromUserId);
         rememberRemoteStreamKinds(payload.fromUserId, signal.streams);
-        await peer.setRemoteDescription({ type: "answer", sdp: signal.sdp });
+        await applyRemoteDescription(
+          peer,
+          { type: "answer", sdp: signal.sdp },
+          screenStartHint(payload.fromUserId, peer)
+        );
         if (!isCurrentPeer(payload.fromUserId, peer, peerGeneration)) return;
         await flushPendingCandidates(payload.fromUserId, peer, peerGeneration);
         if (!isCurrentPeer(payload.fromUserId, peer, peerGeneration)) return;
@@ -2349,6 +2366,7 @@ export function useVoiceMedia({
       rememberRemoteStreamKinds,
       resendLocalOffer,
       schedulePeerRecovery,
+      screenStartHint,
       sendOffer,
       setError,
       socket

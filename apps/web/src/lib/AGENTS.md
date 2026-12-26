@@ -87,7 +87,7 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   four seconds before repair; static content is not a fault. Restore acknowledged
   subscriptions and request media recovery at most every fifteen seconds per
   publisher. Bound continuous faults to ten minutes, then expose Retry without
-  leaving voice. Unwatch, share stop, publisher departure, room changes and
+  leaving voice. Stop watching, share stop, publisher departure, room changes and
   cleanup cancel the screen owner; a restarted share requires a new Watch.
 - Keep recovery mechanics separate from playback presentation. Previously decoded
   ongoing screens retain their last picture during repair and remain quiet for
@@ -96,7 +96,7 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   Initial Watch still shows Connecting; quality reduction alone does not.
 - Retain the watched screen picture only in a bounded in-memory canvas, sampled
   at most once per second plus live-track teardown. Never overwrite it from a
-  muted or ended track. Unwatch, share termination, departure, room changes and
+  muted or ended track. Stop watching, share termination, departure, room changes and
   cleanup release it. Keep screen audio on its existing independent owner.
 - A lost route is repaired in place: the offerer restarts ICE, and the answerer
   sends `ice-restart-request` rather than `recovery-request`, which would replace
@@ -430,12 +430,18 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - Set screen video `contentHint` to `detail` and apply
   `degradationPreference = "maintain-resolution"` only to the sender carrying
   the matching screen video track.
-- Adapt each viewer's screen-video sender independently. Start at capture resolution (up to 720p)/15 FPS
-  at a 1.4 Mbps ceiling, promote healthy connections to 720p/30 FPS at 3 Mbps,
-  and reduce sustained congestion as far as 360p/15 FPS at 700 Kbps.
-- Sample sender statistics every two seconds. Promote initial quality after two
-  non-congested samples, reduce one level after hard or sustained congestion,
-  and require three healthy samples for recovery so profiles do not flap.
+- Adapt each viewer's screen-video sender independently. Start at capture
+  resolution (up to 720p)/15 FPS, promote to 720p/30 FPS once the estimate shows
+  2.4 Mbps, and fall to 360p/15 FPS when it stays below 1.12 Mbps. Keep every
+  ceiling well above what the next profile requires: WebRTC raises its estimate
+  only a little past what is sent, so a tight ceiling traps a viewer below it.
+- Sample every second for the first ten samples, then every two. Two samples
+  promote or reduce; one with loss >=12% or RTT >=500 ms reduces at once. While a share opens, a low estimate shrinks the picture
+  without marking the link `reduced`; loss or delay does mark it, and recovery
+  then takes three healthy samples.
+- Chromium senders open with an `x-google-start-bitrate` hint (ADR-0046). Add it
+  only to the description applied locally, never to one being signalled, and
+  keep its value fixed for the life of a sender.
 - Keep adaptive controller cleanup generation-safe and idempotent across
   unsubscribe, peer replacement, track end, share stop, leave, and hook
   cleanup. A late async result must not mutate a replacement sender.
@@ -446,7 +452,7 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - A rejected or unsupported stats or `setParameters` call is non-fatal and
   falls back to browser-native adaptation. Never affect microphone, camera, or
   screen-audio senders.
-- Do not add browser-specific starting-bitrate SDP, simulcast/SVC, a manual
+- Do not add other browser-specific bitrate SDP, simulcast/SVC, a manual
   quality selector, 1080p/60fps mode, thumbnail capture, or server-side media
   processing without a new design.
 

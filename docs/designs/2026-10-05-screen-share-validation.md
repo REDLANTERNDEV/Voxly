@@ -39,6 +39,29 @@ per-channel clearing, mute/backlog restoration, reload, failed settings writes, 
 Headless Chromium treats separate contexts as focused; the background Device's
 blur is explicitly simulated for that check.
 
+## Measurements on December 26, 2026
+
+`screen-in-call-check.mjs` measures what the trial above did not: a share started
+five seconds into an audio-only connection, with emulated links, in headless
+Chrome 159. The trials last 14 seconds, two to five per link; "sharp" is when 720p arrived
+for good. The quantizer is VP8's at two seconds, where 127 is the worst.
+
+| Link             | Before                                   | After ([ADR-0046](../adr/0046-a-share-opens-above-webrtcs-own-guess.md)) |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------------------ |
+| 3 Mbps and above | 720p, quantizer about 105, 30 FPS at 4 s | 720p, quantizer 25 to 50, 30 FPS at 2 s                                  |
+| 2 Mbps           | 720p, quantizer about 105                | 720p, quantizer about 75; one run in five fell to 360p                   |
+| 1 Mbps           | 360p from 4 s                            | 360p from 2 s, choppier for the first 10 s                               |
+| 2% loss          | 360p from 4 s, no 720p within 14 s       | 720p at 6.5 to 9.5 s in four runs of five                                |
+| 4% loss          | 360p, no 720p                            | 360p, no 720p                                                            |
+
+A later run of three trials per link matched this table, except that one of the
+three 3 Mbps trials dropped to 360p at 2 s and had not returned to 720p when the
+trial ended.
+
+No voice packets were lost on any link without emulated loss. Both peers share
+one page and one emulated link, so the speeds are approximate. This does not
+cover TURN, real Wi-Fi, several viewers at once or the desktop WebViews.
+
 ## Reproducing the browser checks
 
 Build with `npm run build`. Start the fixture server in a second terminal:
@@ -53,6 +76,7 @@ is unavailable:
 ```sh
 VOXLY_TEST_BROWSER_PATH='/path/to/browser' node apps/web/scripts/desktop-ux/features-check.mjs
 VOXLY_TEST_BROWSER_PATH='/path/to/browser' VOXLY_SCREEN_BENCHMARK=1 node apps/web/scripts/desktop-ux/features-check.mjs
+VOXLY_TEST_BROWSER_PATH='/path/to/browser' node apps/web/scripts/desktop-ux/screen-in-call-check.mjs
 VOXLY_TEST_BROWSER_PATH='/path/to/browser' node apps/web/scripts/desktop-ux/notifications-check.mjs
 ```
 

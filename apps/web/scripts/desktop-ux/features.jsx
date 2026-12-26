@@ -5,6 +5,7 @@ import { ContextMenu } from "../../src/components/ContextMenu.js";
 import { MenuSubmenu } from "../../src/components/MenuSubmenu.js";
 import { configureScreenTrack } from "../../src/lib/voiceMedia.js";
 import { ScreenQualityController } from "../../src/lib/screenQualityController.js";
+import { applyRemoteDescription } from "../../src/lib/screenStartBitrate.js";
 import { ScreenConnectionWarning, RecoveringScreenVideo } from "../../src/features/voice/VoicePresentation.js";
 import { ScreenRecoveryOwner } from "../../src/lib/screenRecovery.js";
 import { translate } from "../../src/lib/i18n.js";
@@ -271,6 +272,105 @@ window.screenBenchmark = async (seconds = 60, lateViewer = false, controlledCong
     track.stop();
     peers.forEach((peer) => peer.close());
     videos.forEach((video) => video.remove());
+  }
+};
+// The real case: a call that has carried only audio for a while, then a share
+// added by renegotiation, with the production hint, controller and settings.
+window.screenShareInCallBenchmark = async ({ seconds = 20, startKbps = 0, audioSeconds = 5 } = {}) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 });
+  const ctx = canvas.getContext("2d");
+  let frame = 0;
+  const paint = setInterval(() => {
+    frame++;
+    ctx.fillStyle = "#20282c";
+    ctx.fillRect(0, 0, 1280, 720);
+    for (let i = 0; i < 120; i++) {
+      ctx.fillStyle = `hsl(${(i * 47 + frame * 5) % 360} 80% 55%)`;
+      ctx.fillRect((i * 79 + frame * 9) % 1280, (i * 41 + frame * 3) % 720, 60, 30);
+    }
+    ctx.fillStyle = "white";
+    ctx.font = "36px monospace";
+    ctx.fillText("Screen quality: moving content and readable text", 32, 360);
+  }, 33);
+  const audio = new AudioContext();
+  const tone = audio.createOscillator();
+  const output = audio.createMediaStreamDestination();
+  tone.connect(output);
+  tone.start();
+  const stream = canvas.captureStream(30);
+  const [track] = stream.getVideoTracks();
+  configureScreenTrack(track);
+  const sharer = new RTCPeerConnection();
+  const viewer = new RTCPeerConnection();
+  sharer.onicecandidate = (event) => event.candidate && void viewer.addIceCandidate(event.candidate);
+  viewer.onicecandidate = (event) => event.candidate && void sharer.addIceCandidate(event.candidate);
+  const video = Object.assign(document.createElement("video"), { muted: true, autoplay: true });
+  document.body.append(video);
+  viewer.ontrack = (event) => {
+    if (event.track.kind === "video") video.srcObject = new MediaStream([event.track]);
+  };
+  const negotiate = async (screenSender) => {
+    await sharer.setLocalDescription(await sharer.createOffer());
+    await viewer.setRemoteDescription(sharer.localDescription);
+    await viewer.setLocalDescription(await viewer.createAnswer());
+    const hint = screenSender && startKbps ? { sender: screenSender, kbps: startKbps } : null;
+    await applyRemoteDescription(sharer, { type: "answer", sdp: viewer.localDescription.sdp }, hint);
+  };
+  let controller;
+  try {
+    sharer.addTrack(output.stream.getAudioTracks()[0], output.stream);
+    await negotiate(null);
+    await new Promise((resolve) => setTimeout(resolve, audioSeconds * 1000));
+    const start = performance.now();
+    const sender = sharer.addTrack(track, stream);
+    controller = new ScreenQualityController(sender, track, () => sharer.connectionState !== "closed", sharer);
+    controller.start();
+    await negotiate(sender);
+    const samples = [];
+    let previous = { bytes: 0, at: start, audioLost: 0, qpSum: 0, frames: 0 };
+    while (performance.now() - start < seconds * 1000) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const report = [];
+      (await sharer.getStats()).forEach((entry) => report.push(entry));
+      const outbound = report.find((entry) => entry.type === "outbound-rtp" && entry.kind === "video");
+      const pair = report.find((entry) => entry.type === "candidate-pair" && entry.nominated);
+      const heard = [];
+      (await viewer.getStats()).forEach((entry) => heard.push(entry));
+      const inbound = heard.find((entry) => entry.type === "inbound-rtp" && entry.kind === "video");
+      const voice = heard.find((entry) => entry.type === "inbound-rtp" && entry.kind === "audio");
+      const at = performance.now();
+      samples.push({
+        atMs: Math.round(at - start),
+        height: inbound?.frameHeight ?? 0,
+        fps: inbound?.framesPerSecond ?? 0,
+        quantizer:
+          (outbound?.framesEncoded ?? 0) > previous.frames
+            ? Math.round((outbound.qpSum - previous.qpSum) / (outbound.framesEncoded - previous.frames))
+            : null,
+        sentKbps: Math.round((((outbound?.bytesSent ?? 0) - previous.bytes) * 8) / (at - previous.at)),
+        availableKbps: Math.round((pair?.availableOutgoingBitrate ?? 0) / 1000),
+        rttMs: Math.round((pair?.currentRoundTripTime ?? 0) * 1000),
+        audioLost: (voice?.packetsLost ?? 0) - previous.audioLost,
+        profile: controller.profile,
+        codec: report.find((entry) => entry.id === outbound?.codecId)?.mimeType
+      });
+      previous = {
+        bytes: outbound?.bytesSent ?? 0,
+        at,
+        audioLost: voice?.packetsLost ?? 0,
+        qpSum: outbound?.qpSum ?? 0,
+        frames: outbound?.framesEncoded ?? 0
+      };
+    }
+    return samples;
+  } finally {
+    controller?.dispose();
+    clearInterval(paint);
+    track.stop();
+    sharer.close();
+    viewer.close();
+    video.remove();
+    void audio.close();
   }
 };
 createRoot(document.getElementById("root")).render(<Fixture />);
