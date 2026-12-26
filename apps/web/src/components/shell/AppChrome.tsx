@@ -387,41 +387,41 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
           actionMenu={actionMenu}
           t={props.t}
         />
+        <VoiceDock
+          activeServerId={props.activeServerId}
+          serverRoles={props.serverRoles}
+          activeVoiceRoomId={props.activeVoiceRoomId}
+          voiceQuality={props.voiceQuality}
+          voiceSnapshots={props.voiceSnapshots}
+          microphoneHealthWarning={props.microphoneHealthWarning}
+          onOpenAudioSettings={() => openSettings("audio")}
+          onOpenSettings={() => openSettings()}
+          onOpenProfile={openProfile}
+          controls={props.controls}
+          currentNickname={props.currentNickname}
+          currentRoom={props.currentRoom}
+          onlineUsers={props.onlineUsers}
+          serverMembers={props.serverMembers}
+          presenceChoice={props.presenceChoice}
+          language={props.language}
+          timeFormat={props.timeFormat}
+          onPresenceChoiceChange={props.onPresenceChoiceChange}
+          microphoneTestActive={props.microphoneTestActive}
+          route={props.route}
+          rooms={props.rooms}
+          servers={props.servers}
+          socketState={props.socketState}
+          t={props.t}
+          user={props.user}
+          voiceModeration={props.voiceModeration}
+          micLockedByRoom={props.micLockedByRoom}
+          onJoinVoice={props.onJoinVoice}
+          onLeaveVoice={props.onLeaveVoice}
+          onLogout={props.onLogout}
+          onNavigate={props.onNavigate}
+          onToggleControl={props.onToggleControl}
+        />
       </div>
-      <VoiceDock
-        activeServerId={props.activeServerId}
-        serverRoles={props.serverRoles}
-        activeVoiceRoomId={props.activeVoiceRoomId}
-        voiceQuality={props.voiceQuality}
-        voiceSnapshots={props.voiceSnapshots}
-        microphoneHealthWarning={props.microphoneHealthWarning}
-        onOpenAudioSettings={() => openSettings("audio")}
-        onOpenSettings={() => openSettings()}
-        onOpenProfile={openProfile}
-        controls={props.controls}
-        currentNickname={props.currentNickname}
-        currentRoom={props.currentRoom}
-        onlineUsers={props.onlineUsers}
-        serverMembers={props.serverMembers}
-        presenceChoice={props.presenceChoice}
-        language={props.language}
-        timeFormat={props.timeFormat}
-        onPresenceChoiceChange={props.onPresenceChoiceChange}
-        microphoneTestActive={props.microphoneTestActive}
-        route={props.route}
-        rooms={props.rooms}
-        servers={props.servers}
-        socketState={props.socketState}
-        t={props.t}
-        user={props.user}
-        voiceModeration={props.voiceModeration}
-        micLockedByRoom={props.micLockedByRoom}
-        onJoinVoice={props.onJoinVoice}
-        onLeaveVoice={props.onLeaveVoice}
-        onLogout={props.onLogout}
-        onNavigate={props.onNavigate}
-        onToggleControl={props.onToggleControl}
-      />
       <NotificationViewport
         items={notifications.notifications}
         suspended={settingsOpen || profileOpen}

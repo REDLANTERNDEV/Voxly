@@ -233,98 +233,100 @@ function Check() {
     onRequestNickname: () => {},
     onRequestMemberAction: () => {}
   };
-  return (
-    <StageActionsContext value={stageActions}>
-      <div
-        style={{
-          height: "100dvh",
-          display: "grid",
-          gridTemplateRows: "auto minmax(0, 1fr)",
-          paddingBottom: params.has("dock") ? 100 : 0
+  const voiceSnapshots = { voice: { roomId: room.id, viewerInVoiceRoom: joined, members } };
+  const voiceModeration = { muted: params.has("ownerMuted"), deafened: false };
+  const toolbar = (
+    <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
+      <button className="btn" onClick={() => setLive(false)}>
+        End source
+      </button>
+      <button
+        className="btn"
+        onClick={() => {
+          setJoined(false);
+          setTargets([]);
+          setPending(null);
         }}
       >
-        <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
-          <button className="btn" onClick={() => setLive(false)}>
-            End source
-          </button>
-          <button
-            className="btn"
-            onClick={() => {
-              setJoined(false);
-              setTargets([]);
-              setPending(null);
-            }}
-          >
-            Leave room
-          </button>
-          <button className="btn" onClick={() => setOffline((value) => !value)}>
-            Toggle connection
-          </button>
-          <output>
-            {joined ? "Joined" : "Outside"} · subscriptions: {targets.length}
-          </output>
-        </div>
-        <VoiceRoomScreen
-          screenConnectionWarnings={params.has("warning") ? { publisher: true } : {}}
-          screenHeights={{ publisher: 720 }}
-          voiceError={errorRevision ? "voiceError.camera" : ""}
-          voiceErrorRevision={errorRevision}
-          socketState={offline ? "reconnecting" : "live"}
-          screenPlaybackStates={{ publisher: params.get("playback") ?? "ready" }}
-          micLockedByRoom={false}
-          microphoneTestActive={false}
-          voiceModeration={{ muted: params.has("ownerMuted"), deafened: false }}
-          onLeaveVoice={() => {
-            setJoined(false);
-            setTargets([]);
-          }}
-          onToggleControl={() => setErrorRevision((count) => count + 1)}
-          user={user}
-          currentNickname="Mira"
-          currentRoom={room}
-          route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
-          activeServerId={room.serverId}
-          rooms={{ text: [], voice: [room] }}
-          activeVoiceRoomId={joined ? room.id : null}
-          controls={createInitialVoiceControls()}
-          visualTargets={targets}
-          voiceSnapshots={{ voice: { roomId: room.id, viewerInVoiceRoom: joined, members } }}
-          musicQueues={{}}
-          remoteStreams={
-            joined && live
-              ? [
-                  { userId: "publisher", kind: "screen", stream },
-                  ...(params.has("camera") ? [{ userId: "publisher", kind: "camera", stream }] : [])
-                ]
-              : []
-          }
-          peerConnectionStates={{ publisher: "connected" }}
-          localPreviews={[]}
-          memberVolumes={{}}
-          screenVolumes={{}}
-          roomHistory={{}}
-          pendingLiveWatch={pending}
-          audioLevels={{ input: 100, output: 100 }}
-          t={t}
-          onNavigate={() => {}}
-          onJoinVoice={async () => {
-            if (params.has("failJoin")) return false;
-            setJoined(true);
-            return true;
-          }}
-          onWatchLive={setPending}
-          onLiveWatchHandled={() => setPending(null)}
-          onRequestVoiceSnapshot={() => {}}
-          onSetVisualSubscriptions={async (next) => {
-            if (params.has("failUnwatch") && next.length === 0) return { ok: false, error: "not_in_voice_room" };
-            setTargets(next);
-            return { ok: true, targets: next };
-          }}
-          onMemberVolumeChange={() => {}}
-          onScreenVolumeChange={() => {}}
-          onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
-        />
-        {params.has("dock") ? (
+        Leave room
+      </button>
+      <button className="btn" onClick={() => setOffline((value) => !value)}>
+        Toggle connection
+      </button>
+      <output>
+        {joined ? "Joined" : "Outside"} · subscriptions: {targets.length}
+      </output>
+    </div>
+  );
+  const voiceRoom = (
+    <VoiceRoomScreen
+      screenConnectionWarnings={params.has("warning") ? { publisher: true } : {}}
+      screenHeights={{ publisher: 720 }}
+      voiceError={errorRevision ? "voiceError.camera" : ""}
+      voiceErrorRevision={errorRevision}
+      socketState={offline ? "reconnecting" : "live"}
+      screenPlaybackStates={{ publisher: params.get("playback") ?? "ready" }}
+      micLockedByRoom={false}
+      microphoneTestActive={false}
+      voiceModeration={voiceModeration}
+      onLeaveVoice={() => {
+        setJoined(false);
+        setTargets([]);
+      }}
+      onToggleControl={() => setErrorRevision((count) => count + 1)}
+      user={user}
+      currentNickname="Mira"
+      currentRoom={room}
+      route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
+      activeServerId={room.serverId}
+      rooms={{ text: [], voice: [room] }}
+      activeVoiceRoomId={joined ? room.id : null}
+      controls={createInitialVoiceControls()}
+      visualTargets={targets}
+      voiceSnapshots={voiceSnapshots}
+      musicQueues={{}}
+      remoteStreams={
+        joined && live
+          ? [
+              { userId: "publisher", kind: "screen", stream },
+              ...(params.has("camera") ? [{ userId: "publisher", kind: "camera", stream }] : [])
+            ]
+          : []
+      }
+      peerConnectionStates={{ publisher: "connected" }}
+      localPreviews={[]}
+      memberVolumes={{}}
+      screenVolumes={{}}
+      roomHistory={{}}
+      pendingLiveWatch={pending}
+      audioLevels={{ input: 100, output: 100 }}
+      t={t}
+      onNavigate={() => {}}
+      onJoinVoice={async () => {
+        if (params.has("failJoin")) return false;
+        setJoined(true);
+        return true;
+      }}
+      onWatchLive={setPending}
+      onLiveWatchHandled={() => setPending(null)}
+      onRequestVoiceSnapshot={() => {}}
+      onSetVisualSubscriptions={async (next) => {
+        if (params.has("failUnwatch") && next.length === 0) return { ok: false, error: "not_in_voice_room" };
+        setTargets(next);
+        return { ok: true, targets: next };
+      }}
+      onMemberVolumeChange={() => {}}
+      onScreenVolumeChange={() => {}}
+      onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
+    />
+  );
+  return (
+    <StageActionsContext value={stageActions}>
+      {params.has("dock") ? (
+        <div className="app-shell is-voice-stage">
+          <aside className="workspace-rail" />
+          <aside className="rail">{toolbar}</aside>
+          {voiceRoom}
           <VoiceDock
             {...{ t, user, controls: createInitialVoiceControls(), activeServerId: room.serverId, currentRoom: room }}
             language={params.get("lang") ?? "en"}
@@ -339,15 +341,26 @@ function Check() {
             onlineUsers={[]}
             presenceChoice={{ status: "online", expiresAt: null }}
             socketState="live"
-            voiceModeration={{ muted: false, deafened: false }}
+            voiceModeration={voiceModeration}
             voiceQuality={{ grade: "measuring", symptom: "none", reading: null, transport: null }}
-            voiceSnapshots={{}}
+            voiceSnapshots={voiceSnapshots}
             onToggleControl={() => {}}
-            onLeaveVoice={() => {}}
-            onJoinVoice={async () => true}
+            onLeaveVoice={() => {
+              setJoined(false);
+              setTargets([]);
+            }}
+            onJoinVoice={async () => {
+              setJoined(true);
+              return true;
+            }}
           />
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto minmax(0, 1fr)" }}>
+          {toolbar}
+          {voiceRoom}
+        </div>
+      )}
     </StageActionsContext>
   );
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 
-/** The member panel choice and what the dock says about the connection. */
+/** The member panel choice, the account card's place, and what it says about the connection. */
 const shots = process.env.VOXLY_SHOT_DIR;
 const browser = await chromium.launch({
   headless: true,
@@ -49,8 +49,40 @@ try {
                 .evaluate(() => new Promise((done) => setTimeout(done, 250)))
                 .then(() => page.screenshot({ path: `${shots}/${name}-${width}-${language}-${theme}.png` }))
             : undefined;
+        /** The card keeps its corner and its own room; the panels beside it reach the window's foot. */
+        const checkPlaces = async (state) => {
+          const boxes = await page.evaluate(() =>
+            Object.fromEntries(
+              [".voice-dock", ".workspace-rail", ".rail", ".main-panel", ".member-panel"].flatMap((name) => {
+                const box = document.querySelector(`.app-shell > ${name}`)?.getBoundingClientRect();
+                return box?.width
+                  ? [[name, { left: box.left, right: box.right, top: box.top, bottom: box.bottom }]]
+                  : [];
+              })
+            )
+          );
+          const where = `${state} ${width}px ${JSON.stringify(boxes)}`;
+          const { ".voice-dock": card, ...panels } = boxes;
+          assert.equal(card.left, 10, where);
+          assert.equal(card.right, 298, where);
+          assert.equal(card.bottom, 758, where);
+          for (const [name, panel] of Object.entries(panels)) {
+            const apart = panel.right <= card.left || panel.left >= card.right || panel.bottom <= card.top;
+            assert(apart, `${name} runs under the card: ${where}`);
+            if (/main|member/.test(name)) assert.equal(panel.bottom, 758, `${name}: ${where}`);
+          }
+          const spill = await page.locator(".app-shell > .voice-dock").evaluate((element) => {
+            const frame = element.getBoundingClientRect();
+            return [...element.querySelectorAll("button, summary")]
+              .map((part) => part.getBoundingClientRect())
+              .filter(
+                (box) => box.width && (box.left < frame.left || box.right > frame.right || box.bottom > frame.bottom)
+              ).length;
+          });
+          assert.equal(spill, 0, `a control leaves the card: ${where}`);
+        };
         await open();
-        const dock = page.locator("#root > .voice-dock");
+        const dock = page.locator("#root > .app-shell > .voice-dock");
         const toggle = page.getByRole("button", { name: label.list, exact: true });
         const panel = page.locator(".member-panel");
 
@@ -60,21 +92,32 @@ try {
         assert.doesNotMatch(await page.locator("#root").innerText(), /\d ms|Offline|Çevrimdışı/);
         const header = await page.locator(".room-header").boundingBox();
         assert(header.height <= 80, `header wrapped at ${width}px: ${header.height}`);
+        await checkPlaces("panel open");
         await shot("open");
         await toggle.focus();
         await page.keyboard.press("Enter");
         await expect(panel).toBeHidden();
         await expect(toggle).toBeFocused();
-        const composer = await page.locator(".composer").boundingBox();
-        const account = await dock.locator(".dock-self").boundingBox();
-        assert(composer.y + composer.height <= account.y + 1, JSON.stringify({ width, composer, account }));
+        await checkPlaces("panel closed");
+        assert.equal(await dock.locator(".dock-toggles, .dock-leave").count(), 0);
         await shot("closed");
+
+        const summary = dock.locator(".account-menu > summary");
+        await summary.focus();
+        await page.keyboard.press("Enter");
+        const menu = await dock.locator(".account-menu-panel").boundingBox();
+        assert(menu.x >= 0 && menu.y >= 0 && menu.x + menu.width <= width, JSON.stringify(menu));
+        await shot("account");
+        await page.keyboard.press("Escape");
+        await expect(dock.locator(".account-menu-panel")).toHaveCount(0);
+        await expect(summary).toBeFocused();
         await open();
         await expect(panel).toBeHidden();
         await expect(toggle).toHaveAttribute("aria-pressed", "false");
 
         await page.evaluate(() => window.fixtureOverride({ socketState: "reconnecting" }));
         await expect(dock.locator(".dock-connection")).toContainText(label.lost);
+        await checkPlaces("reconnecting");
         await shot("lost");
 
         await page.evaluate(() => window.fixtureJoin());
@@ -86,8 +129,19 @@ try {
             voiceSnapshots,
             voiceQuality: quality(grade, symptom)
           });
+          await checkPlaces(grade);
+          await expect(dock.locator(".dock-toggles .control-icon:visible")).toHaveCount(2);
+          await expect(dock.locator(".dock-controls").getByRole("button")).toHaveCount(3);
           await shot(grade);
         }
+        await page.evaluate((next) => window.fixtureOverride(next), {
+          voiceSnapshots,
+          voiceQuality: quality("clear"),
+          microphoneHealthWarning: true,
+          currentNickname: "Bartholomew Featherstonehaugh-Cholmondeley"
+        });
+        await checkPlaces("long name and warning");
+        await shot("long");
         const signal = dock.locator("button.connection-signal");
         await expect(signal).toContainText(label.connected);
         assert.doesNotMatch(await signal.innerText(), /\d ms/);

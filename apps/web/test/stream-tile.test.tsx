@@ -86,10 +86,11 @@ describe("stream tile", () => {
     assert.doesNotMatch(html, /Connecting|<video|Watch stream/);
   });
 
-  it("carries the call's controls only when fullscreen has covered the others", () => {
+  it("carries the call's controls between the name and its own, in the window and in fullscreen", () => {
     assert.doesNotMatch(render({}, { enlarged: true }), /call-bar/);
-    const html = render({}, { enlarged: true, fullscreen: true, callBar: <div className="call-bar-controls" /> });
-    assert.match(html, /call-bar-controls/);
-    assert.match(html, /Exit full screen/);
+    for (const fullscreen of [false, true]) {
+      const html = render({}, { enlarged: true, fullscreen, callBar: <div className="call-bar-controls" /> });
+      assert.match(html, /voice-tile-caption[\s\S]*call-bar-controls[\s\S]*stream-tile-controls/);
+    }
   });
 });

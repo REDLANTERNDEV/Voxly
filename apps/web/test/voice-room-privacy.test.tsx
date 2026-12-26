@@ -135,6 +135,9 @@ it("shows Connecting on first screen Watch even when the existing voice peer is 
         onMusicControl={async () => ({ ok: false, error: "not_in_voice_room" })}
       />
     );
+    // Nothing is enlarged yet, so the one set of call buttons is under the tiles.
+    assert.equal(html.match(/call-bar-controls/g)?.length, 1);
+    assert.match(html, /<\/ul><div class="call-bar"><div class="call-bar-controls"/);
     assert.ok(html.includes(translate(language, "voice.connecting")));
     assert.ok(!html.includes(translate(language, "voice.reconnecting")));
   }

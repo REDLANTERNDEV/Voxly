@@ -13,6 +13,7 @@ const enlarged = "li.is-enlarged";
 async function open({ width, height, touch = false, query = "", noFullscreen = false }) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
   const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
   if (noFullscreen)
     await page.addInitScript(() => Object.defineProperty(Document.prototype, "fullscreenEnabled", { value: false }));
   await page.goto(base + query);
@@ -29,7 +30,13 @@ const fullscreen = async (page, on) => {
     on
   );
   await page.waitForFunction(
-    (enter) => Boolean(document.querySelector("li.is-enlarged .call-bar-controls")) === enter,
+    (enter) =>
+      Boolean(document.fullscreenElement) === enter &&
+      Boolean(
+        document.querySelector(
+          '.stream-tile-controls [aria-label="Exit full screen"], .stream-tile-controls [aria-label="Tam ekrandan çık"]'
+        )
+      ) === enter,
     on
   );
 };
@@ -117,18 +124,71 @@ async function checkLeaveHover() {
   assert.equal(await leave.evaluate((element) => getComputedStyle(element).color), "rgb(255, 255, 255)");
   await page.context().close();
 }
-/** The dock's call buttons are the only ones until fullscreen covers the dock. */
-async function checkOneCallRow(width, height) {
-  const page = await open({ width, height, query: "&dock" });
+/** A stream that ends sends the bar back under the tiles; the button in use keeps focus. */
+async function checkFocusMoves() {
+  const page = await open({ width: 1280, height: 800 });
   await watch(page, "Alex");
-  const rows = () => page.locator(".dock-leave:visible").count();
-  assert.equal(await rows(), 1, `${width}px draws one row`);
-  assert.equal(await page.locator(".voice-dock .dock-leave").isVisible(), true);
-  if (process.env.VOXLY_SHOT_DIR) await page.screenshot({ path: `${process.env.VOXLY_SHOT_DIR}/row-${width}.png` });
+  await page.locator(".call-bar-controls").getByRole("button", { name: "Deafen" }).focus();
+  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText === "End source").click());
+  await page.locator(".call-bar > .call-bar-controls").waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest(".call-bar") && document.activeElement.ariaLabel),
+    "Deafen",
+    "focus lost when the stream ended"
+  );
+  await page.context().close();
+}
+/**
+ * Leave, camera and screen are drawn once in every state. The microphone and
+ * headset stay in the account card on a wide screen, whatever else shows them.
+ */
+async function checkOneCallRow(width, height, query = "") {
+  const page = await open({ width, height, query: `&dock${query}` });
+  const wide = width > 900;
+  const shot = (name) =>
+    process.env.VOXLY_SHOT_DIR
+      ? page.screenshot({ path: `${process.env.VOXLY_SHOT_DIR}/room-${name}-${width}x${height}${query}.png` })
+      : undefined;
+  const check = async (state, onStage) => {
+    const label = `${width}px ${state}`;
+    const root = state === "fullscreen" ? ".call-scene " : "";
+    assert.equal(await page.locator(`${root}.dock-leave:visible`).count(), 1, `${label}: Leave`);
+    assert.equal(await page.locator(".call-scene .dock-leave").isVisible(), onStage, `${label}: where Leave is`);
+    assert.equal(await page.locator(".dock-toggles .control-icon:visible").count(), wide ? 2 : 0, `${label}: card`);
+    if (!onStage || !wide) return;
+    const states = (root) =>
+      page
+        .locator(`${root} .control-icon`)
+        .evaluateAll((buttons) =>
+          buttons.slice(0, 2).map((button) => [button.ariaLabel, button.disabled, button.className])
+        );
+    assert.deepEqual(await states(".dock-toggles"), await states(".call-bar-controls"), `${label}: copies differ`);
+    const seen = await page.locator(".call-bar-controls").evaluate((bar) => {
+      const box = bar.getBoundingClientRect();
+      return (
+        box.top >= 0 && box.bottom <= innerHeight && bar.contains(document.elementFromPoint(box.x + 30, box.y + 28))
+      );
+    });
+    assert.equal(seen, true, `${label}: the call bar is off screen or covered`);
+  };
+  assert.equal(await page.locator(":is(.dock-leave, .dock-toggles):visible").count(), 0, `${width}px outside the call`);
+  await shot("outside");
+  await watch(page, "Alex");
+  assert.deepEqual(await collisions(page), [], `${width}px beside the card`);
+  await check("enlarged", wide);
+  if (wide && height >= 700) {
+    const people = await page.locator(".voice-tile-grid > li:not(.is-enlarged)").first().boundingBox();
+    assert(people.y + 60 <= height, `${width}x${height}: the people row starts off screen at ${people.y}`);
+  }
+  await shot("enlarged");
   await fullscreen(page, true);
-  assert.equal(await page.locator(".call-scene .dock-leave").count(), 1);
+  await check("fullscreen", true);
   await fullscreen(page, false);
-  assert.equal(await rows(), 1, `${width}px draws one row after fullscreen`);
+  await check("after fullscreen", wide);
+  await page.evaluate((target) => document.querySelector(target).click(), `${enlarged} .voice-stream-watch`);
+  await page.locator(enlarged).waitFor({ state: "detached" });
+  await check("tiles", wide);
+  await shot("tiles");
   await page.context().close();
 }
 const sizes = [
@@ -147,9 +207,14 @@ const sizes = [
 const queue = [
   ...sizes.map((size) => () => checkLayout(size)),
   checkStopAnother,
-  () => checkFocus(1280, "Remove Alex from stage"),
+  () => checkFocus(1280, "Deafen"),
   () => checkFocus(800, "Remove Alex from stage"),
+  checkFocusMoves,
+  () => checkOneCallRow(1920, 1080),
   () => checkOneCallRow(1366, 768),
+  () => checkOneCallRow(1366, 768, "&ownerMuted&theme=light&lang=tr"),
+  () => checkOneCallRow(1366, 600),
+  () => checkOneCallRow(1181, 768),
   () => checkOneCallRow(901, 700),
   () => checkOneCallRow(390, 844),
   checkWithoutFullscreen,

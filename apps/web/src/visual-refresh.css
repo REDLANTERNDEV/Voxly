@@ -1645,14 +1645,16 @@ select {
   :root {
     --sidebar: 228px;
     --memberbar: 252px;
-    --dock: 68px;
+    /* Nothing is fixed to the window's foot: the account card has a grid row. */
+    --dock: 0px;
   }
 
   .app-shell {
     background: var(--bg);
     gap: 8px;
     grid-template-columns: 52px var(--sidebar) minmax(0, 1fr) var(--memberbar);
-    padding: 10px 10px calc(var(--dock) + 10px);
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 10px;
   }
 
   .rail-settings {
@@ -1731,41 +1733,90 @@ select {
     border-radius: 10px;
   }
 
-  .voice-dock {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    bottom: 10px;
-    gap: 8px;
-    grid-template-columns: calc(60px + var(--sidebar)) minmax(0, 1fr) var(--memberbar);
-    left: 10px;
-    padding: 0;
-    right: 10px;
+  .app-shell > .main-panel,
+  .app-shell > .member-panel {
+    grid-row: 1 / -1;
   }
 
-  .voice-dock > .dock-room,
-  .voice-dock > .dock-controls,
-  .voice-dock > .dock-self {
-    background: linear-gradient(180deg, var(--surface-warm), var(--surface));
-    border: 1px solid var(--panel-separator);
+  /* The account card sits under both rails, in a row of its own: the grid keeps
+     its height, so no channel is ever behind it and nothing here needs a number
+     when a warning or an update makes it taller. */
+  .app-shell > .voice-dock {
+    align-items: stretch;
+    background: linear-gradient(165deg, var(--rail-surface), var(--rail-bg) 35%);
+    border: 1px solid var(--rail-border);
     border-radius: 10px;
-    min-height: var(--dock);
-    padding: 8px 12px;
+    color: var(--rail-fg);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    grid-column: 1 / 3;
+    grid-row: 2;
+    inset: auto;
+    min-height: 0;
+    min-width: 0;
+    padding: 8px;
+    position: relative;
   }
-
   .voice-dock > .dock-room {
-    padding-left: 14px;
+    padding-inline: 6px;
+  }
+  /* Nothing to show: the live regions stay in place and take no room. */
+  .voice-dock > .dock-room:not(:has(> :is(.dock-connection, .microphone-health-warning, .dock-update-link))) {
+    display: contents;
   }
   .voice-dock > .dock-controls {
-    justify-content: center;
+    flex-wrap: nowrap;
+  }
+  .voice-dock > .dock-controls > :is(.btn, .control-icon) {
+    border-radius: 10px;
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+  /* The microphone and headset are beside the name, and the call area has the
+     rest while it is on screen. */
+  .voice-dock > .dock-controls > .call-toggles,
+  .voice-dock > .dock-controls:is(:empty, .is-on-stage) {
+    display: none;
   }
   .voice-dock > .dock-self {
-    gap: 6px;
+    gap: 4px;
+    position: relative;
   }
-  .voice-dock > .dock-controls:empty {
-    background: transparent;
-    border: 0;
+  .voice-dock:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)) > .dock-self,
+  .voice-dock:has(> .dock-controls:not(:empty, .is-on-stage)) > .dock-self {
+    border-top: 1px solid var(--rail-border);
+    padding-top: 8px;
   }
+  .dock-toggles {
+    display: flex;
+    flex: none;
+    gap: 4px;
+  }
+  .dock-toggles .control-icon {
+    border-radius: 10px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    width: 44px;
+  }
+  .dock-toggles .ui-icon {
+    height: 24px;
+    width: 24px;
+  }
+  /* As wide as the card it opens from. */
+  .voice-dock .account-menu {
+    position: static;
+  }
+  .voice-dock .account-menu-panel {
+    left: -9px;
+    right: -9px;
+    width: auto;
+  }
+}
+
+.call-toggles {
+  display: contents;
 }
 
 .room-identity {
@@ -3284,53 +3335,10 @@ select {
   margin-inline: -6px;
 }
 
-/* Give the desktop dock its own breathing room below the workspace. */
-@media (min-width: 901px) {
-  .app-shell {
-    padding-bottom: calc(var(--dock) + 34px);
-  }
-  .voice-dock > .dock-room,
-  .voice-dock > .dock-controls,
-  .voice-dock > .dock-self {
-    border-color: transparent;
-  }
-}
 @media (min-width: 901px) {
   .app-shell > .rail,
   .app-shell > .member-panel {
     min-height: 0;
-  }
-
-  /* Keep quiet chat at the bottom without an invisible dock blocking it. */
-  body:has(.voice-dock:not(.drawer-voice-status) > .dock-controls:empty) .app-shell > .main-panel {
-    height: calc(100% + var(--dock) + 24px);
-  }
-  /* With the member panel closed the account chip sits under the messages, so
-     they stop above it. */
-  body:has(.voice-dock:not(.drawer-voice-status) > .dock-controls:empty) .app-shell.is-members-hidden > .main-panel {
-    height: auto;
-  }
-  /* Nothing to say about the connection, the microphone or an update: the
-     channel list takes the space, as quiet chat does. */
-  body:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
-    .app-shell
-    > :is(.workspace-rail, .rail) {
-    height: calc(100% + var(--dock) + 24px);
-  }
-  .voice-dock:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
-    > .dock-room {
-    background: transparent;
-    pointer-events: none;
-  }
-  .voice-dock {
-    pointer-events: none;
-  }
-  .voice-dock > * {
-    pointer-events: auto;
-  }
-  .voice-dock > .dock-controls:empty {
-    visibility: hidden;
-    pointer-events: none;
   }
 }
 
@@ -4055,11 +4063,25 @@ select {
 @media (min-width: 901px) {
   .app-shell-skeleton {
     grid-template-columns: 52px var(--sidebar) minmax(0, 1fr) var(--memberbar);
-    padding: 10px 10px calc(var(--dock) + 10px);
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 10px;
   }
   .skeleton-workspaces {
     display: grid;
     padding: 8px 4px;
+  }
+  .app-shell-skeleton > :is(.skeleton-main, .skeleton-members) {
+    grid-row: 1 / -1;
+  }
+  .app-shell-skeleton > .skeleton-dock {
+    background: var(--rail-bg);
+    border-color: var(--rail-border);
+    grid-column: 1 / 3;
+    grid-row: 2;
+    inset: auto;
+    min-height: 0;
+    padding: 10px;
+    position: static;
   }
   .skeleton-workspaces .skeleton-line {
     border-radius: 8px;
@@ -5132,11 +5154,11 @@ select {
   aspect-ratio: 16 / 9;
   flex-basis: 100%;
   /* Leaves the people row on screen beneath it. */
-  max-height: clamp(220px, 100dvh - 336px, 680px);
+  max-height: clamp(220px, 100dvh - 244px, 680px);
   width: 100%;
 }
 .call-scene.is-people-hidden .voice-tile-grid > li.is-enlarged {
-  max-height: clamp(220px, 100dvh - 216px, 800px);
+  max-height: clamp(220px, 100dvh - 124px, 800px);
 }
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) :is(.stage-member-actions, .voice-stream-watch) {
   min-height: 0;
@@ -5186,6 +5208,16 @@ select {
   }
 }
 
+/* With nothing enlarged the bar has no picture to sit on. It stays at the foot
+   of the call area while a crowded room scrolls behind it. */
+.call-bar {
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  position: sticky;
+  z-index: 2;
+}
 .call-bar-controls {
   align-items: center;
   background: var(--surface);
@@ -5240,16 +5272,32 @@ select {
 .call-scene.is-people-hidden:fullscreen .voice-tile-grid > li.is-enlarged {
   height: 100dvh;
 }
-.call-scene:fullscreen .stream-tile-footer {
+/* Name, call buttons, then the stream's own controls. Two rows where the
+   picture, not the window, is too narrow for all three. */
+.voice-stream-tile.is-enlarged {
+  container: stream-tile / inline-size;
+}
+.voice-stream-tile.is-enlarged .stream-tile-footer:has(> .call-bar-controls) {
   align-items: end;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
-.call-scene:fullscreen .stream-tile-footer > .voice-tile-caption {
+.voice-stream-tile.is-enlarged .stream-tile-footer > .voice-tile-caption {
   justify-self: start;
 }
-.call-scene:fullscreen .stream-tile-controls {
+.voice-stream-tile.is-enlarged .stream-tile-controls {
   justify-self: end;
+}
+@container stream-tile (max-width: 760px) {
+  .voice-stream-tile.is-enlarged .stream-tile-footer:has(> .call-bar-controls) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .stream-tile-footer > .call-bar-controls {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
 }
 
 @media (pointer: coarse) {
@@ -5263,6 +5311,16 @@ select {
 @media (max-width: 900px) {
   .call-scene {
     padding: 8px;
+  }
+  /* The bottom bar has these buttons, and fullscreen is what covers it. Read
+     from the class, not :fullscreen: the browser drops the focus of a hidden
+     button before the page hears that fullscreen ended. */
+  .call-bar,
+  .call-scene:not(.is-fullscreen) .call-bar-controls {
+    display: none;
+  }
+  .call-scene:not(.is-fullscreen) .voice-stream-tile.is-enlarged .stream-tile-footer:has(> .call-bar-controls) {
+    display: flex;
   }
   .call-scene.is-enlarged:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
     max-height: clamp(220px, 100dvh - 400px, 680px);
@@ -5283,15 +5341,6 @@ select {
     bottom: 4px;
     left: 4px;
     right: 4px;
-  }
-  .call-scene:fullscreen .stream-tile-footer {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 8px;
-  }
-  .call-scene:fullscreen .call-bar-controls {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: center;
   }
 }
 @media (prefers-reduced-motion: reduce) {

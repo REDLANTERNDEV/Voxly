@@ -6,8 +6,9 @@ const idleAfterMs = 3_000;
 export function useCallScene(enlarged: boolean) {
   const sceneRef = useRef<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const callBarRef = useRef<HTMLDivElement | null>(null);
+  const callBar = useRef<HTMLDivElement | null>(null);
   const barHeldFocus = useRef(false);
+  const movedFocus = useRef(-1);
   const [fullscreen, setFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
 
@@ -29,7 +30,7 @@ export function useCallScene(enlarged: boolean) {
   useEffect(() => {
     const isOurs = () => Boolean(sceneRef.current) && document.fullscreenElement === sceneRef.current;
     const sync = () => {
-      barHeldFocus.current = Boolean(callBarRef.current?.contains(document.activeElement));
+      barHeldFocus.current = Boolean(callBar.current?.contains(document.activeElement));
       setFullscreen(isOurs());
     };
     const exitOnEscape = (event: KeyboardEvent) => {
@@ -43,11 +44,31 @@ export function useCallScene(enlarged: boolean) {
     };
   }, []);
 
-  // The call bar exists only in fullscreen. Leaving takes it away along with any
-  // focus it held, so the picture takes that focus over.
+  // The bar sits on the enlarged picture or under the tiles, so a stream that
+  // ends redraws it elsewhere, which would drop the focus one of its buttons
+  // held. A ref is released before its element goes, while the focus is still there.
+  const callBarRef = useCallback((bar: HTMLDivElement) => {
+    callBar.current = bar;
+    bar.querySelectorAll("button")[movedFocus.current]?.focus();
+    return () => {
+      movedFocus.current = Array.from(bar.querySelectorAll("button")).findIndex(
+        (button) => button === document.activeElement
+      );
+      callBar.current = null;
+    };
+  }, []);
+  // Only for a bar redrawn in the same commit: one that comes back later, after
+  // rejoining, must not take focus from whatever the member is doing by then.
+  useEffect(() => {
+    movedFocus.current = -1;
+  });
+
+  // A narrow screen shows the bar only in fullscreen. Leaving hides it along
+  // with any focus it held, so the picture takes that focus over.
   useEffect(() => {
     if (fullscreen || !barHeldFocus.current) return;
     barHeldFocus.current = false;
+    if (callBar.current?.getClientRects().length) return;
     sceneRef.current?.querySelector<HTMLElement>(".is-enlarged .voice-stream-watch")?.focus();
   }, [fullscreen]);
 

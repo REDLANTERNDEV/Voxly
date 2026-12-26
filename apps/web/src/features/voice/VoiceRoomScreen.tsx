@@ -6,6 +6,7 @@ import { initial, presenceFromUser } from "../../app/presentation.js";
 import type { LiveWatchRequest, ShellActions, ShellModel, VoiceChromeModel } from "../../app/types.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { resolveRememberedRoom } from "../../lib/channelState.js";
+import { isViewingOwnCall } from "../../lib/viewedCall.js";
 import { connectionStatusFor } from "../../lib/voiceNegotiation.js";
 import { visualTargetKey } from "../../lib/voiceResume.js";
 import { participantsForViewedRoom, remoteStreamKey } from "../../lib/voiceStreams.js";
@@ -95,12 +96,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     presenceFromUser(props.user, props.currentNickname)
   );
   const connectedCount = countPeople(participants);
-  const inViewedVoiceRoom = Boolean(
-    viewedRoomId &&
-    props.activeVoiceRoomId === viewedRoomId &&
-    viewedSnapshot?.viewerInVoiceRoom &&
-    snapshotMembers.some((member) => member.user.userId === props.user.id)
-  );
+  const inViewedVoiceRoom = isViewingOwnCall(viewedRoomId, props.activeVoiceRoomId, viewedSnapshot, props.user.id);
   const streamByKey = new Map(
     (inViewedVoiceRoom ? props.remoteStreams : []).map((item) => [remoteStreamKey(item.userId, item.kind), item.stream])
   );
@@ -437,13 +433,13 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     rejectUnavailableLive();
   }, [pendingLiveWatch, hasViewedSnapshot, requestedLiveSourceKey, props.socketState]);
 
-  // Fullscreen covers the dock, the only other place these buttons are drawn.
-  const callBar =
-    inViewedVoiceRoom && scene.fullscreen ? (
-      <div ref={scene.callBarRef} className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
-        <CallControls {...props} />
-      </div>
-    ) : null;
+  // On the enlarged picture, or under the tiles when nothing is enlarged. A
+  // narrow screen hides it outside fullscreen: its bottom bar has these buttons.
+  const callBar = inViewedVoiceRoom ? (
+    <div ref={scene.callBarRef} className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
+      <CallControls {...props} />
+    </div>
+  ) : null;
   const renderStream = (source: StageSource) => {
     const selected = selectedKeys.has(source.key);
     const enlarged = source.key === focusedSource?.key;
@@ -527,7 +523,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
             ))}
           <section
             ref={scene.sceneRef}
-            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""}`}
+            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""} ${scene.fullscreen ? "is-fullscreen" : ""}`}
             aria-label={focusedSource ? props.t("voice.stage") : undefined}
             onPointerMove={focusedSource ? scene.wake : undefined}
             onPointerDown={focusedSource ? scene.wake : undefined}
@@ -601,6 +597,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                   .map(renderStream)
               ]}
             </ul>
+            {callBar && !focusedSource ? <div className="call-bar">{callBar}</div> : null}
             {sceneStatus ? (
               <p className="voice-stage-status" aria-live="polite">
                 {sceneStatus}

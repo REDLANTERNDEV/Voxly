@@ -277,42 +277,42 @@ function Qa() {
             onSuppressEmbed={async () => {}}
           />
           <aside className="member-panel" />
+          <VoiceDock
+            {...model}
+            activeServerId="fixture-server"
+            activeVoiceRoomId={joined ? "fixture-voice" : null}
+            currentNickname="Mira"
+            currentRoom={{ id: "fixture-room", name: "general" }}
+            rooms={{ text: [], voice: [{ id: "fixture-voice", name: "Voice" }] }}
+            servers={[]}
+            route={{ name: "text" }}
+            socketState="live"
+            voiceQuality={{
+              grade: "measuring",
+              symptom: "none",
+              reading: null,
+              transport: null,
+              recoveryRequests: [],
+              clearPeers: []
+            }}
+            voiceSnapshots={{}}
+            controls={createInitialVoiceControls()}
+            voiceModeration={{ muted: false, deafened: false }}
+            micLockedByRoom={false}
+            onJoinVoice={() => setJoined(true)}
+            onLeaveVoice={() => setJoined(false)}
+            onLogout={() => {}}
+            onNavigate={() => {}}
+            onToggleControl={() => {}}
+            onOpenSettings={() => setSection("general")}
+            connectedCount={0}
+          />
         </div>
         <div style={{ position: "fixed", top: 12, left: "clamp(12px, 28vw, 320px)", zIndex: 10 }}>
           <button className="btn" onClick={() => setJoined((v) => !v)}>
             {joined ? "Fixture leave voice" : "Fixture join voice"}
           </button>
         </div>
-        <VoiceDock
-          {...model}
-          activeServerId="fixture-server"
-          activeVoiceRoomId={joined ? "fixture-voice" : null}
-          currentNickname="Mira"
-          currentRoom={{ id: "fixture-room", name: "general" }}
-          rooms={{ text: [], voice: [{ id: "fixture-voice", name: "Voice" }] }}
-          servers={[]}
-          route={{ name: "text" }}
-          socketState="live"
-          voiceQuality={{
-            grade: "measuring",
-            symptom: "none",
-            reading: null,
-            transport: null,
-            recoveryRequests: [],
-            clearPeers: []
-          }}
-          voiceSnapshots={{}}
-          controls={createInitialVoiceControls()}
-          voiceModeration={{ muted: false, deafened: false }}
-          micLockedByRoom={false}
-          onJoinVoice={() => setJoined(true)}
-          onLeaveVoice={() => setJoined(false)}
-          onLogout={() => {}}
-          onNavigate={() => {}}
-          onToggleControl={() => {}}
-          onOpenSettings={() => setSection("general")}
-          connectedCount={0}
-        />
       </>
     );
   if (location.search.includes("chat"))

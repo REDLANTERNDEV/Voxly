@@ -375,6 +375,12 @@ requirement.
   member action menu and confirmation flow. Remote volume remains available to
   listeners; disconnect, kick, ban, and nickname actions appear only when the
   current server role and target member permit them.
+- On a wide screen the dock is one card at the foot of the workspace and channel
+  rails: connection, call buttons, then the account. It is a row of the shell's
+  grid, not a fixed layer, so its real height is reserved and no channel is ever
+  behind it; add no height constant to make room for it. The chat, the call and
+  the member panel reach the window's foot. Rows with nothing to say take no
+  space, and their live regions stay in the document.
 - The dock's account chip is the avatar with the name this Server reads beside
   it and the Status under the name; either half opens the card, and both lines
   truncate. Under 560px the Status line goes and the name stays.
@@ -689,11 +695,18 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   shrinking it asks the server for nothing.
 - Room and voice errors raised in fullscreen are shown inside the call area; the
   notification region is on the page it covers.
-- The dock is the one place call buttons are drawn, at every width. The voice
-  room adds no copy of its own: two identical rows were read as two features.
-  Fullscreen is the exception, because it covers the dock: there the same
-  `CallControls` sit over the picture, for a member in that room, so a lock or an
-  owner's mute reads the same in either.
+- Camera, screen share and Leave are drawn once, wherever the member is looking:
+  in the call area while the call's own room is on screen, otherwise in the dock.
+  `isViewingOwnCall` answers for both, so they can never show twice or nowhere.
+- On a wide screen the microphone and headset also stay in the dock through the
+  whole call. The call area's copy fades over a picture and scrolls away with it,
+  and muting must never need looking for. Both copies are `VoiceToggles`, so a
+  lock or an owner's mute reads the same in either.
+- In the call area the buttons sit on the enlarged picture, between the name and
+  the stream's controls, in two rows where the picture itself is narrow. With
+  nothing enlarged they sit under the tiles and never fade. Under 900px the
+  bottom bar has them, and the call area draws them only in fullscreen, which
+  covers that bar. Moving or hiding them must keep keyboard focus.
 - Fullscreen is the whole call area, not the video, so the people row, the menus
   and the call bar stay reachable. It carries no border: with no page behind it,
   one reads as a coloured line drawn around the video. It ends with the stream.
@@ -767,8 +780,10 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   join, and require one localized confirmation before moving from another
   voice room. Navigate only after the acknowledged join succeeds.
 - The call surface is the sole voice-room scroll owner. Keep the call area (the enlarged tile, the
-  other tiles) and music in normal flow in that order; do not add
-  nested scrollbars, sticky sections, or absolute positioning.
+  other tiles, then the call buttons) and music in normal flow in that order; do not add
+  nested scrollbars, sticky sections, or absolute positioning. The call buttons
+  alone are sticky, inside the call area only, so a crowded room does not push
+  them off the screen.
 - Music comes **after** the participants, not before them. The panel used to
   precede them, when it was two controls and a status line; it now carries the
   Queue, and a list that grows with every paste sitting above the roster pushes
@@ -1015,7 +1030,7 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   compact call-control row during calls; outside calls it reserves no space.
   Keep Join available in the voice surface or drawer. Dock height variables,
   composer spacing and safe areas must agree. Download desktop is a labeled
-  action on wide screens only. Desktop keeps its dock.
+  action on wide screens only.
 - A control may drop its label at a narrow width only when it already carries
   that same wording as an accessible name. Add the name in the same change, and
   from the translation tables — never a bare English literal.

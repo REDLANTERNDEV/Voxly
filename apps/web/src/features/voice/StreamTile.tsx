@@ -60,7 +60,7 @@ export function StreamTile({
   moderation: VoiceModerationState | undefined;
   /** Absent when the stream carries no audio. */
   volume?: number;
-  /** The call's controls, while fullscreen has covered every other copy. */
+  /** The call's controls, which sit on the enlarged picture. */
   callBar?: ReactNode;
   buttonRef: Ref<HTMLButtonElement>;
   onActivate(): void;

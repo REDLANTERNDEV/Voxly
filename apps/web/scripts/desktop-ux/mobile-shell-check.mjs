@@ -16,7 +16,7 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:1422/?mobile-shell&browser&${language}`);
       await expect(page.locator(".mobile-topbar")).toBeVisible();
-      await expect(page.locator("body > #root > .voice-dock")).toBeHidden();
+      await expect(page.locator("#root > .app-shell > .voice-dock")).toBeHidden();
       await page.locator(".mobile-topbar button").first().click();
       await expect(page.locator(".drawer-voice-status .account-menu")).toBeVisible();
       assert.equal(await page.locator(".drawer-download").count(), 0);
@@ -30,15 +30,15 @@ try {
       await page.locator(".drawer-voice-status summary").click();
       await page.evaluate(() => window.fixtureJoin());
       await page.locator(".workspace-drawer-close").click();
-      await expect(page.locator("body > #root > .voice-dock")).toBeVisible();
-      await expect(page.locator("body > #root > .voice-dock > .dock-self")).toBeHidden();
-      const bounds = await page.locator("body > #root > .voice-dock").boundingBox();
+      await expect(page.locator("#root > .app-shell > .voice-dock")).toBeVisible();
+      await expect(page.locator("#root > .app-shell > .voice-dock > .dock-self")).toBeHidden();
+      const bounds = await page.locator("#root > .app-shell > .voice-dock").boundingBox();
       assert(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
       await page.locator(".composer textarea").focus();
       await page.setViewportSize({ width, height: 390 });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const composer = await page.locator(".composer").boundingBox();
-      const dock = await page.locator("body > #root > .voice-dock").boundingBox();
+      const dock = await page.locator("#root > .app-shell > .voice-dock").boundingBox();
       await page.screenshot({ path: "/private/tmp/voxly-mobile-call.png" });
       assert(composer.y + composer.height <= dock.y + 1, JSON.stringify({ width, language, composer, dock }));
       if (width === 390 && language === "en") await page.screenshot({ path: "/private/tmp/voxly-mobile-call.png" });

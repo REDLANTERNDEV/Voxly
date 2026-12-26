@@ -27,16 +27,12 @@ export async function checkDockComposer(tab, viewport, sizes, base = "http://127
                 bottom: panel.bottom,
                 windowHeight: innerHeight,
                 quiet: !dock.children.length,
-                hidden: getComputedStyle(dock).visibility === "hidden"
+                hidden: getComputedStyle(dock).display === "none"
               };
             });
             assert.equal(geometry.quiet, state !== "joined");
             assert.equal(geometry.hidden, state !== "joined");
-            if (geometry.quiet)
-              assert.ok(
-                geometry.bottom >= geometry.windowHeight - 12,
-                "Quiet chat must retain its original bottom alignment"
-              );
+            assert.ok(geometry.bottom >= geometry.windowHeight - 12, "Chat must reach the window's foot");
           }
           if (state === "idle") {
             await tab.playwright.locator(".account-menu > summary").click();

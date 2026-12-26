@@ -11,9 +11,10 @@ import type { ConnectionHealth } from "../../lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../../lib/useVoiceQuality.js";
 import { selfPresenceState } from "../../lib/presenceChoice.js";
 import { AccountCard } from "./AccountCard.js";
-import { CallControls } from "./CallControls.js";
+import { CallControls, VoiceToggles } from "./CallControls.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import { heldRoles } from "../../lib/roles.js";
+import { isViewingOwnCall } from "../../lib/viewedCall.js";
 type VoiceDockProps = Pick<
   ShellModel,
   | "activeServerId"
@@ -50,6 +51,11 @@ type VoiceDockProps = Pick<
     surface?: "dock" | "drawer";
   };
 
+/**
+ * The account card at the foot of the channel list: the call it is in, the
+ * call's buttons while another channel is on screen, and who you are. On a
+ * narrow screen the same markup is the bottom call bar and the drawer's status.
+ */
 export function VoiceDock(props: VoiceDockProps) {
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const accountMenuRef = useRef<HTMLDetailsElement>(null);
@@ -66,6 +72,14 @@ export function VoiceDock(props: VoiceDockProps) {
         )
       }
     : null;
+  const viewedVoiceRoomId = props.route.name === "voice" ? (props.currentRoom?.id ?? props.route.roomId) : null;
+  // The call area draws the buttons there; only a wide screen hides these.
+  const callOnScreen = isViewingOwnCall(
+    viewedVoiceRoomId,
+    props.activeVoiceRoomId,
+    viewedVoiceRoomId ? props.voiceSnapshots[viewedVoiceRoomId] : undefined,
+    props.user.id
+  );
   const canJoinCurrentVoice = !props.activeVoiceRoomId && props.route.name === "voice";
   return (
     <footer className={`voice-dock ${props.surface === "drawer" ? "drawer-voice-status" : ""}`}>
@@ -87,7 +101,9 @@ export function VoiceDock(props: VoiceDockProps) {
         ) : null}
         <ApplicationUpdateStatus t={props.t} />
       </div>
-      <div className={`dock-controls ${canJoinCurrentVoice ? "is-join-only" : ""}`}>
+      <div
+        className={`dock-controls ${canJoinCurrentVoice ? "is-join-only" : ""} ${callOnScreen ? "is-on-stage" : ""}`}
+      >
         {canJoinCurrentVoice ? (
           <button
             className="btn btn-primary"
@@ -146,6 +162,11 @@ export function VoiceDock(props: VoiceDockProps) {
             </div>
           ) : null}
         </details>
+        {props.activeVoiceRoomId && props.surface !== "drawer" ? (
+          <div className="dock-toggles" role="group" aria-label={props.t("voice.callControls")}>
+            <VoiceToggles {...props} />
+          </div>
+        ) : null}
       </div>
       {confirmingLogout ? (
         <ConfirmDialog

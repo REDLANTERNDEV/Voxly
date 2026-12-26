@@ -18,12 +18,14 @@ export type CallControlsProps = Pick<
 > &
   Pick<ShellActions, "onLeaveVoice" | "onToggleControl">;
 
-/** One set of buttons for the dock and the call bar, so a lock cannot show in only one. */
-export function CallControls(props: CallControlsProps) {
+/**
+ * Microphone and headset. The account card keeps these beside the member's name
+ * through the whole call, and the full set below includes them, so a lock or an
+ * owner's mute cannot show in only one.
+ */
+export function VoiceToggles(props: CallControlsProps) {
   const micControl = controlPresentation("mic", props.controls);
   const deafenControl = controlPresentation("deafen", props.controls);
-  const cameraControl = controlPresentation("camera", props.controls);
-  const screenControl = controlPresentation("screenShare", props.controls);
   const selfMedia = props.activeVoiceRoomId
     ? props.voiceSnapshots[props.activeVoiceRoomId]?.members.find((member) => member.user.userId === props.user.id)
         ?.media
@@ -80,6 +82,19 @@ export function CallControls(props: CallControlsProps) {
           <HeadsetIcon off={props.controls.deafen.on} />
         </ControlButton>
       )}
+    </>
+  );
+}
+
+/** Every call button: the call area on a wide screen, the bottom bar on a narrow one. */
+export function CallControls(props: CallControlsProps) {
+  const cameraControl = controlPresentation("camera", props.controls);
+  const screenControl = controlPresentation("screenShare", props.controls);
+  return (
+    <>
+      <div className="call-toggles">
+        <VoiceToggles {...props} />
+      </div>
       <ControlButton
         label={props.t(`common.${cameraControl.action}` as TranslationKey)}
         active={props.controls.camera.on}

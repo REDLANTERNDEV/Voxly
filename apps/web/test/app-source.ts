@@ -40,6 +40,7 @@ const declarations: Array<[string, string]> = [
   ["src/components/shell/MemberPanel.tsx", "MemberPanel"],
   ["src/components/ui/Primitives.tsx", "RoomHeader"],
   ["src/components/shell/VoiceDock.tsx", "VoiceDock"],
+  ["src/components/shell/CallControls.tsx", "VoiceToggles"],
   ["src/components/shell/CallControls.tsx", "CallControls"],
   ["src/components/shell/VoiceDock.tsx", "ConnectionSignal"],
   ["src/components/shell/VoiceDock.tsx", "ReconnectOverlay"],
