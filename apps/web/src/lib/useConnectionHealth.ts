@@ -4,6 +4,8 @@ import type { VoxlySocket } from "../socket.js";
 export type ConnectionFailureReason = "browser_offline" | "server_unreachable";
 
 export interface ConnectionHealth {
+  /** False once a probe goes unanswered, which can be long before the socket notices. */
+  serverAnswering: boolean;
   overlayVisible: boolean;
   reconnectAttempt: number;
   reason: ConnectionFailureReason;
@@ -15,6 +17,7 @@ const reconnectOverlayDelayMs = 3_000;
 
 export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealth {
   const [health, setHealth] = useState<ConnectionHealth>({
+    serverAnswering: true,
     overlayVisible: false,
     reconnectAttempt: 0,
     reason: "server_unreachable"
@@ -43,6 +46,7 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       probeIdRef.current += 1;
       setHealth((current) => ({
         ...current,
+        serverAnswering: false,
         reason: navigator.onLine ? "server_unreachable" : "browser_offline"
       }));
     }, probeTimeoutMs);
@@ -52,6 +56,7 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       probeInFlightRef.current = false;
       setHealth((current) => ({
         ...current,
+        serverAnswering: true,
         overlayVisible: false,
         reconnectAttempt: 0,
         reason: "server_unreachable"

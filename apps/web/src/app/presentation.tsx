@@ -106,13 +106,15 @@ export function connectionLabel(state: ShellModel["socketState"], t: Translate) 
  * in the detail.
  */
 export function voiceSignalPresentation(
-  socketState: ShellModel["socketState"],
+  link: Pick<ShellModel, "socketState" | "serverAnswering">,
   quality: VoiceQuality,
   call: { othersPresent: boolean } | null,
   t: Translate
 ) {
   if (!call) {
-    return socketState === "offline" || socketState === "reconnecting"
+    return link.socketState === "offline" ||
+      link.socketState === "reconnecting" ||
+      (link.socketState === "live" && !link.serverAnswering)
       ? { tone: "poor", value: t("connection.reconnecting"), detail: null }
       : null;
   }

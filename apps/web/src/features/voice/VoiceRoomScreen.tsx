@@ -170,6 +170,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     (source) => selectedKeys.has(source.key) && (source.kind !== "screen" || screenStageKeys.includes(source.key))
   );
   const focusedSource = stageSources.find((source) => source.key === focusedSourceKey) ?? null;
+  const hasOtherStreams = visualSources.some((source) => source.kind === "screen" && source.key !== focusedSource?.key);
   const scene = useCallScene(Boolean(focusedSource));
   // Notifications are drawn on the page that fullscreen covers, so an error
   // raised since it opened is repeated inside it.
@@ -222,6 +223,12 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     tileButtons.current.get(focusAfterSelection.current)?.focus();
     focusAfterSelection.current = null;
   }, [focusedKey, selectionPending]);
+
+  // The enlarged tile comes first, so a member who scrolled down to press Watch
+  // would otherwise be left looking at the tiles beneath it.
+  useEffect(() => {
+    if (focusedKey) tileButtons.current.get(focusedKey)?.closest("li")?.scrollIntoView({ block: "start" });
+  }, [focusedKey]);
 
   const updateRemoteSelection = async (targets: VisualTarget[], focusKey: string | null) => {
     const generation = selectionGeneration.current;
@@ -523,7 +530,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
             ))}
           <section
             ref={scene.sceneRef}
-            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""} ${scene.fullscreen ? "is-fullscreen" : ""}`}
+            className={`call-scene ${focusedSource ? "is-enlarged" : ""} ${scene.idle ? "is-idle" : ""} ${focusedSource && peopleHidden ? "is-people-hidden" : ""} ${hasOtherStreams ? "has-other-streams" : ""} ${scene.fullscreen ? "is-fullscreen" : ""}`}
             aria-label={focusedSource ? props.t("voice.stage") : undefined}
             onPointerMove={focusedSource ? scene.wake : undefined}
             onPointerDown={focusedSource ? scene.wake : undefined}

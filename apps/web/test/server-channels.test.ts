@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { CategorySummary, RoomSummary } from "@voxly/shared";
-import { forgetChannels, storeChannels, updateChannels, type ChannelsByServer } from "../src/lib/serverChannels.js";
+import {
+  channelName,
+  forgetChannels,
+  storeChannels,
+  updateChannels,
+  type ChannelsByServer
+} from "../src/lib/serverChannels.js";
 
 const room = (id: string, serverId: string, position = 0) => ({ id, serverId, position }) as unknown as RoomSummary;
 const category = (id: string, serverId: string) => ({ id, serverId, position: 0 }) as unknown as CategorySummary;
 
 describe("channels kept per Server", () => {
+  it("names a channel on any loaded Server, and nothing that is not loaded", () => {
+    const rooms = [{ ...room("b1", "b"), name: "Studio" }];
+    const channels = storeChannels({}, "b", { rooms, categories: [], uncategorizedPosition: 0 });
+    assert.equal(channelName(channels, "b1"), "Studio");
+    assert.equal(channelName(channels, "a1"), undefined);
+  });
+
   it("stores each Server's list under its own key and keeps the others", () => {
     let channels: ChannelsByServer = {};
     channels = storeChannels(channels, "a", { rooms: [room("a1", "a")], categories: [], uncategorizedPosition: 0 });

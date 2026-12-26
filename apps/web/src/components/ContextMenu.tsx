@@ -68,6 +68,7 @@ export function ContextMenu({
     menuRef.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
+      if (descriptor.toggles && descriptor.trigger?.contains(target)) return;
       if (!menuRef.current?.contains(target) && ![...overlays].some((node) => node.contains(target))) onClose();
     };
     const escape = (event: KeyboardEvent) => {

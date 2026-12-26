@@ -14,11 +14,13 @@ import { AccountCard } from "./AccountCard.js";
 import { CallControls, VoiceToggles } from "./CallControls.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import { heldRoles } from "../../lib/roles.js";
+import { channelName } from "../../lib/serverChannels.js";
 import { isViewingOwnCall } from "../../lib/viewedCall.js";
 type VoiceDockProps = Pick<
   ShellModel,
   | "activeServerId"
   | "activeVoiceRoomId"
+  | "channelsByServer"
   | "controls"
   | "currentNickname"
   | "currentRoom"
@@ -27,6 +29,7 @@ type VoiceDockProps = Pick<
   | "rooms"
   | "servers"
   | "serverRoles"
+  | "serverAnswering"
   | "socketState"
   | "t"
   | "user"
@@ -65,8 +68,8 @@ export function VoiceDock(props: VoiceDockProps) {
   const selfState = selfPresenceState(props.presenceChoice.status, self?.status);
   const call = props.activeVoiceRoomId
     ? {
-        roomName:
-          props.rooms.voice.find((room) => room.id === props.activeVoiceRoomId)?.name ?? props.t("room.lobbyVoice"),
+        // Across every Server: the call goes on while another one is on screen.
+        roomName: channelName(props.channelsByServer, props.activeVoiceRoomId) ?? props.t("room.lobbyVoice"),
         othersPresent: Boolean(
           props.voiceSnapshots[props.activeVoiceRoomId]?.members.some((member) => member.user.userId !== props.user.id)
         )
@@ -86,6 +89,7 @@ export function VoiceDock(props: VoiceDockProps) {
       <div className="dock-room">
         <ConnectionSignal
           socketState={props.socketState}
+          serverAnswering={props.serverAnswering}
           quality={props.voiceQuality}
           call={call}
           surface={props.surface ?? "dock"}
@@ -185,30 +189,22 @@ export function VoiceDock(props: VoiceDockProps) {
   );
 }
 
+type CallPlace = { roomName: string; othersPresent: boolean };
+
 export function ConnectionSignal({
   socketState,
+  serverAnswering,
   quality,
   call,
   surface,
   t
-}: {
-  socketState: ShellModel["socketState"];
+}: Pick<ShellModel, "socketState" | "serverAnswering"> & {
   quality: VoiceQuality;
-  call: { roomName: string; othersPresent: boolean } | null;
+  call: CallPlace | null;
   surface: "dock" | "drawer";
   t: Translate;
 }) {
-  const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
-  const close = useCallback(() => setMenu(null), []);
-  const signal = voiceSignalPresentation(socketState, quality, call, t);
-  const bars = (
-    <svg viewBox="0 0 20 16" aria-hidden="true">
-      <rect x="1" y="11" width="3" height="4" rx="1" />
-      <rect x="6" y="8" width="3" height="7" rx="1" />
-      <rect x="11" y="4" width="3" height="11" rx="1" />
-      <rect x="16" y="1" width="3" height="14" rx="1" />
-    </svg>
-  );
+  const signal = voiceSignalPresentation({ socketState, serverAnswering }, quality, call, t);
   return (
     <>
       {/* The verdict alone: a latency in here would be read out at every sample. */}
@@ -216,55 +212,11 @@ export function ConnectionSignal({
         {signal?.value}
       </span>
       {signal && call ? (
-        <div className="dock-connection">
-          <button
-            type="button"
-            className={`connection-signal is-${signal.tone}`}
-            aria-haspopup="dialog"
-            aria-expanded={Boolean(menu)}
-            aria-label={`${signal.value}, ${call.roomName}. ${t("voiceQuality.details")}`}
-            onClick={(event) => {
-              if (menu) {
-                close();
-                return;
-              }
-              const rect = event.currentTarget.getBoundingClientRect();
-              setMenu(
-                createContextMenuDescriptor({
-                  key: `voice-connection:${surface}`,
-                  x: rect.left,
-                  y: rect.top - 6,
-                  above: true,
-                  trigger: event.currentTarget,
-                  menuWidth: 260,
-                  menuHeight: 0,
-                  viewportWidth: window.innerWidth,
-                  viewportHeight: window.innerHeight
-                })
-              );
-            }}
-          >
-            {bars}
-            <span className="dock-status">
-              <strong>{signal.value}</strong>
-              <span className="dock-status-room">{call.roomName}</span>
-            </span>
-          </button>
-          {signal.detail?.latency && !menu ? (
-            <span className="connection-latency-tip" aria-hidden="true">
-              {signal.detail.latency}
-            </span>
-          ) : null}
-          {menu && signal.detail ? (
-            <ContextMenu descriptor={menu} label={t("voiceQuality.details")} onClose={close}>
-              <VoiceConnectionDetail detail={signal.detail} t={t} />
-            </ContextMenu>
-          ) : null}
-        </div>
+        <CallConnection signal={signal} roomName={call.roomName} surface={surface} t={t} />
       ) : signal ? (
         <div className="dock-connection">
           <span className={`connection-signal is-${signal.tone}`} aria-hidden="true">
-            {bars}
+            <SignalBars />
             <span className="dock-status">
               <strong>{signal.value}</strong>
             </span>
@@ -272,6 +224,81 @@ export function ConnectionSignal({
         </div>
       ) : null}
     </>
+  );
+}
+
+function SignalBars() {
+  return (
+    <svg viewBox="0 0 20 16" aria-hidden="true">
+      <rect x="1" y="11" width="3" height="4" rx="1" />
+      <rect x="6" y="8" width="3" height="7" rx="1" />
+      <rect x="11" y="4" width="3" height="11" rx="1" />
+      <rect x="16" y="1" width="3" height="14" rx="1" />
+    </svg>
+  );
+}
+
+/** Mounted only during a call, so a popover left open cannot return with the next one. */
+function CallConnection({
+  signal,
+  roomName,
+  surface,
+  t
+}: {
+  signal: NonNullable<ReturnType<typeof voiceSignalPresentation>>;
+  roomName: string;
+  surface: "dock" | "drawer";
+  t: Translate;
+}) {
+  const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
+  const close = useCallback(() => setMenu(null), []);
+  return (
+    <div className="dock-connection">
+      <button
+        type="button"
+        className={`connection-signal is-${signal.tone}`}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(menu)}
+        aria-label={`${signal.value}, ${roomName}. ${t("voiceQuality.details")}`}
+        onClick={(event) => {
+          if (menu) {
+            close();
+            return;
+          }
+          const rect = event.currentTarget.getBoundingClientRect();
+          setMenu(
+            createContextMenuDescriptor({
+              key: `voice-connection:${surface}`,
+              x: rect.left,
+              y: rect.top - 6,
+              above: true,
+              toggles: true,
+              trigger: event.currentTarget,
+              menuWidth: 260,
+              menuHeight: 0,
+              viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight
+            })
+          );
+        }}
+      >
+        <SignalBars />
+        <span className="dock-status">
+          <strong>{signal.value}</strong>
+          <span className="dock-status-room">{roomName}</span>
+        </span>
+      </button>
+      {signal.detail?.latency && !menu ? (
+        <span className="connection-latency-tip" aria-hidden="true">
+          {signal.detail.latency}
+        </span>
+      ) : null}
+      {menu && signal.detail ? (
+        <ContextMenu descriptor={menu} label={t("voiceQuality.details")} onClose={close}>
+          <VoiceConnectionDetail detail={signal.detail} t={t} />
+        </ContextMenu>
+      ) : null}
+    </div>
   );
 }
 

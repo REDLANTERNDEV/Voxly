@@ -5126,6 +5126,10 @@ select {
   min-height: 0;
   object-fit: contain;
 }
+/* A small tile is shorter than a video's usual least height. */
+.voice-person-watch .call-video {
+  min-height: 0;
+}
 
 /* In the grid a menu is found by pointing at its tile, as on a person's. */
 @media (hover: hover) and (pointer: fine) {
@@ -5154,11 +5158,13 @@ select {
 .call-scene.is-enlarged .voice-tile-grid > li.is-enlarged {
   aspect-ratio: 16 / 9;
   flex-basis: 100%;
+  /* Scrolled into view when it opens, with the call area's own edge above it. */
+  scroll-margin-top: 40px;
   /* Leaves the people row on screen beneath it. */
   max-height: clamp(220px, 100dvh - 244px, 680px);
   width: 100%;
 }
-.call-scene.is-people-hidden .voice-tile-grid > li.is-enlarged {
+.call-scene.is-people-hidden:not(.has-other-streams) .voice-tile-grid > li.is-enlarged {
   max-height: clamp(220px, 100dvh - 124px, 800px);
 }
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) :is(.stage-member-actions, .voice-stream-watch) {
@@ -5175,7 +5181,8 @@ select {
   font-size: 12px;
   padding: 6px 10px;
 }
-.call-scene.is-people-hidden .voice-tile-grid > li:not(.is-enlarged) {
+/* Another stream stays: hidden, nothing would say that it had started. */
+.call-scene.is-people-hidden .voice-tile-grid > .voice-person-tile {
   display: none;
 }
 .voice-stream-tile.is-enlarged .stream-tile-badges,
@@ -5270,7 +5277,7 @@ select {
   max-height: none;
 }
 .call-scene:fullscreen .voice-tile-grid > li.is-enlarged:only-child,
-.call-scene.is-people-hidden:fullscreen .voice-tile-grid > li.is-enlarged {
+.call-scene.is-people-hidden:not(.has-other-streams):fullscreen .voice-tile-grid > li.is-enlarged {
   height: 100dvh;
 }
 /* Name, call buttons, then the stream's own controls. Two rows where the
@@ -5308,6 +5315,9 @@ select {
     min-height: 44px;
     width: 44px;
   }
+  .stream-tile-notice.is-action {
+    min-height: 44px;
+  }
 }
 @media (max-width: 900px) {
   .call-scene {
@@ -5326,7 +5336,7 @@ select {
   .call-scene.is-enlarged:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
     max-height: clamp(220px, 100dvh - 400px, 680px);
   }
-  .call-scene.is-people-hidden:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
+  .call-scene.is-people-hidden:not(.has-other-streams, :fullscreen) .voice-tile-grid > li.is-enlarged {
     max-height: clamp(220px, 100dvh - 280px, 800px);
   }
 }

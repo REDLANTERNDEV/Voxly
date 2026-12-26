@@ -391,6 +391,8 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
           activeServerId={props.activeServerId}
           serverRoles={props.serverRoles}
           activeVoiceRoomId={props.activeVoiceRoomId}
+          channelsByServer={props.channelsByServer}
+          serverAnswering={props.serverAnswering}
           voiceQuality={props.voiceQuality}
           voiceSnapshots={props.voiceSnapshots}
           microphoneHealthWarning={props.microphoneHealthWarning}

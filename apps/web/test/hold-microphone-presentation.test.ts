@@ -41,7 +41,8 @@ function fixture(mic: boolean, manualMic = true) {
         ]
       }
     },
-    connectionHealth: { quality: "good", rttMs: 10 },
+    channelsByServer: {},
+    serverAnswering: true,
     voiceQuality: { grade: "measuring", symptom: "none" },
     remoteStreams: [],
     localPreviews: [],

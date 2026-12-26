@@ -74,6 +74,17 @@ describe("screen quality", () => {
     step(2_500);
     assert.equal(step(2_900).profile, "high");
   });
+  it("remembers loss that arrives once the picture is already smallest", () => {
+    let state = initialScreenQuality();
+    for (let i = 0; i < 2; i++) state = stepScreenQuality(state, { availableBitrate: 500_000 });
+    assert.equal(state.profile, "low");
+    assert.equal(state.reduced, false);
+    state = stepScreenQuality(state, { availableBitrate: 500_000, loss: 0.15 });
+    assert.equal(state.reduced, true);
+    for (let i = 0; i < 2; i++) state = stepScreenQuality(state, { availableBitrate: 2_000_000 });
+    assert.equal(state.profile, "low");
+    assert.equal(stepScreenQuality(state, { availableBitrate: 2_000_000 }).profile, "startup");
+  });
   it("stays at full resolution while a climb without an estimate reports itself limited", () => {
     let state = initialScreenQuality();
     for (let i = 0; i < 2; i++) state = stepScreenQuality(state, { bandwidthLimited: true });

@@ -120,6 +120,9 @@ try {
         await checkPlaces("reconnecting");
         await shot("lost");
 
+        await page.evaluate(() => window.fixtureOverride({ serverAnswering: false }));
+        await expect(dock.locator(".dock-connection")).toContainText(label.lost);
+
         await page.evaluate(() => window.fixtureJoin());
         for (const [grade, symptom] of [
           ["breaking", "loss"],
@@ -162,6 +165,24 @@ try {
         await page.keyboard.press("Escape");
         await expect(detail).toHaveCount(0);
         await expect(signal).toBeFocused();
+        await signal.click();
+        await expect(detail).toBeVisible();
+        await signal.click();
+        await expect(detail).toHaveCount(0);
+        await signal.click();
+        await page.evaluate(() => window.fixtureLeave());
+        await expect(detail).toHaveCount(0);
+        await page.evaluate(() => window.fixtureJoin());
+        await expect(signal).toBeVisible();
+        await expect(detail).toHaveCount(0);
+        // The call goes on while another Server is on screen.
+        await page.evaluate(() =>
+          window.fixtureOverride({
+            activeVoiceRoomId: "elsewhere",
+            channelsByServer: { other: { rooms: [{ id: "elsewhere", name: "Studio" }] } }
+          })
+        );
+        await expect(dock.locator(".dock-status-room")).toHaveText("Studio");
         assert.equal(errors.length, 0, errors.join("\n"));
         console.log(`${language} ${theme} ${width}px passed`);
         await context.close();

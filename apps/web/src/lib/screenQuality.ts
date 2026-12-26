@@ -58,9 +58,13 @@ export function stepScreenQuality(state: ScreenQualityState, sample: ScreenQuali
   const recovered = estimate === undefined ? loss <= 0.02 && rttMs <= 200 : rttMs <= 200;
   next.congestion = congested ? state.congestion + 1 : 0;
   next.healthy = !congested && roomAbove && (!state.reduced || recovered) ? state.healthy + 1 : 0;
-  if ((hard || next.congestion >= 2) && index > 0) {
+  const sustained = hard || next.congestion >= 2;
+  // Loss or delay marks the link even at the smallest picture, where there is
+  // nothing left to reduce.
+  if (sustained && troubled) next.reduced = true;
+  if (sustained && index > 0) {
     next.profile = levels[index - 1];
-    next.reduced = state.reduced || troubled || !opening;
+    next.reduced ||= !opening;
   } else if (next.healthy >= (state.reduced ? 3 : 2)) next.profile = levels[index + 1];
   if (next.profile !== state.profile) {
     next.congestion = 0;

@@ -734,7 +734,9 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   `microphoneEnabled: true`, subscribe to that user's screen, and focus it on
   the stage. When already in that room, do not rejoin.
 - Enlarging a camera gives it its own tile; the person's tile stays beneath it,
-  because their menu is there. "Hide people" clears that row and nothing else.
+  because their menu is there. "Hide people" clears the people and never another
+  stream, whose tile is the only sign that it started. Enlarging scrolls the
+  picture into view.
 - Unwatched remote LIVE tiles use a neutral blurred CSS background with a
   localized Watch Stream action. The background carries neither an avatar nor
   captured stream imagery. Watch reuses `pendingLiveWatch` outside the active
@@ -960,7 +962,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - In a call the dock is a button: signal bars, "Voice connected" or the problem
   by name, and the channel. The media path's own latency appears on hover or
   focus, and its popover holds latency, loss, route, the symptom and the
-  diagnostics download. Alone in a channel it shows no figures. The live region
+  diagnostics download. A second press on the button closes it. Alone in a channel it shows no figures. The live region
   carries the verdict only, never a changing number.
 - After three seconds disconnected, make the app inert under the technical reconnect overlay; keep
   it open until the reconnected socket completes a successful probe.

@@ -243,8 +243,13 @@ export function useListenerAudio({
   return {
     voice,
     connectionHealth,
-    voiceQuality,
-    screenConnection: { screenConnectionWarnings: screens.warnings, screenHeights: screens.heights },
+    /** What the shell says about the server link and the media, ready to spread into it. */
+    connectionReport: {
+      serverAnswering: connectionHealth.serverAnswering,
+      voiceQuality,
+      screenConnectionWarnings: screens.warnings,
+      screenHeights: screens.heights
+    },
     audioDevices,
     audioLevels,
     microphoneTest,

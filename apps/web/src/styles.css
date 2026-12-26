@@ -73,7 +73,8 @@ select {
   touch-action: manipulation;
 }
 
-button:disabled {
+button:disabled,
+:is(.desktop-app-card, .settings-open-app) > button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
 }

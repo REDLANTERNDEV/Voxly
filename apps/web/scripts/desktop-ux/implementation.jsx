@@ -337,6 +337,8 @@ function Check() {
             rooms={{ text: [], voice: [room] }}
             servers={[]}
             serverRoles={[]}
+            channelsByServer={{ fixture: { rooms: [room], categories: [], uncategorizedPosition: 0 } }}
+            serverAnswering
             serverMembers={[]}
             onlineUsers={[]}
             presenceChoice={{ status: "online", expiresAt: null }}

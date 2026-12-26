@@ -70,6 +70,8 @@ export interface ShellModel {
   /** The active Server's Roles, highest first. */
   serverRoles: RoleSummary[];
   socketState: "connecting" | "live" | "reconnecting" | "offline";
+  /** Whether the server answers its probes; the socket can stay "live" while it does not. */
+  serverAnswering: boolean;
   voiceQuality: VoiceQuality;
   screenConnectionWarnings: Record<string, boolean>;
   /** Received picture height per sharer, for the quality badge. */

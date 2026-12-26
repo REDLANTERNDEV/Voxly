@@ -199,7 +199,8 @@ function Qa() {
         clearPeers: []
       },
       voiceSnapshots: {},
-      channelsByServer: {},
+      channelsByServer: { "fixture-server": { rooms: rooms.voice, categories: [], uncategorizedPosition: 0 } },
+      serverAnswering: true,
       callStarts: {},
       serverRoles: [],
       roomIndicators: {},
@@ -286,6 +287,8 @@ function Qa() {
             rooms={{ text: [], voice: [{ id: "fixture-voice", name: "Voice" }] }}
             servers={[]}
             route={{ name: "text" }}
+            channelsByServer={{}}
+            serverAnswering
             socketState="live"
             voiceQuality={{
               grade: "measuring",

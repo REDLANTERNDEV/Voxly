@@ -18,6 +18,15 @@ export type ChannelsByServer = Readonly<Record<string, ServerChannels>>;
 
 export const noChannels: ServerChannels = { rooms: [], categories: [], uncategorizedPosition: 0 };
 
+/** A channel's name wherever it lives, not only on the viewed Server. */
+export function channelName(channels: ChannelsByServer, roomId: string): string | undefined {
+  for (const { rooms } of Object.values(channels)) {
+    const room = rooms.find((candidate) => candidate.id === roomId);
+    if (room) return room.name;
+  }
+  return undefined;
+}
+
 export function storeChannels(current: ChannelsByServer, serverId: string, next: ServerChannels): ChannelsByServer {
   return {
     ...current,

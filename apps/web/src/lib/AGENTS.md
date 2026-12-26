@@ -436,7 +436,7 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   only a little past what is sent, so a tight ceiling traps a viewer below it.
 - Sample every second for the first ten samples, then every two. Two samples
   promote or reduce; one with loss >=12% or RTT >=500 ms reduces at once. While a share opens, a low estimate shrinks the picture
-  without marking the link `reduced`; loss or delay does mark it, and recovery
+  without marking the link `reduced`; loss or delay does mark it, at the smallest picture too, and recovery
   then takes three healthy samples.
 - Chromium senders open with an `x-google-start-bitrate` hint (ADR-0046). Add it
   only to the description applied locally, never to one being signalled, and

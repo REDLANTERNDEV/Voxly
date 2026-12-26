@@ -5,6 +5,8 @@ export interface ContextMenuDescriptor {
   trigger: HTMLButtonElement | null;
   /** Opens upwards from the anchor, for a trigger at the foot of the window. */
   above?: boolean;
+  /** The trigger closes its own open menu, so a press on it is not one outside. */
+  toggles?: boolean;
 }
 
 export type ContextMenuAction = { type: "open"; menu: ContextMenuDescriptor } | { type: "close" };
@@ -37,6 +39,7 @@ export function createContextMenuDescriptor(
     key: string;
     trigger: HTMLButtonElement | null;
     above?: boolean;
+    toggles?: boolean;
   }
 ): ContextMenuDescriptor {
   return {
@@ -44,6 +47,7 @@ export function createContextMenuDescriptor(
     anchor: { x: input.x, y: input.y },
     trigger: input.trigger,
     ...(input.above ? { above: true } : {}),
+    ...(input.toggles ? { toggles: true } : {}),
     position: clampContextMenuPosition(input)
   };
 }

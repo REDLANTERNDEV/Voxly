@@ -191,6 +191,50 @@ async function checkOneCallRow(width, height, query = "") {
   await shot("tiles");
   await page.context().close();
 }
+/** Watch is often pressed below the fold, and the picture opens at the top. */
+async function checkOpensInView(width, height, touch) {
+  const page = await open({ width, height, touch, query: "&dock" });
+  await watch(page, "Alex");
+  await page.waitForFunction(
+    (target) => {
+      const tile = document.querySelector(target).getBoundingClientRect();
+      const surface = document.querySelector(".call-surface").getBoundingClientRect();
+      return tile.top >= surface.top - 1 && tile.top < surface.bottom - 100;
+    },
+    enlarged,
+    { timeout: 3_000 }
+  );
+  await page.context().close();
+}
+async function checkCameraFits(width, height) {
+  const page = await open({ width, height, query: "&dock&camera" });
+  await watch(page, "Alex");
+  const spill = () =>
+    page.locator(".voice-person-tile:has(video)").evaluate((tile) => {
+      return tile.querySelector("video").getBoundingClientRect().bottom - tile.getBoundingClientRect().bottom;
+    });
+  assert((await spill()) <= 0, `${width}px: the camera leaves its tile beside a stream`);
+  await page.locator(`${enlarged} .voice-stream-watch`).click();
+  await page.locator(enlarged).waitFor({ state: "detached" });
+  assert((await spill()) <= 0, `${width}px: the camera leaves its tile in the grid`);
+  await page.context().close();
+}
+async function checkHidePeople() {
+  const page = await open({ width: 1366, height: 768, query: "&dock" });
+  await watch(page, "Alex");
+  await page.getByRole("button", { name: "Hide people", exact: true }).click();
+  assert.equal(await page.locator(".voice-person-tile:visible").count(), 0);
+  const other = await page.locator('.voice-stream-watch[aria-label$="— Zoë"]').boundingBox();
+  assert(other && other.y + 40 < 768, "the other stream is hidden with the people");
+  await page.context().close();
+}
+async function checkRetryTarget() {
+  const page = await open({ width: 390, height: 844, touch: true, query: "&playback=failed" });
+  await watch(page, "Alex");
+  const box = await page.locator(".stream-tile-notice.is-action").boundingBox();
+  assert(box.height >= 44, `Retry is ${box.height}px tall`);
+  await page.context().close();
+}
 const sizes = [
   [320, 568, true],
   [375, 812, true],
@@ -217,6 +261,13 @@ const queue = [
   () => checkOneCallRow(1181, 768),
   () => checkOneCallRow(901, 700),
   () => checkOneCallRow(390, 844),
+  () => checkOpensInView(1024, 600, false),
+  () => checkOpensInView(844, 390, true),
+  () => checkOpensInView(667, 375, true),
+  () => checkCameraFits(1366, 768),
+  () => checkCameraFits(320, 568),
+  checkHidePeople,
+  checkRetryTarget,
   checkWithoutFullscreen,
   checkLeaveHover
 ];
@@ -235,5 +286,5 @@ if (failures.length) {
   process.exitCode = 1;
 } else
   console.log(
-    `Call area: ${sizes.length} sizes, stopping another stream, focus, one call row, hover, and no fullscreen`
+    `Call area: ${sizes.length} sizes, stopping another stream, focus, one call row, opening in view, cameras, hidden people, hover, and no fullscreen`
   );
