@@ -26,6 +26,9 @@ import {
   DesktopMicrophoneSettings,
   DesktopShortcutSettings
 } from "../DesktopSettings.js";
+import { DesktopAppCard, DesktopAppNavButton } from "../DesktopAppSettings.js";
+import { useDesktopLaunch } from "../useDesktopLaunch.js";
+import { desktopAppMayBeInstalled } from "../../lib/desktopLinks.js";
 import { desktopSettingsAvailable } from "../../lib/desktopSettings.js";
 import { NotificationSoundSettings } from "../NotificationSoundSettings.js";
 import { ApplicationVersionSettings } from "../ApplicationUpdateStatus.js";
@@ -71,6 +74,10 @@ export function SettingsDialog(
   const [section, setSection] = useState<SettingsSection>(props.initialSection ?? "account");
   const desktop = typeof window !== "undefined" && desktopSettingsAvailable(window);
   const visibleSections = desktop ? (["general", ...sections, "shortcuts"] as SettingsSection[]) : sections;
+  // Both ways into the app share one prepared launch, so opening Settings never
+  // prepares two. The navigation offers it only where the app can run.
+  const offersApp = desktopAppMayBeInstalled();
+  const appLaunch = useDesktopLaunch(props.t, offersApp || section === "account", props.t("desktop.openInApp"));
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
@@ -135,6 +142,9 @@ export function SettingsDialog(
             </button>
           ))}
           <div className="settings-nav-footer">
+            {offersApp ? (
+              <DesktopAppNavButton t={props.t} launch={appLaunch} explainsFailure={section !== "account"} />
+            ) : null}
             {desktop ? <DesktopHomeButton t={props.t} onOpened={props.onClose} /> : null}
             <button
               className="settings-version-link"
@@ -172,6 +182,7 @@ export function SettingsDialog(
             {section === "about" ? <ApplicationVersionSettings t={props.t} /> : null}
             {section === "account" ? (
               <>
+                <DesktopAppCard t={props.t} launch={appLaunch} />
                 <DeviceSettings t={props.t} />
                 <RecoverySettings t={props.t} />
                 {props.user.role !== "owner" ? (
@@ -289,6 +300,7 @@ export function SettingsDialog(
             ) : null}
           </div>
         </div>
+        {appLaunch.dialog}
       </section>
     </div>
   );

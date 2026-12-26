@@ -288,6 +288,15 @@ export function ScreenIcon({ off }: { off: boolean }) {
     </SolidIcon>
   );
 }
+/** The Voxly app on this computer. No arrow: that one means sharing a screen. */
+export function DesktopAppIcon() {
+  return (
+    <SolidIcon>
+      <rect x="1.5" y="3" width="21" height="15" rx="3.2" />
+      <Line d="M8 21.3h8" />
+    </SolidIcon>
+  );
+}
 export function ReplyIcon() {
   return (
     <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">

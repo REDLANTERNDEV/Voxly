@@ -347,8 +347,9 @@ function Qa() {
         serverNotificationState={{ servers: [] }}
         t={t}
         activeServerId="fixture-server"
-        servers={[{ id: "fixture-server", name: "Community" }]}
+        servers={[{ id: "fixture-server", name: "Community", role: "member", permissions: [] }]}
         rooms={{ text: [], voice: [] }}
+        serverVoiceActivity={{}}
         roomHistory={{}}
         onNavigate={() => {}}
         onSelectServer={async () => {}}

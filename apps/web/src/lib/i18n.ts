@@ -206,6 +206,10 @@ const translations = {
 
     "desktop.open": "Open in desktop",
     "desktop.download": "Download desktop",
+    "desktop.openInApp": "Open in app",
+    "desktop.app": "Desktop app",
+    "desktop.appHint": "Continue in the Voxly app for Windows. You approve the first sign-in here.",
+    "desktop.prepareFailed": "Could not get ready to open the app. Try again.",
     "desktopUpdate.available": "Update available",
     "desktopUpdate.downloading": "Downloading update",
     "desktopUpdate.ready": "Update ready",
@@ -1536,6 +1540,10 @@ const translations = {
 
     "desktop.open": "Masaüstünde aç",
     "desktop.download": "Masaüstü uygulamasını indir",
+    "desktop.openInApp": "Uygulamada aç",
+    "desktop.app": "Masaüstü uygulaması",
+    "desktop.appHint": "Voxly’nin Windows uygulamasında devam et. İlk girişi buradan onaylarsın.",
+    "desktop.prepareFailed": "Uygulamayı açmak için hazırlık yapılamadı. Tekrar dene.",
     "desktopUpdate.available": "Güncelleme mevcut",
     "desktopUpdate.downloading": "Güncelleme indiriliyor",
     "desktopUpdate.ready": "Güncelleme hazır",

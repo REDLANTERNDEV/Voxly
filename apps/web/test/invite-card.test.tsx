@@ -141,7 +141,8 @@ describe("invite card (ADR-0036)", () => {
     assert.match(screen, /createInviteLaunch\(inviteToken\)/);
     assert.match(screen, /desktopOpenLink\(window\.location\.origin,\s*false,\s*handoffId\)/);
     assert.match(screen, /fetchInviteLaunch\(handoffId\)/);
-    assert.match(screen, /\/Windows\/\.test\(navigator\.userAgent\)/);
+    // What counts as such a browser is covered in desktop-app-settings.test.tsx.
+    assert.match(screen, /!initialLaunchId && desktopAppMayBeInstalled\(\)/);
     // Most members use a browser and have no app: Join itself never tries one.
     assert.doesNotMatch(screen, /event\.kind === "join" && !event\.signedIn && handoffId/);
     assert.match(screen, /offersApp && step !== "link"|!offersApp \|\| step !== "link"/);

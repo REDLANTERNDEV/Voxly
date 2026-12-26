@@ -397,6 +397,13 @@ requirement.
   closes on a mousedown that reaches its backdrop. It answers Escape with
   `preventDefault`, so closing it leaves Settings open and the next Escape
   closes Settings.
+- Settings offers the desktop app twice: a labelled row at the foot of the
+  navigation, in reach from every section, and a card of its own above the
+  Devices list. Both share one `useDesktopLaunch`, so opening Settings prepares
+  one launch and shows one approval dialog. The navigation row appears only in a
+  Windows browser and leaves under 720px, where the navigation is a scrolling
+  strip; the card stays. Neither exists inside the desktop app. The buttons use
+  `aria-disabled`, not `disabled`, so focus can return to them.
 - The dialog previews the Profile on the left and lists every Server the
   Account belongs to on the right, each with its own nickname field whose
   placeholder is the account nickname. An emptied field saves as `null` and the

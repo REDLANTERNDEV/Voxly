@@ -150,7 +150,9 @@ signed-in browser, generate a code, enter it in the desktop interface, and
 approve the matching confirmation number.
 
 On the updated web interface, **Open in desktop** is available on the landing
-page and in Settings → Account. It requires the installed Windows shell. The
+page. Signed-in Settings calls it **Open in app**: a **Desktop app** card at the
+top of Account & devices, and in a Windows browser also the foot of the Settings
+navigation. It requires the installed Windows shell. The
 browser may ask permission to launch Voxly; if no handler is installed, stay in
 the browser and use the existing sign-in/Link code paths.
 

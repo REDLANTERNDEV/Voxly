@@ -29,3 +29,12 @@ export function desktopLaunchFromSearch(search: string): string | undefined {
   const values = new URLSearchParams(search).getAll("desktopLaunch");
   return values.length === 1 && desktopLaunchId(values[0]!) ? values[0] : undefined;
 }
+
+/**
+ * The desktop app runs on Windows only. Whether it is installed cannot be read
+ * from a page; trying it and hearing back from the server is how we find out.
+ */
+export function desktopAppMayBeInstalled() {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  return window.__VOXLY_DESKTOP_V1__?.version !== 1 && /Windows/.test(navigator.userAgent);
+}

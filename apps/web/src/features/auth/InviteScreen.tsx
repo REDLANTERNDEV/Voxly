@@ -11,7 +11,7 @@ import {
   previewInvite,
   type InviteReference
 } from "../../api.js";
-import { desktopOpenLink } from "../../lib/desktopLinks.js";
+import { desktopAppMayBeInstalled, desktopOpenLink } from "../../lib/desktopLinks.js";
 import { inviteAvailabilityCopy } from "../../app/presentation.js";
 import type { Translate } from "../../app/types.js";
 import { ArrowIcon } from "../../components/ui/Icons.js";
@@ -454,13 +454,4 @@ export function InviteServerSummary({
       </div>
     </div>
   );
-}
-
-/**
- * The desktop app runs on Windows only. Whether it is installed cannot be read
- * from a page; trying it and hearing back from the server is how we find out.
- */
-function desktopAppMayBeInstalled() {
-  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
-  return window.__VOXLY_DESKTOP_V1__?.version !== 1 && /Windows/.test(navigator.userAgent);
 }

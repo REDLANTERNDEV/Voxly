@@ -1357,6 +1357,12 @@ select {
   margin-top: 12px;
 }
 
+.desktop-app-mark {
+  background: var(--selected-fill);
+  border: 1px solid var(--selected-border);
+  border-radius: 10px;
+}
+
 .settings-account .device-row {
   background: color-mix(in oklab, var(--surface), var(--bg) 28%);
   border: 1px solid var(--border-soft);

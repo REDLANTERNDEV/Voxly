@@ -7099,6 +7099,31 @@ button.connection-signal:hover {
   margin-top: auto;
   padding-top: 24px;
 }
+/* The app and its one action, on one line: what it is, then the way in. */
+.settings-content .desktop-app-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.desktop-app-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.desktop-app-mark .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+.desktop-app-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.desktop-app-copy p {
+  margin: 0;
+}
 .settings-version-link {
   background: none;
   border: 0;
@@ -7293,6 +7318,30 @@ button.connection-signal:hover {
   }
   .settings-section-header h2 {
     font-size: 20px;
+  }
+}
+.settings-open-app {
+  display: grid;
+}
+.settings-open-app > .error-text {
+  /* Wraps to the navigation's width; a sentence must not widen the column. */
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px 10px 0;
+}
+@media (max-width: 720px) {
+  /* The navigation is a scrolling strip here; the card below still offers it. */
+  .settings-open-app {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .settings-content .desktop-app-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .desktop-app-card > .btn {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 430px) {
