@@ -480,7 +480,7 @@ export function createMusicResponder(options: MusicResponderOptions): MusicRespo
       if (full) return { ok: false, error: full };
     }
 
-    const resolved = await resolveDetails(options.environment, url);
+    const resolved = await resolveDetails(options.environment, url, log);
     if (!resolved.ok) {
       log(`could not resolve ${url}: ${resolved.error}`);
       return resolved;
@@ -510,7 +510,7 @@ export function createMusicResponder(options: MusicResponderOptions): MusicRespo
    * failed, and there is nothing here for a member to wait out.
    */
   async function runSearch(name: string): Promise<MusicCommandAck> {
-    const found = await searchSource(options.environment, name).catch((cause: unknown) => {
+    const found = await searchSource(options.environment, name, log).catch((cause: unknown) => {
       // Not the extractor's fault by default: a fault in this process would
       // otherwise send the member away to wait for a source that never refused
       // them.

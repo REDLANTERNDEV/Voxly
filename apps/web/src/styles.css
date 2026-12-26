@@ -188,10 +188,6 @@ h3 {
   color: var(--danger);
 }
 
-.btn-danger:hover {
-  background: var(--danger-soft);
-}
-
 .btn-ghost {
   background: transparent;
 }
@@ -4069,7 +4065,7 @@ button.connection-signal:hover {
   width: 24px;
 }
 
-/* Leave sits in the same row, so its icon takes the same box. */
+/* Leave is one of the call's buttons, so its icon takes the same box. */
 .dock-leave .ui-icon {
   height: 24px;
   width: 24px;
@@ -7382,7 +7378,7 @@ button.connection-signal:hover {
 
 .screen-connection-warning {
   position: relative;
-  color: var(--warning, #c58a20);
+  color: var(--warn);
 }
 .screen-connection-warning button {
   cursor: pointer;

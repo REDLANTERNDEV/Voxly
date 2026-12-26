@@ -77,6 +77,14 @@ describe("stream tile", () => {
     assert.doesNotMatch(html, /720p/);
   });
 
+  it("fits Retry in a small tile, and says there what it does by name", () => {
+    const failed = { connectionStatus: "failed", connectionWarning: true } as const;
+    const small = render(failed, { onRetry: () => {} });
+    assert.match(small, /<button class="stream-tile-notice is-action"[^>]*aria-label="Connection failed[^>]*>Retry</);
+    assert.doesNotMatch(small, /screen-connection-warning/, "a failed stream is not merely slow");
+    assert.match(render({ connectionWarning: true }), /screen-connection-warning/);
+  });
+
   it("shows a neutral tile for your own share from another Device", () => {
     const html = render({ ownerIsLocal: true, stream: null, height: undefined }, { watched: false });
     assert.match(html, /stream-unwatched-background/);

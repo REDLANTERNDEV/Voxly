@@ -5,7 +5,7 @@ import type { ShellActions, ShellModel } from "../../app/types.js";
 import { ChatIcon, ShieldIcon, TrashIcon, UserPlusIcon } from "../../components/ui/Icons.js";
 import { BrandLockup, NavLink } from "../../components/ui/Navigation.js";
 import { MemberRow } from "../../components/ui/Primitives.js";
-import { resolveServerTextRoom } from "../../lib/channelState.js";
+import { landingRoom } from "../../lib/serverChannels.js";
 import { CreateServerSection } from "./OwnerServerContext.js";
 import { OwnerAccountsSection, OwnerDeletionRequestsSection } from "./OwnerAccountSections.js";
 
@@ -51,13 +51,13 @@ export function OwnerPanel(props: OwnerPanelProps) {
   const [deletionRequestCount, setDeletionRequestCount] = useState(0);
   const isInstallationOwner = props.user.role === "owner";
 
-  const ownerTextRoom = resolveServerTextRoom(
-    [...props.rooms.text, ...props.rooms.voice],
-    props.activeServerId,
+  // A Server may hold only voice channels, and leaving has to work there too.
+  const exitRoom = landingRoom(
+    { rooms: [...props.rooms.text, ...props.rooms.voice] },
     props.roomHistory[props.activeServerId]?.text
   );
-  const ownerChatPath = ownerTextRoom
-    ? serverPath(props.activeServerId, "text", ownerTextRoom.id)
+  const ownerChatPath = exitRoom
+    ? serverPath(props.activeServerId, exitRoom.kind, exitRoom.id)
     : `/app/server/${encodeURIComponent(props.activeServerId)}/owner`;
 
   useEffect(() => {

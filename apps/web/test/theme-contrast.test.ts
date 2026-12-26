@@ -127,4 +127,57 @@ describe("theme contrast", () => {
     assert.notEqual(automaticDark, "");
     assert.deepEqual(declarations(automaticDark), declarations(explicitDark));
   });
+
+  it("writes on red in the theme's own colour, readable in both", () => {
+    const visual = readFileSync("src/visual-refresh.css", "utf8");
+    const luminance = (hex: string) => {
+      const [red, green, blue] = [1, 3, 5]
+        .map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+        .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const contrast = (one: string, other: string) => {
+      const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+      return (light + 0.05) / (dark + 0.05);
+    };
+    const { light, dark } = themeTokens(visual);
+
+    for (const tokens of [light, dark]) assert.ok(contrast(tokens.get("--danger")!, tokens.get("--danger-on")!) >= 4.5);
+    assert.ok(contrast(light.get("--live")!, "#ffffff") >= 4.5, "Leave is white on this in both themes");
+    const rules = [...visual.matchAll(/^\.btn-danger(?::hover:not\(:disabled\))?,\s*[^{]*\{[^}]*\}/gm)];
+    assert.equal(rules.length, 2, "the button at rest and under the pointer");
+    for (const [rule] of rules) assert.match(rule, /[^-]color: var\(--danger-on\);/);
+    assert.match(rules[0][0], /\.btn-danger:disabled:hover/, "a disabled one must not lose its red to `.btn:hover`");
+  });
+
+  it("redeclares in the call area every theme colour that what is drawn in it reads", () => {
+    const visual = readFileSync("src/visual-refresh.css", "utf8");
+    const { light, dark } = themeTokens(visual);
+    const scene = tokensIn(visual.match(/^\.call-scene \{\n[\s\S]*?^\}/m)?.[0] ?? "");
+    // The Music window is among them: fullscreen draws it inside the call area.
+    const drawnThere =
+      /\.(?:music|chat-dialog|call-bar|call-scene|voice-person|voice-stream|stream|stage|people|screen-connection|channel-category-chevron)\b/;
+    const read = new Set<string>();
+    for (const [, selector, body] of `${readFileSync("src/styles.css", "utf8")}\n${visual}`.matchAll(
+      /([^{}]+)\{([^{}]*)\}/g
+    )) {
+      if (!drawnThere.test(selector)) continue;
+      for (const [, token] of body.matchAll(/var\((--[\w-]+)/g)) read.add(token);
+    }
+
+    assert.ok(read.has("--surface-warm") && read.has("--rail-muted"), "this reads the rules it is about");
+    const missing = [...read].filter((token) => light.get(token) !== dark.get(token) && !scene.has(token));
+    assert.deepEqual(missing, []);
+  });
 });
+
+const tokensIn = (block: string) =>
+  new Map([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+
+/** The palette as each explicit theme sees it: the dark one starts from the light. */
+function themeTokens(visual: string) {
+  const blocks = (selector: RegExp) =>
+    new Map([...visual.matchAll(selector)].flatMap(([block]) => [...tokensIn(block)]));
+  const light = blocks(/^:root\s*\{[\s\S]*?^\}/gm);
+  return { light, dark: new Map([...light, ...blocks(/^:root\[data-theme="dark"\]\s*\{[\s\S]*?^\}/gm)]) };
+}

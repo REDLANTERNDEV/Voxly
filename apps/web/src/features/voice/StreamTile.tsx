@@ -106,12 +106,21 @@ export function StreamTile({
             )}
           </button>
           {failed && onRetry ? (
-            <button className="stream-tile-notice is-action" type="button" disabled={retryDisabled} onClick={onRetry}>
-              {t("voice.retry")}
+            <button
+              className="stream-tile-notice is-action"
+              type="button"
+              aria-label={t("voice.retry")}
+              title={t("voice.retry")}
+              disabled={retryDisabled}
+              onClick={onRetry}
+            >
+              {/* The sentence would cover the name and the badges of a small tile. */}
+              {t(enlarged ? "voice.retry" : "common.retry")}
             </button>
           ) : null}
           <div className="stream-tile-badges">
-            {source.connectionWarning ? <ScreenConnectionWarning t={t} /> : null}
+            {/* About a stream that is slow, which a failed one no longer is. */}
+            {source.connectionWarning && !failed ? <ScreenConnectionWarning t={t} /> : null}
             {source.height && !unwatched && !failed ? (
               <span
                 className="stream-tile-badge"

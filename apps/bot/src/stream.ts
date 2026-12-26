@@ -145,11 +145,14 @@ function extractorArguments(environment: BotEnvironment, url: string) {
     // A link may carry a playlist with it. Explicitly one video: queueing a
     // whole playlist is out of scope, and doing it by accident would be worse.
     "--no-playlist",
-    "--no-warnings",
     // The bot has no terminal, no cache directory it may write, and nothing to
     // gain from a partial file on a read-only filesystem.
     "--no-progress",
     "--no-cache-dir",
+    // YouTube sets JavaScript challenges, and yt-dlp enables only Deno unless
+    // told otherwise. The Node already running this process will do.
+    "--js-runtimes",
+    `node:${process.execPath}`,
     "--socket-timeout",
     "15",
     "-f",
@@ -190,7 +193,14 @@ export interface TrackFetchHandlers {
  * waiting on: it is what turns a pasted link into "that video is unavailable"
  * within a second or two, rather than into a room where nothing happens.
  */
-export async function resolveTrack(environment: BotEnvironment, url: string): Promise<TrackResult> {
+export async function resolveTrack(
+  environment: BotEnvironment,
+  url: string,
+  log: (message: string) => void = () => {}
+): Promise<TrackResult> {
+  // Warnings are kept, as in a search, and dropped only from a Track's audio. A
+  // challenge that could not be solved is one: the error after it says no more
+  // than that no format was found.
   const child = spawn(environment.extractorPath, ["--dump-single-json", ...extractorArguments(environment, url)], {
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -200,7 +210,10 @@ export async function resolveTrack(environment: BotEnvironment, url: string): Pr
   // refusing anything. Telling the member to try again in a few minutes would
   // send them to wait out something that will never change on its own.
   if (finished.spawnError) return { ok: false, error: "bot_failed" };
-  if (finished.code !== 0) return { ok: false, error: classifyExtractorFailure(finished.stderr) };
+  if (finished.code !== 0) {
+    logExtractorError(finished.stderr, log);
+    return { ok: false, error: classifyExtractorFailure(finished.stderr) };
+  }
   return parseTrackMetadata(finished.stdout);
 }
 
@@ -217,7 +230,11 @@ export async function resolveTrack(environment: BotEnvironment, url: string): Pr
  * The name never reaches a shell. It is one argument in a list, and the count
  * in front of it is derived from the shared bound rather than written here.
  */
-export async function searchTracks(environment: BotEnvironment, name: string): Promise<SearchResult> {
+export async function searchTracks(
+  environment: BotEnvironment,
+  name: string,
+  log: (message: string) => void = () => {}
+): Promise<SearchResult> {
   const child = spawn(environment.extractorPath, searchArguments(environment, name), {
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -227,7 +244,10 @@ export async function searchTracks(environment: BotEnvironment, name: string): P
   // Not `classifyExtractorFailure`: that answers "was it the video or the
   // extractor", and a search has no video to blame. Whatever went wrong here is
   // between the bot and the source, which is what `extractor_failed` says.
-  if (finished.code !== 0) return { ok: false, error: "extractor_failed" };
+  if (finished.code !== 0) {
+    logExtractorError(finished.stderr, log);
+    return { ok: false, error: "extractor_failed" };
+  }
   return parseSearchResults(finished.stdout);
 }
 
@@ -243,7 +263,6 @@ function searchArguments(environment: BotEnvironment, name: string) {
   return [
     "--dump-single-json",
     "--flat-playlist",
-    "--no-warnings",
     "--no-progress",
     "--no-cache-dir",
     "--socket-timeout",
@@ -278,9 +297,13 @@ export function fetchTrackAudio(environment: BotEnvironment, track: Track, handl
   const buffer = new TrackBuffer();
   const reader = new OggOpusReader();
 
-  const extractor = spawn(environment.extractorPath, ["-o", "-", ...extractorArguments(environment, track.url)], {
-    stdio: ["ignore", "pipe", "pipe"]
-  });
+  const extractor = spawn(
+    environment.extractorPath,
+    ["-o", "-", "--no-warnings", ...extractorArguments(environment, track.url)],
+    {
+      stdio: ["ignore", "pipe", "pipe"]
+    }
+  );
   const encoder = spawn(environment.encoderPath, encoderArguments, { stdio: ["pipe", "pipe", "pipe"] });
 
   // Both programs report their problems on stderr and then exit non-zero. The
@@ -453,6 +476,16 @@ function readStderr(child: ChildProcess & { stderr: Readable }, log: (line: stri
     partialLine = partialLine.slice(partialLine.lastIndexOf("\n") + 1);
   });
   return () => kept;
+}
+
+/**
+ * The source's own words, for the operator's log only. The member who asked is
+ * told one of two fixed reasons, and neither says what would fix it.
+ */
+function logExtractorError(stderr: string, log: (message: string) => void) {
+  for (const line of stderr.trim().split("\n").slice(-5)) {
+    if (line.trim()) log(`yt-dlp: ${line.trim()}`);
+  }
 }
 
 interface CollectedOutput {

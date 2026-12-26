@@ -294,12 +294,226 @@ async function checkMusicWindow() {
   assert.equal(await dialog.count(), 0, "the Music window came back with the next call");
   await page.context().close();
 }
+/** Closing gives focus back even when the button that opened it is gone or hidden. */
+async function checkMusicFocus(width, how, close, landsOn = ".music-button") {
+  const page = await open({ width, height: 800, query: "&dock&music&unconfirmed" });
+  await watch(page, "Alex");
+  if (how === "leaving fullscreen") await fullscreen(page, true);
+  await page.locator(".call-bar-controls .music-button").click();
+  await page.locator(".chat-dialog").waitFor();
+  await close(page);
+  await page.locator(".chat-dialog").waitFor({ state: "detached" });
+  await page
+    .waitForFunction(
+      (selector) => document.activeElement?.matches(selector) && document.activeElement.offsetWidth > 0,
+      landsOn
+    )
+    .catch(() => assert.fail(`${width}px: focus is lost after ${how}`));
+  await page.context().close();
+}
+const endStreamThenEscape = async (page) => {
+  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText === "End source").click());
+  await page.locator(".call-bar > .call-bar-controls").waitFor();
+  await page.keyboard.press("Escape");
+};
+const pressInPage = (page, name) =>
+  page.evaluate((text) => [...document.querySelectorAll("button")].find((b) => b.innerText === text).click(), name);
+/** Tabbing scrolls a control to the window's edge, where its ring still has to fit. */
+async function checkRingsAtTheEdge() {
+  const page = await open({ width: 320, height: 568, touch: true, query: "&dock&music" });
+  await watch(page, "Alex");
+  await page.locator(".call-bar-controls .music-button:visible, .dock-controls .music-button:visible").first().click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  await page.getByText("Results", { exact: true }).waitFor();
+  for (let step = 0; step < 12; step += 1) {
+    await page.keyboard.press("Tab");
+    const cut = await page.evaluate(() => {
+      const element = document.activeElement;
+      const frame = element.closest(".chat-dialog")?.getBoundingClientRect();
+      if (!frame) return "";
+      const box = element.getBoundingClientRect();
+      return box.top - frame.top < 4 || frame.bottom - box.bottom < 4 ? element.getAttribute("class") : "";
+    });
+    assert.equal(cut, "", "a focus ring is cut at the window's edge");
+  }
+  await page.context().close();
+}
+/** The answer to Add is on screen without scrolling, on a phone held sideways too. */
+async function checkReplyInView(width, height) {
+  const page = await open({ width, height, touch: true, query: "&dock&music&refuse&lang=tr" });
+  await watch(page, "Alex");
+  await page.locator(".call-bar-controls .music-button:visible, .dock-controls .music-button:visible").first().click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  const reply = page.locator(".music-reply.error-text");
+  await reply.waitFor();
+  const below = await reply.evaluate(
+    (element) => element.getBoundingClientRect().bottom - element.closest(".chat-dialog").getBoundingClientRect().bottom
+  );
+  assert(below < 0, `${width}x${height}: the refusal starts ${Math.round(below)}px below the window's edge`);
+  await page.context().close();
+}
+/** A refusal that arrives after the window was closed is still said. */
+async function checkLateRefusal() {
+  const page = await open({ width: 1280, height: 800, query: "&dock&music&refuse" });
+  await watch(page, "Alex");
+  await page.locator(".dock-controls .music-button").click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  await page.locator(".chat-dialog").getByRole("button", { name: "Close" }).click();
+  await page.locator("output", { hasText: "That video will not play" }).waitFor();
+  // Opened again before the answer came, the window says it itself.
+  await page.locator(".dock-controls .music-button").click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  await page.locator(".chat-dialog").getByRole("button", { name: "Close" }).click();
+  await page.locator(".chat-dialog").waitFor({ state: "detached" });
+  await page.locator(".dock-controls .music-button").click();
+  await page.locator(".chat-dialog .music-reply", { hasText: "That video will not play" }).waitFor();
+  await page.context().close();
+}
+/** Fullscreen covers the notifications, so the picture carries the refusal for as long. */
+async function checkRefusalInFullscreen(width, height, touch) {
+  const page = await open({ width, height, touch, query: "&dock&music&refuse&lang=tr&theme=light" });
+  await watch(page, "Alex");
+  await fullscreen(page, true);
+  await page.locator(".call-bar-controls .music-button").click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  await page.keyboard.press("Enter");
+  await page.locator(".chat-dialog").getByRole("button", { name: "Kapat" }).click();
+  const line = page.locator(".voice-stage-status", { hasText: "Müzik: Bu video çalınamıyor" });
+  await line.waitFor();
+  const covered = await line.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    if (box.left < 0 || box.right > innerWidth || box.top < 0) return "it leaves the screen";
+    const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (over !== element) return `${over?.className} is over it`;
+    // The picture is a button of its own, and the refusal is meant to be over that one.
+    const hit = [
+      ...document.querySelectorAll(".call-scene button:not(.voice-stream-watch), .call-scene .stream-tile-badge")
+    ].find((other) => {
+      const { left, right, top, bottom, width } = other.getBoundingClientRect();
+      return width && left < box.right && right > box.left && top < box.bottom && bottom > box.top;
+    });
+    return hit ? `it covers ${hit.getAttribute("aria-label") ?? hit.textContent}` : "";
+  });
+  assert.equal(covered, "", `${width}px: the refusal in fullscreen`);
+  await line.waitFor({ state: "detached" });
+  await page.context().close();
+}
+/** The call area is dark in both themes, and so is a window opened over a fullscreen picture. */
+async function checkThemeInCall() {
+  const colours = async (theme) => {
+    const page = await open({ width: 1280, height: 800, query: `&dock&music&theme=${theme}` });
+    await watch(page, "Alex");
+    await fullscreen(page, true);
+    await page.locator(".call-bar-controls .music-button").click();
+    await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+    await page.keyboard.press("Enter");
+    await page.getByText("Results", { exact: true }).waitFor();
+    // Every transition, from the pointer or from focus, has to be over.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+    const seen = await page.locator(".call-scene").evaluate((scene) =>
+      [...scene.querySelectorAll("*")]
+        .filter((element) => element.getClientRects().length)
+        .map((element) => {
+          const style = getComputedStyle(element);
+          const name = `${element.tagName}.${element.getAttribute("class") ?? ""}`;
+          return [name, style.color, style.backgroundColor, style.backgroundImage, style.borderTopColor].join(" ");
+        })
+    );
+    await page.context().close();
+    return seen;
+  };
+  const [dark, light] = await Promise.all([colours("dark"), colours("light")]);
+  assert.deepEqual(light, dark, "the light theme shows through in the call area");
+}
+/** Nothing between a control and the window may cut the sides off its focus ring. */
+async function checkMusicRings(width) {
+  const page = await open({ width, height: 800, query: "&dock&music" });
+  await watch(page, "Alex");
+  await page.locator(".dock-controls .music-button").click();
+  await page.locator(".chat-dialog").getByRole("textbox").fill("harbour");
+  const cut = await page.locator(".chat-dialog").evaluate(
+    (dialog) =>
+      [...dialog.querySelectorAll("button:not(:disabled), input, summary")].filter((control) => {
+        control.focus({ focusVisible: true });
+        const style = getComputedStyle(control);
+        const reach =
+          style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const box = control.getBoundingClientRect();
+        for (let parent = control.parentElement; dialog.contains(parent); parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowX === "visible") continue;
+          const edge = parent.getBoundingClientRect();
+          if (box.left - reach < edge.left || box.right + reach > edge.right) return true;
+        }
+        return false;
+      }).length
+  );
+  assert.equal(cut, 0, `${width}px: ${cut} focus rings are cut`);
+  assert(
+    await page.locator(".chat-dialog").evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth),
+    `${width}px: the Music window scrolls sideways`
+  );
+  await page.context().close();
+}
+/** Turkish "Sıradaki" is longer than "Up next", and must not run into the title. */
+async function checkQueueLabels(width) {
+  for (const lang of ["en", "tr"]) {
+    const page = await open({ width, height: 800, query: `&dock&music&lang=${lang}` });
+    await page.locator('.voice-stream-watch[aria-label$="— Alex"]').click();
+    await page.locator(".dock-controls .music-button").click();
+    const rows = await page.locator(".music-queue-row").evaluateAll((items) =>
+      items.map((row) => {
+        const range = document.createRange();
+        range.selectNodeContents(row.querySelector(".music-queue-position"));
+        const label = range.getBoundingClientRect();
+        const title = row.querySelector(".music-queue-copy").getBoundingClientRect();
+        return {
+          inside: label.left >= row.getBoundingClientRect().left,
+          gap: title.left - label.right,
+          title: title.left
+        };
+      })
+    );
+    assert.equal(rows.length, 2);
+    for (const row of rows) assert(row.inside && row.gap >= 4, `${width}px ${lang}: ${JSON.stringify(row)}`);
+    assert.equal(rows[0].title, rows[1].title, `${width}px ${lang}: titles do not line up`);
+    await page.context().close();
+  }
+}
 async function checkRetryTarget() {
   const page = await open({ width: 390, height: 844, touch: true, query: "&playback=failed" });
   await watch(page, "Alex");
   const box = await page.locator(".stream-tile-notice.is-action").boundingBox();
   assert(box.height >= 44, `Retry is ${box.height}px tall`);
   await page.context().close();
+  // A keyboard leaves its ring over the whole tile, and Retry is still what is pressed.
+  for (const [width, lang] of [
+    [320, "tr"],
+    [390, "tr"],
+    [1280, "en"]
+  ]) {
+    const small = await open({ width, height: 568, touch: width < 900, query: `&playback=failed&lang=${lang}` });
+    await watch(small, "Alex");
+    await small.locator(`${enlarged} .voice-stream-watch`).press("Enter");
+    await small.locator(enlarged).waitFor({ state: "detached" });
+    const retry = small.locator(".stream-tile-notice.is-action");
+    await retry.scrollIntoViewIfNeeded();
+    const over = await retry.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const { left, right, top, bottom, height } = text.getBoundingClientRect();
+      if (height > 24) return "it wraps";
+      const hit = [left + 1, (left + right) / 2, right - 1]
+        .map((x) => document.elementFromPoint(x, (top + bottom) / 2))
+        .find((found) => found !== element);
+      return hit ? hit.outerHTML.slice(0, 80) : "";
+    });
+    assert.equal(over, "", `${width}px: Retry's text is not clear`);
+    await small.context().close();
+  }
 }
 const sizes = [
   [320, 568, true],
@@ -337,6 +551,33 @@ const queue = [
   () => checkHidePeople(1366, 768, false, true),
   () => checkHidePeople(390, 844, true, false),
   checkMusicWindow,
+  () => checkMusicFocus(1280, "the stream ends", endStreamThenEscape),
+  () => checkMusicFocus(800, "leaving fullscreen", (page) => page.evaluate(() => document.exitFullscreen())),
+  () => checkMusicFocus(1280, "leaving fullscreen", (page) => page.evaluate(() => document.exitFullscreen())),
+  () => checkMusicFocus(1280, "the call ends", (page) => pressInPage(page, "Leave room"), ".dock-controls button"),
+  () =>
+    checkMusicFocus(
+      1280,
+      "the call is no longer confirmed",
+      async (page) => {
+        await pressInPage(page, "Toggle connection");
+        await page.locator(".music-button:enabled").first().waitFor({ state: "detached" });
+        await page.keyboard.press("Escape");
+      },
+      ".dock-controls button, .call-bar-controls button"
+    ),
+  checkRingsAtTheEdge,
+  () => checkReplyInView(844, 390),
+  () => checkReplyInView(667, 375),
+  () => checkReplyInView(320, 568),
+  checkLateRefusal,
+  () => checkRefusalInFullscreen(1280, 800, false),
+  () => checkRefusalInFullscreen(320, 568, true),
+  checkThemeInCall,
+  () => checkMusicRings(320),
+  () => checkMusicRings(1280),
+  () => checkQueueLabels(320),
+  () => checkQueueLabels(1280),
   checkRetryTarget,
   checkWithoutFullscreen,
   checkLeaveHover

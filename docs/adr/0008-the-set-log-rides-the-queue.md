@@ -152,12 +152,13 @@ order, and a sentence stitched together in markup would have to.
 
 The log is the final block in the Music panel, below the transport controls.
 
-Everything in this panel grows the page, because the call surface is the sole
-scroll owner. The Queue grows when a member adds something; the log grows on
-**every** press anyone in the room makes, including a pause that changes nothing
-else on the page. Anything above it therefore drifts down while somebody else
-acts — so the thing that grows goes last, and every control's position stays a
-function of the Queue alone.
+Everything in this panel grows the Music window, because the window is the only
+scroll region around it. (When this was written the panel sat on the call
+surface and grew the page; the reasoning is the same.) The Queue grows when a
+member adds something; the log grows on **every** press anyone in the room
+makes, including a pause that changes nothing else in the window. Anything above
+it therefore drifts down while somebody else acts — so the thing that grows goes
+last, and every control's position stays a function of the Queue alone.
 
 It is not a live region. The panel has one, it belongs to the member waiting for
 an answer to their own press, and a second one announcing every other member's

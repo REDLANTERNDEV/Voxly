@@ -492,8 +492,12 @@ before changing the Dockerfile's `bot` stage or the `bot` service.
   installed at `VOXLY_YTDLP_VERSION`, passed through from Compose so an operator
   can raise it without editing the repository; ffmpeg comes from the
   distribution, fixed by the base image tag. The build then runs `yt-dlp
---version` and greps `ffmpeg -encoders` for `libopus`, because an encoder
-  without it fails at the first Track rather than at start-up.
+--version`, imports `yt_dlp_ejs`, and greps `ffmpeg -encoders` for `libopus`,
+  because a missing one fails at the first Track rather than at start-up.
+- **yt-dlp needs two companions to be let in by YouTube:** the `yt-dlp-ejs`
+  package, from the `default` extra, and a JavaScript runtime, which is the
+  bot's own Node passed as `--js-runtimes`. Dropping either fails as "YouTube is
+  refusing the Music bot", not as a missing dependency.
 - **Nothing updates itself.** The read-only root is not relaxed so that yt-dlp
   can fetch its own new version, and a Compose change that makes the bot's
   filesystem writable to work around a fetch problem is fixing the wrong thing.

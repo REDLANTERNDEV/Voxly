@@ -13,7 +13,6 @@ import {
 import {
   isSendableInput,
   musicBotIn,
-  musicErrorKey,
   musicQueueFor,
   musicQueueRows,
   musicRestingKey,
@@ -62,6 +61,8 @@ export function MusicPanel({
   queues,
   roomId,
   connected,
+  refusal,
+  onClearRefusal,
   onMusicControl,
   t
 }: {
@@ -69,6 +70,9 @@ export function MusicPanel({
   queues: Record<string, MusicQueueState>;
   roomId: string | null;
   connected: boolean;
+  /** Why the last request was turned down. The window's, because it can arrive after this panel is gone. */
+  refusal: string;
+  onClearRefusal: () => void;
   onMusicControl: (roomId: string, command: MusicCommand) => Promise<MusicControlAck>;
   t: Translate;
 }) {
@@ -79,7 +83,6 @@ export function MusicPanel({
    * and it is gone the moment one of them is chosen.
    */
   const [results, setResults] = useState<MusicSearchResult[]>([]);
-  const [refusal, setRefusal] = useState("");
   const [accepted, setAccepted] = useState("");
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -117,7 +120,6 @@ export function MusicPanel({
     if (!roomId) return;
     droppedFocus.current = closesWhatWasPressed || command.kind === "skip" || command.kind === "remove";
     setPending(true);
-    setRefusal("");
     setAccepted("");
     const response = await onMusicControl(roomId, command);
     setPending(false);
@@ -125,7 +127,6 @@ export function MusicPanel({
       // Nothing was taken away, so nothing lost focus and a later change to the
       // Queue — somebody else's — must not be mistaken for this press.
       droppedFocus.current = false;
-      setRefusal(t(musicErrorKey(response.error)));
       return;
     }
     // A typed name that found Results. Nothing was queued and nothing is
@@ -317,7 +318,7 @@ export function MusicPanel({
             // neither the list nor the sentence that pointed at it.
             setResults([]);
             setAccepted("");
-            setRefusal("");
+            onClearRefusal();
           }}
           placeholder={t("music.inputPlaceholder")}
           type="text"
@@ -433,10 +434,10 @@ export function MusicPanel({
           )}
         </details>
       ) : null}
-      {/* Last on the page, because it is the part that grows. The Queue grows
+      {/* Last in the window, because it is the part that grows. The Queue grows
           when somebody adds; this grows on every press anyone in the room
           makes, including a pause that changes nothing else here — so anything
-          above it would drift down the page under a member who was reaching
+          above it would drift down the window under a member who was reaching
           for it. Not a live region either: the panel has one, and it belongs to
           the member waiting for an answer to their own press. */}
       {logRows.length > 0 ? (

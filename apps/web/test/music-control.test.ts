@@ -1108,7 +1108,18 @@ describe("the control's placement", () => {
 
     assert.match(onChange, /setResults\(\s*\[\]\s*\);/);
     assert.match(onChange, /setAccepted\(\s*""\s*\);/);
-    assert.match(onChange, /setRefusal\(\s*""\s*\);/);
+    assert.match(onChange, /onClearRefusal\(\);/);
+  });
+
+  it("holds the refusal in the window, so it outlives the panel that asked", () => {
+    assert.doesNotMatch(musicPanel, /useState[^;]*refusal/i);
+    assert.match(musicWindow, /setLastRefusal\(\{ roomId, messageKey \}\);/);
+    assert.match(musicWindow, /refusal=\{refusal \? t\(refusal\) : ""\}/);
+  });
+
+  it("says a missed refusal over a fullscreen picture, which covers the notifications", () => {
+    assert.match(voiceRoom, /scene\.fullscreen && missedRefusal/);
+    assert.match(voiceRoom, /const sceneStatus = \[coveredError, coveredRefusal, stageStatus\]/);
   });
 
   it("marks the head of the Queue instead of describing it", () => {

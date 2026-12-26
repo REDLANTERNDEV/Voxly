@@ -1,15 +1,15 @@
 import type { VisualTarget } from "@voxly/shared";
 import type { TranslationKey } from "../../lib/i18n.js";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { initial, presenceFromUser } from "../../app/presentation.js";
 import type { LiveWatchRequest, ShellActions, ShellModel, VoiceChromeModel } from "../../app/types.js";
-import { ChevronIcon, UsersIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { isViewingOwnCall } from "../../lib/viewedCall.js";
 import { connectionStatusFor } from "../../lib/voiceNegotiation.js";
 import { visualTargetKey } from "../../lib/voiceResume.js";
 import { participantsForViewedRoom, remoteStreamKey } from "../../lib/voiceStreams.js";
 import { CallControls, type CallControlsProps } from "../../components/shell/CallControls.js";
+import { MusicWindowContext } from "../../components/shell/MusicWindow.js";
 import { StageMemberActions } from "../../components/shell/StageMemberActions.js";
 import { countPeople } from "../../lib/memberDirectory.js";
 import { stageClickAction, stageTileSelection } from "./stageTileSelection.js";
@@ -17,7 +17,7 @@ import { StreamTile } from "./StreamTile.js";
 import { useCallScene } from "./useCallScene.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { DEFAULT_VOLUME_PERCENT } from "../../lib/voiceVolume.js";
-import { RemoteAudio, RemoteVideo, VoiceStatusBadges, type StageSource } from "./VoicePresentation.js";
+import { PeopleToggle, RemoteAudio, RemoteVideo, VoiceStatusBadges, type StageSource } from "./VoicePresentation.js";
 
 type VoiceRoomProps = Pick<
   ShellModel,
@@ -178,8 +178,11 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     scene.fullscreen && props.voiceError && props.voiceErrorRevision !== seenErrorRevision.current
       ? props.t(props.voiceError as TranslationKey)
       : "";
-  // Both, so an older stage message cannot hide a microphone that just failed.
-  const sceneStatus = [coveredError, stageStatus].filter(Boolean).join(" ");
+  const missedRefusal = useContext(MusicWindowContext)?.missedRefusal;
+  const coveredRefusal =
+    scene.fullscreen && missedRefusal ? `${props.t("music.title")}: ${props.t(missedRefusal)}` : "";
+  // All of them, so an older stage message cannot hide a microphone that just failed.
+  const sceneStatus = [coveredError, coveredRefusal, stageStatus].filter(Boolean).join(" ");
   const hasVoiceActivity = Boolean(props.activeVoiceRoomId || snapshotMembers.length > 0);
 
   const selectionGeneration = useRef(0);
@@ -445,23 +448,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
       <CallControls {...props} />
     </div>
   ) : null;
-  // Hiding takes the whole row, so a stream that is in it is named here.
-  const hiddenStream = peopleHidden && hasOtherStreams;
-  const peopleLabel = props.t(peopleHidden ? "voice.showPeople" : "voice.hidePeople");
-  const peopleToggle = (
-    <button
-      className="people-toggle"
-      type="button"
-      aria-label={hiddenStream ? `${peopleLabel}, ${props.t("common.live")}` : peopleLabel}
-      title={peopleLabel}
-      onClick={togglePeople}
-    >
-      <ChevronIcon direction={peopleHidden ? "up" : "down"} />
-      <UsersIcon />
-      <span>{connectedCount}</span>
-      {hiddenStream ? <span className="stream-tile-badge is-live">{props.t("common.live")}</span> : null}
-    </button>
-  );
   const renderStream = (source: StageSource) => {
     const selected = selectedKeys.has(source.key);
     const enlarged = source.key === focusedSource?.key;
@@ -506,7 +492,15 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
           onToggleFullscreen={scene.toggleFullscreen}
           t={props.t}
         />
-        {enlarged ? peopleToggle : null}
+        {enlarged ? (
+          <PeopleToggle
+            hidden={peopleHidden}
+            streamInRow={hasOtherStreams}
+            count={connectedCount}
+            onToggle={togglePeople}
+            t={props.t}
+          />
+        ) : null}
       </li>
     );
   };

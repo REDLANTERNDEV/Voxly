@@ -20,7 +20,9 @@ scripts/desktop-ux/call-scene-check.mjs` from `apps/web`, with
 `VOXLY_TEST_BROWSER_PATH` naming a browser if the bundled one is missing. In a
 crowded room (`crowd`) it checks that tiles keep their parts apart from 320 to
 1920 pixels, that stopping one stream leaves another enlarged, and that
-focus survives fullscreen.
+focus survives fullscreen. It also checks that closing the Music window never
+loses focus, that the light theme does not show through in the call area, and
+that Queue labels fit in both languages.
 
 Account fixtures are at `/implementation.html?screen=invite` (also
 `owner-claim`, `access-claim`, `link`, `recover`, `approval`). Use `lang=tr`,

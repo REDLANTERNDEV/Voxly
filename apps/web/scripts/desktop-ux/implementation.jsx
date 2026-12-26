@@ -123,6 +123,7 @@ function Check() {
   const [memberMenu, setMemberMenu] = useState(null);
   const [offline, setOffline] = useState(false);
   const [errorRevision, setErrorRevision] = useState(0);
+  const [missedRefusal, setMissedRefusal] = useState("");
   const [stream] = useState(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
@@ -243,7 +244,9 @@ function Check() {
     onRequestNickname: () => {},
     onRequestMemberAction: () => {}
   };
-  const voiceSnapshots = { voice: { roomId: room.id, viewerInVoiceRoom: joined, members } };
+  const voiceSnapshots = {
+    voice: { roomId: room.id, viewerInVoiceRoom: joined && !(offline && params.has("unconfirmed")), members }
+  };
   // `music` brings the bot, with one Track playing and one waiting.
   const musicQueues = params.has("music")
     ? {
@@ -281,7 +284,7 @@ function Check() {
         Toggle connection
       </button>
       <output>
-        {joined ? "Joined" : "Outside"} · subscriptions: {targets.length}
+        {joined ? "Joined" : "Outside"} · subscriptions: {targets.length} {missedRefusal}
       </output>
     </div>
   );
@@ -355,7 +358,12 @@ function Check() {
         musicQueues={musicQueues}
         socketState="live"
         user={user}
-        onMusicControl={async () => ({ ok: true, kind: "results", results })}
+        onMusicControl={async () => {
+          if (!params.has("refuse")) return { ok: true, kind: "results", results };
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          return { ok: false, error: "track_unavailable" };
+        }}
+        onMissedRefusal={(key) => setMissedRefusal(t(key))}
         t={t}
       >
         {params.has("dock") ? (

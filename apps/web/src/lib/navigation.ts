@@ -1,4 +1,5 @@
 import type { RoomSummary } from "@voxly/shared";
+import { landingRoom } from "./serverChannels.js";
 
 export interface InitialRouteInput {
   isAuthenticated: boolean;
@@ -20,8 +21,8 @@ export type PathRoute =
 
 export const defaultServerId = "the-basement";
 
-export function firstServerRoomPath(serverId: string, rooms: RoomSummary[]) {
-  const target = rooms.find((room) => room.kind === "text") ?? rooms[0];
+export function firstServerRoomPath(serverId: string, rooms: RoomSummary[], rememberedTextRoomId?: string) {
+  const target = landingRoom({ rooms }, rememberedTextRoomId);
   return target ? `/app/server/${encodeURIComponent(serverId)}/${target.kind}/${encodeURIComponent(target.id)}` : "/";
 }
 

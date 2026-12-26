@@ -83,9 +83,11 @@ The bot plays audio from YouTube. It fetches with **yt-dlp** and encodes with
 **ffmpeg** — ordinary programs rather than npm packages, so `npm install` does
 not bring them. The bot image installs both at fixed versions, so there is
 nothing to install for the Compose deployment below; a bot you run some other
-way needs both on its `PATH`, and the ffmpeg build needs `libopus`, because one
-without it cannot encode anything. No API key is required or used, by the bot or
-by you.
+way needs both on its `PATH`. yt-dlp has to be 2025.11.12 or newer and installed
+with its challenge solver, as `pip install "yt-dlp[default]"` does, because an
+older one refuses the option the bot starts it with. The ffmpeg build needs
+`libopus`, because one without it cannot encode anything. No API key is required
+or used, by the bot or by you.
 
 The bot is its own Compose service, built from its own image, and it is off
 until you ask for it. Set the token above, then turn it on in `.env`:
@@ -120,6 +122,13 @@ docker compose restart bot
 docker compose logs -f bot
 ```
 
+When you update Voxly, look at two lines your `.env` may still carry from an
+earlier release, because a value there wins over the new default. Set
+`VOXLY_BOT_MEMORY_LIMIT` to at least `512m`: older examples shipped `320m`, which
+leaves little room for the JavaScript solver yt-dlp now runs. And delete
+`VOXLY_YTDLP_VERSION`, or raise it, so that the image is not built with the older
+yt-dlp it names.
+
 To stop running the bot, remove `COMPOSE_PROFILES=music` and run
 `docker compose up -d --remove-orphans`. The accounts go back to appearing
 offline; nothing else changes.
@@ -144,15 +153,16 @@ environment of a bot you start yourself:
 | `VOXLY_FFMPEG_PATH`  | `ffmpeg`            | Where ffmpeg is, if it is not on `PATH`         |
 | `VOXLY_YTDLP_CLIENT` | yt-dlp's own choice | Which upstream client yt-dlp presents itself as |
 
-Once it is running, anyone in a voice channel gets a Music panel there. Paste a
-YouTube link and the bot joins that channel and plays it for everyone in it; its
-row lights while it plays, the same as anyone speaking. Only someone already in
+Once it is running, anyone in a voice channel gets a Music button among the call
+controls, which opens the Music window. Paste a YouTube link and the bot joins
+that channel and plays it for everyone in it; its row lights while it plays, the
+same as anyone speaking. Only someone already in
 the channel can ask for music, and the bot will not play in the AFK channel. A
 link it cannot play — a playlist, a live stream, a video that is private,
 deleted or blocked where your server is — says so rather than doing nothing.
 Videos longer than two hours are refused too: the bot keeps the whole Track it
 is playing in memory, and one process serves every server, so length is what
-keeps it inside its default 320 MB limit. If you raise `VOXLY_BOT_MEMORY_LIMIT`,
+keeps it inside its default 512 MB limit. If you raise `VOXLY_BOT_MEMORY_LIMIT`,
 the two-hour bound still applies; it is set in `musicTrackMaxSeconds`.
 
 The bot leaves a channel by itself five minutes after the last person leaves it,
@@ -170,7 +180,9 @@ there asked for it or throw away the queue it was playing from.
 **Expect this to break occasionally.** YouTube changes how it serves video
 several times a year, and yt-dlp stops working until it catches up. Fixes
 usually arrive in its nightly releases within days, so the repair is to update
-yt-dlp and restart the bot. `VOXLY_YTDLP_CLIENT` sometimes works around it
+yt-dlp and restart the bot. The bot's log carries yt-dlp's own reason for each
+refusal; a line about confirming you are not a bot means YouTube distrusts your
+server's address, which a newer version may not cure. `VOXLY_YTDLP_CLIENT` sometimes works around it
 sooner — yt-dlp's own documentation lists the client names it accepts. Nothing
 else in Voxly is affected while music is broken: chat, voice and screen sharing
 carry on.
@@ -180,7 +192,7 @@ release raises the pin for you; when you would rather not wait for one, name the
 version yourself in `.env` and rebuild that one service:
 
 ```dotenv
-VOXLY_YTDLP_VERSION=2026.08.19
+VOXLY_YTDLP_VERSION=2026.12.12
 ```
 
 ```sh

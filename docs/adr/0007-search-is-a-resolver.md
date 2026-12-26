@@ -184,7 +184,7 @@ several times over: somebody else's strings, arriving unbidden, on their way to
 a browser.
 
 Five rather than ten because the panel owns no scroll region (`apps/web/AGENTS.md`),
-so the list grows the page and sits above the Queue. Five is enough to show that
+so the list grows the Music window and sits above the Queue. Five is enough to show that
 the top hit is a cover or an hour-long mix, which is the whole reason a list is
 offered rather than the closest Result being queued outright.
 

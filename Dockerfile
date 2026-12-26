@@ -68,7 +68,7 @@ WORKDIR /app
 # serves video several times a year and the repair is to raise this and rebuild;
 # Compose passes it through from the environment so an operator can do that
 # without waiting for a Voxly release. ADR-0004, ADR-0012.
-ARG VOXLY_YTDLP_VERSION=2026.08.19
+ARG VOXLY_YTDLP_VERSION=2026.12.12
 
 ENV NODE_ENV=production
 
@@ -77,18 +77,23 @@ ENV NODE_ENV=production
 # exact pin here would turn a security rebuild into a build that cannot resolve
 # its own package. The base image tag is what fixes the version set.
 #
+# The `default` extra is what brings yt-dlp-ejs, the scripts that answer the
+# JavaScript challenges YouTube sets. The bot runs them on this image's own Node.
+# Without either half yt-dlp still installs and starts, and YouTube refuses it.
+#
 # pip goes again once yt-dlp is installed. Nothing at runtime may install
 # anything, and the read-only filesystem is not the only reason to say so.
 #
-# The two checks at the end are what make a broken image a failed build rather
+# The checks at the end are what make a broken image a failed build rather
 # than a room where a Track resolves and then never plays: an ffmpeg without
 # libopus cannot encode anything the mesh can carry, and it fails at the first
 # Track rather than at start-up, where nobody is looking. They run after the
 # prune so that they also answer for it.
 RUN apk add --no-cache ffmpeg python3 py3-pip \
-  && pip install --no-cache-dir --break-system-packages "yt-dlp==${VOXLY_YTDLP_VERSION}" \
+  && pip install --no-cache-dir --break-system-packages "yt-dlp[default]==${VOXLY_YTDLP_VERSION}" \
   && apk del py3-pip \
-  && yt-dlp --version \
+  && yt-dlp --js-runtimes node --version \
+  && python3 -c "import yt_dlp_ejs" \
   && ffmpeg -hide_banner -encoders | grep -q libopus \
   && addgroup -S voxly \
   && adduser -S -G voxly voxly

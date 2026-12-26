@@ -82,7 +82,7 @@ services:
       args:
         # Raising this and rebuilding is the whole repair when YouTube changes
         # how it serves video. See docs/self-hosting.md.
-        VOXLY_YTDLP_VERSION: ${VOXLY_YTDLP_VERSION:-2026.08.19}
+        VOXLY_YTDLP_VERSION: ${VOXLY_YTDLP_VERSION:-2026.12.12}
     restart: unless-stopped
     # Two subprocesses per Track, killed mid-sentence by every skip. Without an
     # init the bot accumulates zombies for the lifetime of the container.
@@ -112,7 +112,7 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
-    mem_limit: ${VOXLY_BOT_MEMORY_LIMIT:-320m}
+    mem_limit: ${VOXLY_BOT_MEMORY_LIMIT:-512m}
     mem_reservation: ${VOXLY_BOT_MEMORY_RESERVATION:-128m}
 
 networks:

@@ -320,9 +320,12 @@ const unavailablePhrases = [
   "not made this video available in your country"
 ];
 
-/** Which of the two the extractor's own output blames. */
+/**
+ * Which of the two the extractor's own output blames. Its warnings are left out:
+ * they are about what it tried on the way, not about why it stopped.
+ */
 export function classifyExtractorFailure(stderr: string): "track_unavailable" | "extractor_failed" {
-  const text = stderr.toLowerCase();
+  const text = stderr.replace(/^WARNING:.*$/gm, "").toLowerCase();
   return unavailablePhrases.some((phrase) => text.includes(phrase)) ? "track_unavailable" : "extractor_failed";
 }
 

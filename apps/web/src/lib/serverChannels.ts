@@ -63,9 +63,10 @@ export function forgetChannels(current: ChannelsByServer, serverId: string): Cha
 /**
  * The channel a switch to a Server opens: the text channel last read there,
  * else its first text channel, else its first channel of any kind. One choice
- * shared by the click and by the history fetched ahead of it.
+ * shared by the click, by the history fetched ahead of it, and by leaving the
+ * owner panel.
  */
-export function landingRoom(channels: ServerChannels, rememberedTextRoomId: string | undefined) {
+export function landingRoom(channels: Pick<ServerChannels, "rooms">, rememberedTextRoomId: string | undefined) {
   const text = channels.rooms.filter((room) => room.kind === "text");
   return text.find((room) => room.id === rememberedTextRoomId) ?? text[0] ?? channels.rooms[0];
 }

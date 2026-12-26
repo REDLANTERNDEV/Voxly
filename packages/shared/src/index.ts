@@ -729,7 +729,7 @@ export const musicTitleMaxLength = 200;
  * The longest Track the bot will play, in seconds. The bot keeps every encoded
  * frame of the Track that is playing, in one process that serves every server,
  * so length is a memory bound rather than a taste: two hours is about 120 MB of
- * buffered audio against the bot container's default 320 MB limit.
+ * buffered audio against the bot container's default 512 MB limit.
  */
 export const musicTrackMaxSeconds = 2 * 60 * 60;
 
@@ -832,7 +832,7 @@ export const musicIdentifierMaxLength = 64;
  * bounded because it is broadcast whole on every change, and the log rides the
  * same payload — but a Queue shrinks as Tracks play out and a log only ever
  * grows. Twenty rather than a hundred because the panel owns no scroll region,
- * so every line grows the page for people who are not reading it, and because
+ * so every line grows the window for people who are not reading it, and because
  * of what the log is *for*: it explains a silence that has just happened. The
  * line that answers "why did the music change" is one of the last few, and a
  * Set log long enough to need scrolling has stopped answering that question.

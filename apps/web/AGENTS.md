@@ -123,8 +123,8 @@ requirement.
 - Derive visible rooms, the current route room, history requests, and fallback
   navigation only from rooms belonging to the active server. A stale room list
   from the previously selected server must render no channel or message while
-  the next server loads. Owner-panel navigation returns to that server's
-  remembered text room or its first text room, never a hard-coded room ID.
+  the next server loads. Owner-panel navigation and the phone's logo open
+  what `landingRoom` picks for that server, never a hard-coded room ID.
 - Every Server's channel list is kept in memory (`lib/serverChannels.ts`),
   tagged with the Account that loaded it, so a switch draws from memory on the
   click and refreshes behind it. A list younger than `freshChannelsMs` is not
@@ -441,7 +441,9 @@ requirement.
   (decision 16): an installation overview (creating a Server), `Deletion
 requests` and `Accounts`, under one `Installation` heading, with a label
   saying it covers every Server and no Target server picker. Only the
-  Installation owner opens it; the account card offers it to them alone. An Account's details show the Invite each Membership
+  Installation owner opens it; the account card offers it to them alone. Its
+  `Back to chat` button and logo open what `landingRoom` picks, so they also
+  work in a Server with only voice channels. An Account's details show the Invite each Membership
   joined through and the people its Invites brought in, grouped by Server;
   every name but a Deleted account's opens that Account, and the heading takes
   focus again.
@@ -699,10 +701,12 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   a still screen sends almost no frames and would look broken.
 - Connecting, Reconnecting and Retry sit in the centre of the tile. Retry is its
   own button beside the picture's, so a failed stream can still be returned to
-  the grid. An enlarged screen is never disabled by a lost connection either:
+  the grid; in the grid its text is the one word that fits, and its name says the
+  rest. An enlarged screen is never disabled by a lost connection either:
   shrinking it asks the server for nothing.
-- Room and voice errors raised in fullscreen are shown inside the call area; the
-  notification region is on the page it covers.
+- Room and voice errors raised in fullscreen, and a Music refusal that missed its
+  window, are shown inside the call area; the notification region is on the page
+  it covers.
 - Camera, screen share, Music and Leave stay in the dock for the whole call, and
   the call area draws the same set on the call. Both come from `CallControls`, so
   the copies cannot disagree. The dock puts Leave on the connection's line and
@@ -756,8 +760,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   Stop watching suppresses playback immediately, including after a failed acknowledgement;
   show recoverable feedback and reject late Watch acknowledgements. Keep the
   volume and fullscreen controls independent of video clicks.
-- Media previews, speaking rings, selected stages, and Music controls require
-  confirmed membership in the viewed voice room. Observers see identities and
+- Media previews, speaking rings, and selected stages require confirmed
+  membership in the viewed voice room. Observers see identities and
   public camera/LIVE status only.
 - When the middle screen source already belongs to the active voice room,
   subscribe and focus directly. Keep the existing local camera/source
@@ -803,6 +807,11 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   it for the call rather than for the screen, so the button opens it from any
   channel. It closes when the call ends and never affects playback. A fullscreen
   call covers the page, so the window is drawn inside the fullscreen element.
+  Closing it gives focus back to a Music button that is on screen, even when the
+  one that opened it is gone, or else to the call's other buttons or the page,
+  and a refusal that arrives after that is raised as
+  a notification. The window holds the last refusal rather than the panel, so one
+  that arrives after it was closed and opened again is read there.
 - The Music window is the only scroll region around the panel, which adds none
   of its own. A search's Results stay bounded by _count_ — five, at
   `musicSearchResultsMax` — rather than by a height.
@@ -810,7 +819,8 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   sections, and to leave the people row on screen where the height
   allows. Fullscreen remains exempt from in-panel height bounds.
 - The Music button is disabled until the authoritative snapshot confirms this
-  Device is in the call, and is green while the published Queue is playing.
+  Device is in the call, and is green while the published Queue is playing. An
+  open window goes quiet the same way when the snapshot stops confirming it.
   Being in the channel is what entitles a member to summon, the server enforces
   that, and a control that could only ever be refused is worse than no control.
 - Read whether the music is playing from the published Queue

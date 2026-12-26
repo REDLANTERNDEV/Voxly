@@ -1,7 +1,6 @@
 import type { PresenceUser } from "@voxly/shared";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { serverPath } from "../../app/navigation.js";
 import { memberRolesMenu, moderationActor } from "../../app/presentation.js";
 import type { MemberAction, ShellActions, ShellModel } from "../../app/types.js";
 import { ConfirmDialog, NicknameDialog } from "../../components/ui/Dialogs.js";
@@ -12,10 +11,11 @@ import type { AppNotification } from "../../lib/notifications.js";
 import { contextMenuReducer, createContextMenuDescriptor } from "../../lib/contextMenu.js";
 import { type TranslationKey } from "../../lib/i18n.js";
 import { channelAudience } from "../../lib/memberDirectory.js";
+import { firstServerRoomPath } from "../../lib/navigation.js";
 import { settingsRequestEvent, type RequestedSettingsSection } from "../../lib/settingsNavigation.js";
 import { ChannelRail } from "./ChannelRail.js";
 import { MemberPanel } from "./MemberPanel.js";
-import { MusicWindow } from "./MusicWindow.js";
+import { MusicWindow, missedRefusalMs } from "./MusicWindow.js";
 import { ProfileDialog } from "./ProfileDialog.js";
 import { SettingsDialog, type SettingsSection } from "./SettingsDialog.js";
 import type { SidebarActionMenuController } from "./SidebarMenus.js";
@@ -188,7 +188,11 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
         <BrandLockup
           title={props.mobileTitle}
           subtitle=""
-          href={serverPath(props.activeServerId, "text", props.rooms.text[0]?.id ?? "general")}
+          href={firstServerRoomPath(
+            props.activeServerId,
+            [...props.rooms.text, ...props.rooms.voice],
+            props.roomHistory[props.activeServerId]?.text
+          )}
           onNavigate={props.onNavigate}
         />
         <button
@@ -208,6 +212,15 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
         socketState={props.socketState}
         user={props.user}
         onMusicControl={props.onMusicControl}
+        onMissedRefusal={(messageKey) =>
+          pushNotification({
+            id: `music-refusal:${messageKey}`,
+            tone: "danger",
+            titleKey: "music.title",
+            messageKey,
+            timeoutMs: missedRefusalMs
+          })
+        }
         t={props.t}
       >
         <div

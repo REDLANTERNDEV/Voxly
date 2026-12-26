@@ -2,6 +2,7 @@ import type { VisualMediaKind, VisualTarget, VoiceMediaState, VoiceModerationSta
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { voiceStatusItems } from "../../app/presentation.js";
 import type { Translate } from "../../app/types.js";
+import { ChevronIcon, UsersIcon } from "../../components/ui/Icons.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { connectAudioOutput, retryBlockedAudioOutputs, type AudioOutput } from "../../lib/audioOutput.js";
 import { remoteStreamKey, type RemoteStreamState } from "../../lib/voiceStreams.js";
@@ -308,5 +309,39 @@ export function ScreenConnectionWarning({ t }: { t: Translate }) {
         {t("voice.screenConnectionWarning")}
       </span>
     </div>
+  );
+}
+
+/** Hides or shows everybody beneath an enlarged stream. */
+export function PeopleToggle({
+  hidden,
+  streamInRow,
+  count,
+  onToggle,
+  t
+}: {
+  hidden: boolean;
+  /** Another stream is among them. */
+  streamInRow: boolean;
+  count: number;
+  onToggle(): void;
+  t: Translate;
+}) {
+  // Hiding takes the whole row, so a stream that is in it is named here.
+  const hiddenStream = hidden && streamInRow;
+  const label = t(hidden ? "voice.showPeople" : "voice.hidePeople");
+  return (
+    <button
+      className="people-toggle"
+      type="button"
+      aria-label={hiddenStream ? `${label}, ${t("common.live")}` : label}
+      title={label}
+      onClick={onToggle}
+    >
+      <ChevronIcon direction={hidden ? "up" : "down"} />
+      <UsersIcon />
+      <span>{count}</span>
+      {hiddenStream ? <span className="stream-tile-badge is-live">{t("common.live")}</span> : null}
+    </button>
   );
 }

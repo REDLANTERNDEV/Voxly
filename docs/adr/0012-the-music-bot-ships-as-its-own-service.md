@@ -77,13 +77,18 @@ down. `VOXLY_SERVER_URL` remains an override for a bot that runs elsewhere.
 
 ### 3. yt-dlp is pinned to a release; ffmpeg comes from the distribution
 
-The image installs `yt-dlp==${VOXLY_YTDLP_VERSION}` from PyPI, defaulting to the
+The image installs `yt-dlp[default]==${VOXLY_YTDLP_VERSION}` from PyPI, defaulting to the
 release that was current when this was written, and passes the argument through
 from Compose so an operator can raise it in `.env` without editing the
 repository or waiting for a Voxly release. ffmpeg is installed from Alpine's
 repository, fixed by the base image tag rather than by a version string.
 
-The build then asserts both: `yt-dlp --version` runs, and `ffmpeg -encoders`
+The `default` extra carries yt-dlp-ejs, the scripts that solve YouTube's
+JavaScript challenges. They need a JavaScript runtime, and the image already has
+one: the bot points yt-dlp at the Node it runs on itself, so no second runtime
+such as Deno is added.
+
+The build then asserts each: `yt-dlp --version` runs, yt-dlp-ejs imports, and `ffmpeg -encoders`
 must contain `libopus`. An ffmpeg without libopus cannot encode anything the
 mesh can carry, and without the assertion the symptom is a Track that resolves
 and then never plays — a failure that surfaces in front of a room rather than in

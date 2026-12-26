@@ -10,7 +10,7 @@ import { useId, type ReactNode, type RefObject } from "react";
 import type { Translate } from "../../app/types.js";
 import { CloseIcon } from "../../components/ui/Icons.js";
 
-/** Shared focus-contained surface for picker, reaction details, pins and identity. */
+/** Shared focus-contained surface for picker, reaction details, pins, identity and the Music window. */
 export function ChatDialog({
   title,
   onClose,

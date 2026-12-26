@@ -42,6 +42,8 @@
   --danger: #c93445;
   --danger-soft: #f6e5e7;
   --danger-on: #ffffff;
+  /* The same in both themes: white is written on it. */
+  --live: #cf2f40;
   --speaking: #16805c;
   --speaking-soft: #dcece7;
   --control-fill: color-mix(in oklab, var(--surface), var(--bg) 34%);
@@ -189,19 +191,22 @@ select {
   border-color: color-mix(in oklab, var(--accent), var(--fg) 7%);
 }
 
+/* A disabled button keeps its colour under the pointer, and under the finger that
+   last touched it. */
 .btn-danger,
+.btn-danger:disabled:hover,
 .authenticated-surface .btn-danger {
   background: var(--danger);
   border-color: var(--danger);
   box-shadow: none;
-  color: #0b0d10;
+  color: var(--danger-on);
 }
 
 .btn-danger:hover:not(:disabled),
 .authenticated-surface .btn-danger:hover:not(:disabled) {
   background: color-mix(in oklab, var(--danger), var(--fg) 8%);
   border-color: color-mix(in oklab, var(--danger), var(--fg) 8%);
-  color: #0b0d10;
+  color: var(--danger-on);
 }
 
 .icon-btn,
@@ -958,6 +963,17 @@ select {
 }
 .dock-leave span {
   display: none;
+}
+/* Both copies are on screen for the whole call, so they are the same red. */
+.btn-danger.dock-leave {
+  background: var(--live);
+  border-color: var(--live);
+  color: #ffffff;
+}
+.btn-danger.dock-leave:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--live), #000000 14%);
+  border-color: color-mix(in oklab, var(--live), #000000 14%);
+  color: #ffffff;
 }
 
 /* Voice, screen share and Music */
@@ -3489,8 +3505,15 @@ select {
 .music-queue-row.is-current {
   box-shadow: none;
 }
+/* "Up next" is as wide as its language makes it, so the rows share columns sized
+   to the longest label. A browser without subgrid keeps the fixed column. */
+.music-queue-list {
+  grid-template-columns: minmax(28px, max-content) minmax(0, 1fr) auto auto;
+}
 .music-queue-row {
+  grid-column: 1 / -1;
   grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
   padding: 12px 8px;
   border: 0;
   background: transparent;
@@ -3501,7 +3524,7 @@ select {
   border: 0;
 }
 .music-queue-position {
-  width: 28px;
+  width: auto;
   min-width: 0;
   height: 28px;
   padding: 0;
@@ -3547,13 +3570,12 @@ select {
   .music-panel .music-panel-controls {
     gap: 22px;
   }
+  .music-queue-list {
+    grid-template-columns: minmax(24px, max-content) minmax(0, 1fr) auto auto;
+  }
   .music-queue-row {
-    grid-template-columns: 24px minmax(0, 1fr) auto auto;
     gap: 8px;
     padding: 12px 6px;
-  }
-  .music-queue-position {
-    width: 24px;
   }
 }
 .music-panel {
@@ -4909,9 +4931,12 @@ select {
   --scene: #000000;
   --surface: #12161b;
   --surface-2: #262a30;
+  --surface-warm: #171c22;
   --fg: #f2f4f7;
   --fg-2: #c4ccd4;
   --muted: #a3afbc;
+  --muted-2: #808a96;
+  --rail-muted: #a2b0be;
   --border: #343a42;
   --border-strong: #4a525c;
   --accent: #e1e8ef;
@@ -4935,7 +4960,6 @@ select {
   --preview-fill: #1b1f25;
   --preview-edge: #343a42;
   --graphite-c: #2b313a;
-  --live: #cf2f40;
   --tile-pill: rgb(8 10 13 / 78%);
   background: var(--bg);
   border-radius: 12px;
@@ -4965,6 +4989,11 @@ select {
 .voice-stream-tile > .stream-actions {
   border-radius: inherit;
 }
+/* Its size says it is the chosen one, and a ring behind the picture shows as a
+   thin line at its corners. */
+.voice-stream-tile.is-enlarged .voice-stream-watch {
+  box-shadow: none;
+}
 /* Drawn inside, over the picture: fullscreen leaves no room for it outside. */
 .voice-stream-tile .voice-stream-watch:focus-visible {
   outline: none;
@@ -4974,6 +5003,8 @@ select {
   border-radius: inherit;
   content: "";
   inset: 0;
+  /* It lies over Retry too, which has to stay the one that is pressed. */
+  pointer-events: none;
   position: absolute;
   z-index: 1;
 }
@@ -5070,7 +5101,12 @@ select {
 .stream-tile-badges .screen-connection-warning {
   background: var(--tile-pill);
   border-radius: 50%;
+  color: var(--warn);
   pointer-events: auto;
+}
+.screen-connection-warning button {
+  background: none;
+  color: inherit;
 }
 .stream-tile-badges .screen-connection-warning > span {
   bottom: auto;
@@ -5099,6 +5135,16 @@ select {
   cursor: pointer;
   pointer-events: auto;
 }
+@media (max-width: 360px) {
+  /* Beside the menu button, where the middle of so small a tile is under it. */
+  .voice-stream-tile:not(.is-enlarged) .stream-tile-notice.is-action {
+    font-size: 12px;
+    left: 4px;
+    padding-inline: 6px;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+}
 .stream-tile-notice.is-action:disabled {
   cursor: default;
   opacity: 0.6;
@@ -5111,9 +5157,12 @@ select {
   margin: 0;
   text-align: center;
 }
+/* White, because red on this fades over a white document being shared. */
 .call-scene:fullscreen > .voice-stage-status {
   background: var(--tile-pill);
+  border: 1px solid var(--danger);
   border-radius: 6px;
+  color: #ffffff;
   font-size: 14px;
   left: 50%;
   max-width: calc(100% - 24px);
@@ -5326,15 +5375,7 @@ select {
   width: 44px;
 }
 .call-bar-controls .dock-leave {
-  background: var(--live);
-  border-color: var(--live);
-  color: #ffffff;
   width: 56px;
-}
-.call-bar-controls .btn-danger.dock-leave:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--live), #000000 14%);
-  border-color: color-mix(in oklab, var(--live), #000000 14%);
-  color: #ffffff;
 }
 .call-bar-controls .ui-icon {
   height: 24px;
@@ -5344,8 +5385,16 @@ select {
   color: var(--success);
 }
 
+/* Focus lands here when the call and its buttons are gone: a place to go on
+   from, not a control to draw a ring around. */
+#main-content:focus {
+  outline: none;
+}
+
 /* The window is the surface, and its heading is the panel's. */
 .chat-dialog:has(> .music-panel) {
+  /* Tabbing scrolls a control to the very edge, which would cut its ring. */
+  scroll-padding-block: 8px;
   width: min(560px, 100%);
 }
 .chat-dialog > .music-panel {
@@ -5353,7 +5402,40 @@ select {
   border: 0;
   margin: 0;
   max-width: none;
+  /* Fields reach its edges here, and clipping would cut their focus rings. */
+  overflow: visible;
   padding: 4px 0 0;
+}
+/* A phone on its side has room beside the title and none beneath it: the answer
+   to Add would start below the fold. */
+@media (min-width: 561px) and (max-height: 500px) {
+  .music-player-head:not(:has(.music-room-notice)) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .music-player-head:not(:has(.music-room-notice)) .music-panel-controls {
+    grid-column: auto;
+    gap: 12px;
+  }
+  .music-player-head .music-artwork {
+    height: 64px;
+    width: 64px;
+  }
+  .music-player-head .music-artwork > span {
+    font-size: 36px;
+  }
+}
+@media (pointer: coarse) {
+  .chat-dialog:has(> .music-panel) > header .icon-btn,
+  .music-queue-row .music-queue-remove {
+    height: 44px;
+    width: 44px;
+  }
+  .music-panel-link input,
+  .music-panel-link > .btn,
+  .music-queue > summary,
+  .music-log > summary {
+    min-height: 44px;
+  }
 }
 
 /* Fullscreen is edge-to-edge picture: any seam reads as a frame around it. */
@@ -5453,6 +5535,12 @@ select {
   }
   .stream-tile-notice.is-action {
     min-height: 44px;
+  }
+  /* A finger's worth of room around a mark that stays the size of a badge. */
+  .stream-tile-badges .screen-connection-warning button::after {
+    content: "";
+    inset: -10px;
+    position: absolute;
   }
   .call-scene.is-enlarged {
     --stage-rest: 192px;

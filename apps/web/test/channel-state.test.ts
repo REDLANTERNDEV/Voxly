@@ -7,8 +7,6 @@ import {
   readRoomHistory,
   rememberRoom,
   roomsForServer,
-  resolveServerTextRoom,
-  resolveRememberedRoom,
   unreadAfterMessage,
   writeRoomHistory
 } from "../src/lib/channelState.js";
@@ -51,13 +49,7 @@ describe("channel state", () => {
     assert.deepEqual(history, { alpha: { text: "general" } });
   });
 
-  it("uses a remembered room only while it still exists", () => {
-    assert.equal(resolveRememberedRoom([textRoom, voiceRoom], "lobby"), voiceRoom);
-    assert.equal(resolveRememberedRoom([textRoom, voiceRoom], "missing"), textRoom);
-    assert.equal(resolveRememberedRoom([], "missing"), null);
-  });
-
-  it("keeps visible and fallback rooms scoped to the active server", () => {
+  it("keeps visible rooms scoped to the active server", () => {
     const betaText: RoomSummary = {
       id: "beta-general",
       serverId: "beta",
@@ -73,8 +65,6 @@ describe("channel state", () => {
     const rooms = [textRoom, voiceRoom, betaText];
 
     assert.deepEqual(roomsForServer(rooms, "beta"), [betaText]);
-    assert.equal(resolveServerTextRoom(rooms, "beta", "general"), betaText);
-    assert.equal(resolveServerTextRoom(rooms, "alpha", "general"), textRoom);
   });
 
   it("increments unread messages immutably and clears a room when opened", () => {
