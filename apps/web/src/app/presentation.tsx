@@ -13,7 +13,6 @@ import { CameraIcon, HeadsetIcon, MicIcon, ScreenIcon } from "../components/ui/I
 import { type LanguageCode, type TranslationKey, type VoiceErrorKey } from "../lib/i18n.js";
 import type { ModerationActor } from "../lib/memberDirectory.js";
 import { memberRoleRows, roleDisplayName, type RoleMenuRow } from "../lib/roles.js";
-import type { ConnectionHealth } from "../lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../lib/useVoiceQuality.js";
 import { sidebarVoiceStatusKeys, type VoiceControls } from "../lib/voiceControls.js";
 import type { ShellActions, ShellModel, ThemeChoice, Translate } from "./types.js";
@@ -98,74 +97,59 @@ export function connectionLabel(state: ShellModel["socketState"], t: Translate) 
 }
 
 /**
- * What the signal in the dock is reporting, and in which words.
+ * What the dock says about the connection, or null when there is nothing to say.
  *
- * Outside a call the only connection a member has is the one to the server, so
- * the round trip to it is the right thing to show. Inside a call it is the
- * wrong path entirely — it stays green through a voice problem, which is how
- * "my ping is fine" came to be offered as evidence that voice was not the
- * fault. In a call the signal reports the media instead, and names the symptom
- * rather than a number, because a member can confirm or deny "the voice is
- * breaking up" and cannot do anything at all with "1.8%".
+ * The server round trip is never shown as a number. It crosses the operator's
+ * proxy or CDN, voice does not, and members read "85 ms" as their ping in the
+ * call. Outside a call the dock therefore speaks only when the link is down. In
+ * a call it names what the member hears, and the media path's own latency waits
+ * in the detail.
  */
 export function voiceSignalPresentation(
-  health: ConnectionHealth,
+  socketState: ShellModel["socketState"],
   quality: VoiceQuality,
-  inCall: boolean,
+  call: { othersPresent: boolean } | null,
   t: Translate
 ) {
-  if (!inCall) {
+  if (!call) {
+    return socketState === "offline" || socketState === "reconnecting"
+      ? { tone: "poor", value: t("connection.reconnecting"), detail: null }
+      : null;
+  }
+  if (!call.othersPresent) {
     return {
-      tone: health.quality === "good" ? "good" : health.quality === "poor" ? "poor" : "fair",
-      value: health.rttMs === null ? "-- ms" : `${Math.round(health.rttMs)} ms`,
-      label:
-        health.rttMs === null ? t("connection.measuring") : t("connection.latency", { value: Math.round(health.rttMs) })
+      tone: "good",
+      value: t("voiceQuality.connected"),
+      detail: { latency: null, loss: null, route: null, note: t("voiceQuality.alone") }
     };
   }
-
+  const { reading, transport } = quality;
+  const rttMs = transport?.rttMs ?? null;
+  const detail = {
+    latency: rttMs === null ? null : t("voiceQuality.latencyValue", { value: Math.round(rttMs) }),
+    loss: reading ? t("voiceQuality.lossValue", { value: reading.lossPercent.toFixed(1) }) : null,
+    route: transport?.candidateType
+      ? t(transport.candidateType === "relay" ? "voiceQuality.route.relay" : "voiceQuality.route.direct")
+      : null
+  };
   if (quality.recovering) {
-    return { tone: "fair", value: t("voiceQuality.recovering"), label: t("voiceQuality.recoveringDetail") };
-  }
-
-  if (quality.grade === "measuring") {
     return {
       tone: "fair",
-      value: t("voiceQuality.measuring"),
-      label: t("voiceQuality.measuring")
+      value: t("voiceQuality.recovering"),
+      detail: { ...detail, note: t("voiceQuality.recoveringDetail") }
     };
   }
-
-  const tone = quality.grade === "clear" ? "good" : quality.grade === "unstable" ? "fair" : "poor";
-  const reading = quality.reading;
-  const transport =
-    quality.transport?.rttMs === null || quality.transport?.rttMs === undefined
-      ? ""
-      : t(
-          quality.transport.candidateType === "relay"
-            ? "voiceQuality.transport.relay"
-            : quality.transport.candidateType
-              ? "voiceQuality.transport.direct"
-              : "voiceQuality.transport.unknown",
-          { value: Math.round(quality.transport.rttMs) }
-        );
+  if (quality.grade === "measuring") {
+    return {
+      tone: "neutral",
+      value: t("voiceQuality.measuring"),
+      detail: { ...detail, note: t("voiceQuality.measuringDetail") }
+    };
+  }
   return {
-    tone,
-    value: t(`voiceQuality.${quality.grade}` as TranslationKey),
-    // The detail is what a member screenshots when they report a problem, so it
-    // carries the figures even though the badge itself shows only the verdict.
-    label: [
-      t(`voiceQuality.symptom.${quality.symptom}` as TranslationKey),
-      reading
-        ? t("voiceQuality.detail", {
-            loss: reading.lossPercent.toFixed(1),
-            gaps: Math.round(reading.concealedMs),
-            buffer: Math.round(reading.bufferMs)
-          })
-        : "",
-      transport
-    ]
-      .filter(Boolean)
-      .join(" · ")
+    tone: quality.grade === "clear" ? "good" : quality.grade === "unstable" ? "fair" : "poor",
+    value: t(quality.grade === "clear" ? "voiceQuality.connected" : `voiceQuality.${quality.grade}`),
+    detail: { ...detail, note: t(`voiceQuality.symptom.${quality.symptom}`) }
   };
 }
 

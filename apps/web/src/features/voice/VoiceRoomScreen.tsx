@@ -437,11 +437,13 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
     rejectUnavailableLive();
   }, [pendingLiveWatch, hasViewedSnapshot, requestedLiveSourceKey, props.socketState]);
 
-  const callBar = inViewedVoiceRoom ? (
-    <div ref={scene.callBarRef} className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
-      <CallControls {...props} />
-    </div>
-  ) : null;
+  // Fullscreen covers the dock, the only other place these buttons are drawn.
+  const callBar =
+    inViewedVoiceRoom && scene.fullscreen ? (
+      <div ref={scene.callBarRef} className="call-bar-controls" role="group" aria-label={props.t("voice.callControls")}>
+        <CallControls {...props} />
+      </div>
+    ) : null;
   const renderStream = (source: StageSource) => {
     const selected = selectedKeys.has(source.key);
     const enlarged = source.key === focusedSource?.key;
@@ -473,7 +475,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
               ? (props.screenVolumes[source.stream.id] ?? DEFAULT_VOLUME_PERCENT)
               : undefined
           }
-          callBar={enlarged && scene.fullscreen ? callBar : undefined}
+          callBar={enlarged ? callBar : undefined}
           buttonRef={(button) => {
             if (button) tileButtons.current.set(source.key, button);
             else tileButtons.current.delete(source.key);
@@ -599,7 +601,6 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                   .map(renderStream)
               ]}
             </ul>
-            {callBar && !scene.fullscreen ? <div className="call-bar">{callBar}</div> : null}
             {sceneStatus ? (
               <p className="voice-stage-status" aria-live="polite">
                 {sceneStatus}

@@ -1,7 +1,9 @@
 import { downloadVoiceDiagnostics } from "../../lib/voiceDiagnostics.js";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { initial, voiceSignalPresentation } from "../../app/presentation.js";
 import type { ShellActions, ShellModel, Translate } from "../../app/types.js";
+import { ContextMenu } from "../../components/ContextMenu.js";
+import { createContextMenuDescriptor, type ContextMenuDescriptor } from "../../lib/contextMenu.js";
 import { ConfirmDialog } from "../../components/ui/Dialogs.js";
 import { HeadsetIcon } from "../../components/ui/Icons.js";
 import { ApplicationUpdateStatus } from "../ApplicationUpdateStatus.js";
@@ -16,7 +18,6 @@ type VoiceDockProps = Pick<
   ShellModel,
   | "activeServerId"
   | "activeVoiceRoomId"
-  | "connectionHealth"
   | "controls"
   | "currentNickname"
   | "currentRoom"
@@ -56,24 +57,26 @@ export function VoiceDock(props: VoiceDockProps) {
   const self = props.onlineUsers.find((member) => member.userId === props.user.id);
   const selfEntry = props.serverMembers.find((member) => member.userId === props.user.id);
   const selfState = selfPresenceState(props.presenceChoice.status, self?.status);
-  const roomName = props.activeVoiceRoomId
-    ? (props.rooms.voice.find((room) => room.id === props.activeVoiceRoomId)?.name ?? props.t("room.lobbyVoice"))
-    : props.t("common.offline");
+  const call = props.activeVoiceRoomId
+    ? {
+        roomName:
+          props.rooms.voice.find((room) => room.id === props.activeVoiceRoomId)?.name ?? props.t("room.lobbyVoice"),
+        othersPresent: Boolean(
+          props.voiceSnapshots[props.activeVoiceRoomId]?.members.some((member) => member.user.userId !== props.user.id)
+        )
+      }
+    : null;
   const canJoinCurrentVoice = !props.activeVoiceRoomId && props.route.name === "voice";
   return (
     <footer className={`voice-dock ${props.surface === "drawer" ? "drawer-voice-status" : ""}`}>
       <div className="dock-room">
-        <div className="dock-connection">
-          <ConnectionSignal
-            health={props.connectionHealth}
-            quality={props.voiceQuality}
-            inCall={Boolean(props.activeVoiceRoomId)}
-            t={props.t}
-          />
-          <span className="dock-status">
-            <strong>{roomName}</strong>
-          </span>
-        </div>
+        <ConnectionSignal
+          socketState={props.socketState}
+          quality={props.voiceQuality}
+          call={call}
+          surface={props.surface ?? "dock"}
+          t={props.t}
+        />
         {props.microphoneHealthWarning ? (
           <span className="microphone-health-warning" role="status">
             <span>{props.t("audio.captureFault")}</span>
@@ -162,54 +165,143 @@ export function VoiceDock(props: VoiceDockProps) {
 }
 
 export function ConnectionSignal({
-  health,
+  socketState,
   quality,
-  inCall,
+  call,
+  surface,
   t
 }: {
-  health: ConnectionHealth;
+  socketState: ShellModel["socketState"];
   quality: VoiceQuality;
-  inCall: boolean;
+  call: { roomName: string; othersPresent: boolean } | null;
+  surface: "dock" | "drawer";
+  t: Translate;
+}) {
+  const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
+  const close = useCallback(() => setMenu(null), []);
+  const signal = voiceSignalPresentation(socketState, quality, call, t);
+  const bars = (
+    <svg viewBox="0 0 20 16" aria-hidden="true">
+      <rect x="1" y="11" width="3" height="4" rx="1" />
+      <rect x="6" y="8" width="3" height="7" rx="1" />
+      <rect x="11" y="4" width="3" height="11" rx="1" />
+      <rect x="16" y="1" width="3" height="14" rx="1" />
+    </svg>
+  );
+  return (
+    <>
+      {/* The verdict alone: a latency in here would be read out at every sample. */}
+      <span className="sr-only" role="status">
+        {signal?.value}
+      </span>
+      {signal && call ? (
+        <div className="dock-connection">
+          <button
+            type="button"
+            className={`connection-signal is-${signal.tone}`}
+            aria-haspopup="dialog"
+            aria-expanded={Boolean(menu)}
+            aria-label={`${signal.value}, ${call.roomName}. ${t("voiceQuality.details")}`}
+            onClick={(event) => {
+              if (menu) {
+                close();
+                return;
+              }
+              const rect = event.currentTarget.getBoundingClientRect();
+              setMenu(
+                createContextMenuDescriptor({
+                  key: `voice-connection:${surface}`,
+                  x: rect.left,
+                  y: rect.top - 6,
+                  above: true,
+                  trigger: event.currentTarget,
+                  menuWidth: 260,
+                  menuHeight: 0,
+                  viewportWidth: window.innerWidth,
+                  viewportHeight: window.innerHeight
+                })
+              );
+            }}
+          >
+            {bars}
+            <span className="dock-status">
+              <strong>{signal.value}</strong>
+              <span className="dock-status-room">{call.roomName}</span>
+            </span>
+          </button>
+          {signal.detail?.latency && !menu ? (
+            <span className="connection-latency-tip" aria-hidden="true">
+              {signal.detail.latency}
+            </span>
+          ) : null}
+          {menu && signal.detail ? (
+            <ContextMenu descriptor={menu} label={t("voiceQuality.details")} onClose={close}>
+              <VoiceConnectionDetail detail={signal.detail} t={t} />
+            </ContextMenu>
+          ) : null}
+        </div>
+      ) : signal ? (
+        <div className="dock-connection">
+          <span className={`connection-signal is-${signal.tone}`} aria-hidden="true">
+            {bars}
+            <span className="dock-status">
+              <strong>{signal.value}</strong>
+            </span>
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function VoiceConnectionDetail({
+  detail,
+  t
+}: {
+  detail: { latency: string | null; loss: string | null; route: string | null; note: string };
   t: Translate;
 }) {
   const [savingReport, setSavingReport] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const { tone, value, label } = voiceSignalPresentation(health, quality, inCall, t);
+  const rows = [
+    [t("voiceQuality.latency"), detail.latency],
+    [t("voiceQuality.loss"), detail.loss],
+    [t("voiceQuality.route"), detail.route]
+  ];
+  const measured = rows.some(([, value]) => value !== null);
   return (
-    <span className={`connection-signal is-${tone}`} role="status" aria-label={label} title={label}>
-      <svg viewBox="0 0 20 16" aria-hidden="true">
-        <rect x="1" y="11" width="3" height="4" rx="1" />
-        <rect x="6" y="8" width="3" height="7" rx="1" />
-        <rect x="11" y="4" width="3" height="11" rx="1" />
-        <rect x="16" y="1" width="3" height="14" rx="1" />
-      </svg>
-      <span>{value}</span>
-      {inCall && (
-        <button
-          type="button"
-          className="voice-diagnostics-download"
-          disabled={savingReport}
-          onClick={() => {
-            setSavingReport(true);
-            setSaveError(false);
-            void downloadVoiceDiagnostics()
-              .catch(() => setSaveError(true))
-              .finally(() => setSavingReport(false));
-          }}
-          title={t("voiceQuality.downloadDiagnostics")}
-          aria-label={t("voiceQuality.downloadDiagnostics")}
-        >
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-        </button>
-      )}
+    <div className="voice-connection-detail">
+      <strong>{t("voiceQuality.details")}</strong>
+      {measured ? (
+        <dl>
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value ?? "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      <p>{detail.note}</p>
+      <button
+        type="button"
+        disabled={savingReport}
+        onClick={() => {
+          setSavingReport(true);
+          setSaveError(false);
+          void downloadVoiceDiagnostics()
+            .catch(() => setSaveError(true))
+            .finally(() => setSavingReport(false));
+        }}
+      >
+        {t("voiceQuality.downloadDiagnostics")}
+      </button>
       {saveError ? (
         <span className="microphone-health-warning" role="alert">
           {t("voiceQuality.saveFailed")}
         </span>
       ) : null}
-    </span>
+    </div>
   );
 }
 

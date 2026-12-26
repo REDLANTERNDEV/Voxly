@@ -3,29 +3,17 @@ import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import { voiceSignalPresentation } from "../src/app/presentation.js";
 import { translate, type LanguageCode, type TranslationKey } from "../src/lib/i18n.js";
-import type { ConnectionHealth } from "../src/lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../src/lib/useVoiceQuality.js";
 
 /**
- * The signal in the dock reported the Socket.IO round trip whether or not the
- * member was in a call. That number stays green through a voice fault, which is
- * how "my ping is fine" came to be offered as evidence that voice was working.
- * These pin the rule that in a call the signal reports the media instead.
+ * The dock once showed the Socket.IO round trip. That crosses the operator's
+ * proxy, voice does not, and members read the number as their ping in the call.
+ * These pin the rule that no server latency reaches a member, and that in a call
+ * the media path's own latency stays in the detail.
  */
 const translator = (language: LanguageCode) => (key: TranslationKey, values?: Record<string, string | number>) =>
   translate(language, key, values);
 const t = translator("en");
-
-function health(overrides: Partial<ConnectionHealth> = {}): ConnectionHealth {
-  return {
-    quality: "good",
-    rttMs: 34,
-    overlayVisible: false,
-    reconnectAttempt: 0,
-    reason: "server_unreachable",
-    ...overrides
-  };
-}
 
 const measuring: VoiceQuality = {
   grade: "measuring",
@@ -56,98 +44,61 @@ function quality(overrides: Partial<VoiceQuality> = {}): VoiceQuality {
   };
 }
 
+const inCall = { othersPresent: true };
+const relayed = { rttMs: 210, candidateType: "relay", candidatePairState: "succeeded" };
+
 describe("dock connection signal", () => {
-  it("distinguishes an active recovery attempt in both languages", () => {
+  it("says nothing outside a call while the server is reachable", () => {
+    assert.equal(voiceSignalPresentation("live", measuring, null, t), null);
+    assert.equal(voiceSignalPresentation("connecting", measuring, null, t), null);
+  });
+
+  it("names a lost connection outside a call, without a number", () => {
     for (const language of ["en", "tr"] as const) {
-      const result = voiceSignalPresentation(health(), quality({ recovering: true }), true, translator(language));
-      assert.equal(result.value, translator(language)("voiceQuality.recovering"));
-      assert.equal(result.tone, "fair");
-      const requestOnly = voiceSignalPresentation(health(), quality(), true, translator(language));
-      assert.notEqual(requestOnly.value, result.value);
+      for (const state of ["offline", "reconnecting"] as const) {
+        const signal = voiceSignalPresentation(state, measuring, null, translator(language));
+        assert.equal(signal?.value, translator(language)("connection.reconnecting"));
+        assert.equal(signal?.detail, null);
+      }
     }
   });
-  it("reports the server round trip when there is no call to measure", () => {
-    const signal = voiceSignalPresentation(health(), measuring, false, t);
 
-    assert.equal(signal.value, "34 ms");
-    assert.equal(signal.tone, "good");
+  it("never puts a latency in the verdict, only in the detail", () => {
+    for (const grade of ["measuring", "clear", "unstable", "breaking"] as const) {
+      const signal = voiceSignalPresentation("live", quality({ grade, transport: relayed }), inCall, t);
+      assert.doesNotMatch(signal?.value ?? "", /\d|ms/);
+      assert.equal(signal?.detail?.latency, "210 ms");
+      assert.equal(signal?.detail?.route, "Through TURN");
+    }
   });
 
-  it("shows neutral voice measurement until the first media sample lands", () => {
-    // A server round trip is not evidence that the peer media path is healthy.
-    const signal = voiceSignalPresentation(health(), measuring, true, t);
-
-    assert.equal(signal.value, "Measuring voice");
-    assert.doesNotMatch(signal.value, /ms/);
-  });
-
-  it("stops showing a healthy round trip as the verdict once in a call", () => {
-    // The regression this exists for: a green 34 ms beside audio that is
-    // audibly breaking up.
-    const signal = voiceSignalPresentation(health(), quality({ grade: "breaking" }), true, t);
-
-    assert.doesNotMatch(signal.value, /ms/);
-    assert.equal(signal.tone, "poor");
-  });
-
-  it("names the symptom a member would describe, not a number", () => {
-    const signal = voiceSignalPresentation(health(), quality(), true, t);
-
-    assert.equal(signal.tone, "fair");
-    assert.match(signal.label, /speeding up/);
-  });
-
-  it("carries the figures in the detail, which is what gets screenshotted", () => {
-    const signal = voiceSignalPresentation(
-      health(),
-      quality({
-        symptom: "loss",
-        reading: {
-          grade: "breaking",
-          symptom: "loss",
-          lossPercent: 9.2,
-          concealedMs: 71,
-          spedUpMs: 0,
-          slowedDownMs: 0,
-          bufferMs: 55
-        }
-      }),
-      true,
-      t
+  it("separates connected, measuring, unstable and breaking", () => {
+    const tones = (["clear", "measuring", "unstable", "breaking"] as const).map(
+      (grade) => voiceSignalPresentation("live", quality({ grade }), inCall, t)?.tone
     );
-
-    assert.match(signal.label, /9\.2%/);
-    assert.match(signal.label, /71 ms/);
-    assert.match(signal.label, /55 ms/);
+    assert.deepEqual(tones, ["good", "neutral", "fair", "poor"]);
   });
 
-  it("reports the media route separately from the signalling round trip", () => {
-    const signal = voiceSignalPresentation(
-      health(),
-      quality({
-        transport: { rttMs: 210, candidateType: "relay", candidatePairState: "succeeded" }
-      }),
-      true,
-      t
-    );
-
-    assert.match(signal.label, /TURN/);
-    assert.match(signal.label, /210 ms/);
+  it("shows no figures while nobody else is there to measure", () => {
+    const signal = voiceSignalPresentation("live", quality({ transport: relayed }), { othersPresent: false }, t);
+    assert.equal(signal?.value, "Voice connected");
+    assert.deepEqual(signal?.detail, { latency: null, loss: null, route: null, note: t("voiceQuality.alone") });
   });
 
-  it("stays readable in Turkish, where the reports came from", () => {
-    const signal = voiceSignalPresentation(
-      health(),
-      quality({
-        transport: { rttMs: 210, candidateType: "relay", candidatePairState: "succeeded" }
-      }),
-      true,
-      translator("tr")
-    );
+  it("distinguishes an active recovery attempt in both languages", () => {
+    for (const language of ["en", "tr"] as const) {
+      const recovering = voiceSignalPresentation("live", quality({ recovering: true }), inCall, translator(language));
+      assert.equal(recovering?.value, translator(language)("voiceQuality.recovering"));
+      assert.equal(recovering?.tone, "fair");
+    }
+  });
 
-    assert.equal(signal.value, "Dalgalı");
-    assert.match(signal.label, /hızlanması/);
-    assert.match(signal.label, /TURN üzerinden/);
+  it("carries the symptom and the loss in the detail, in Turkish as well", () => {
+    const signal = voiceSignalPresentation("live", quality({ transport: relayed }), inCall, translator("tr"));
+    assert.equal(signal?.value, "Dalgalı");
+    assert.match(signal?.detail?.note ?? "", /hızlanması/);
+    assert.equal(signal?.detail?.loss, "%0.0");
+    assert.equal(signal?.detail?.route, "TURN üzerinden");
   });
 });
 

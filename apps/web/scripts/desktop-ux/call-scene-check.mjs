@@ -73,6 +73,8 @@ async function checkLayout([width, height, touch]) {
   assert.deepEqual(await collisions(page), [], `${size} enlarged`);
   await fullscreen(page, true);
   assert.deepEqual(await collisions(page), [], `${size} fullscreen`);
+  const picture = await page.locator(enlarged).evaluate((tile) => tile.getBoundingClientRect().height / innerHeight);
+  assert(picture > 0.6, `${size} fullscreen picture fills only ${Math.round(picture * 100)}%`);
   await page.context().close();
 }
 async function checkStopAnother() {
@@ -109,9 +111,24 @@ async function checkWithoutFullscreen() {
 async function checkLeaveHover() {
   const page = await open({ width: 1280, height: 800 });
   await watch(page, "Alex");
-  const leave = page.locator(".call-bar .dock-leave");
+  await fullscreen(page, true);
+  const leave = page.locator(".call-bar-controls .dock-leave");
   await leave.hover();
   assert.equal(await leave.evaluate((element) => getComputedStyle(element).color), "rgb(255, 255, 255)");
+  await page.context().close();
+}
+/** The dock's call buttons are the only ones until fullscreen covers the dock. */
+async function checkOneCallRow(width, height) {
+  const page = await open({ width, height, query: "&dock" });
+  await watch(page, "Alex");
+  const rows = () => page.locator(".dock-leave:visible").count();
+  assert.equal(await rows(), 1, `${width}px draws one row`);
+  assert.equal(await page.locator(".voice-dock .dock-leave").isVisible(), true);
+  if (process.env.VOXLY_SHOT_DIR) await page.screenshot({ path: `${process.env.VOXLY_SHOT_DIR}/row-${width}.png` });
+  await fullscreen(page, true);
+  assert.equal(await page.locator(".call-scene .dock-leave").count(), 1);
+  await fullscreen(page, false);
+  assert.equal(await rows(), 1, `${width}px draws one row after fullscreen`);
   await page.context().close();
 }
 const sizes = [
@@ -130,8 +147,11 @@ const sizes = [
 const queue = [
   ...sizes.map((size) => () => checkLayout(size)),
   checkStopAnother,
-  () => checkFocus(1280, "Deafen"),
+  () => checkFocus(1280, "Remove Alex from stage"),
   () => checkFocus(800, "Remove Alex from stage"),
+  () => checkOneCallRow(1366, 768),
+  () => checkOneCallRow(901, 700),
+  () => checkOneCallRow(390, 844),
   checkWithoutFullscreen,
   checkLeaveHover
 ];
@@ -148,4 +168,7 @@ try {
 if (failures.length) {
   console.error(failures.join("\n\n"));
   process.exitCode = 1;
-} else console.log(`Call area: ${sizes.length} sizes, stopping another stream, focus, hover, and no fullscreen`);
+} else
+  console.log(
+    `Call area: ${sizes.length} sizes, stopping another stream, focus, one call row, hover, and no fullscreen`
+  );

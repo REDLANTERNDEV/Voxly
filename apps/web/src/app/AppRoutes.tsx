@@ -415,6 +415,8 @@ export function AppRoutes({
         user={shellProps.user}
         language={shellProps.language}
         timeFormat={shellProps.timeFormat}
+        memberPanelOpen={shellProps.memberPanelOpen}
+        onMemberPanelOpenChange={shellProps.onMemberPanelOpenChange}
         externalPreviews={shellProps.externalPreviews}
         t={shellProps.t}
         currentRoom={shellProps.currentRoom}

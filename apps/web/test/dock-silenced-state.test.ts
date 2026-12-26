@@ -74,7 +74,7 @@ describe("dock self-silenced state", () => {
 
   it("keeps the dock label short and silence accessible on its controls", () => {
     assert.doesNotMatch(dock(), /voiceDockStatusLabel|dock-status-silenced/);
-    assert.match(dock(), /<strong>\{roomName\}<\/strong>/);
+    assert.match(dock(), /className="dock-status-room">\{call\.roomName\}</);
     assert.match(controls(), /label=\{props\.t\(`common\.\$\{micControl\.action\}`/);
   });
 

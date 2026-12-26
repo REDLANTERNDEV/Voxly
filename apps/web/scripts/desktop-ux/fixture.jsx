@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AppChrome } from "../../src/components/shell/AppChrome.js";
 import { VoiceDock } from "../../src/components/shell/VoiceDock.js";
+import { readMemberPanelOpen, saveMemberPanelOpen } from "../../src/lib/memberPanelPreference.ts";
 import { createInitialVoiceControls } from "../../src/lib/voiceControls.js";
 import { TextRoomScreen } from "../../src/features/chat/TextRoomScreen.js";
 import { WorkspaceRail } from "../../src/components/shell/WorkspaceRail.js";
@@ -96,6 +97,8 @@ window.fetch = async (input, options) => {
 function Qa() {
   const [drawer, setDrawer] = useState(null);
   const [joined, setJoined] = useState(false);
+  const [memberPanelOpen, setMemberPanelOpen] = useState(() => readMemberPanelOpen(localStorage));
+  const [overrides, setOverrides] = useState({});
   const [language, setLanguage] = useState(location.search.includes("tr") ? "tr" : "en");
   const [section, setSection] = useState(null);
   const [sounds, setSounds] = useState({ enabled: true, volume: 70, voice: true, message: true, connection: true });
@@ -105,6 +108,11 @@ function Qa() {
     language,
     theme: "dark",
     timeFormat: "auto",
+    memberPanelOpen,
+    onMemberPanelOpenChange: (open) => {
+      saveMemberPanelOpen(localStorage, open);
+      setMemberPanelOpen(open);
+    },
     user: { id: "fixture", role: "member", nickname: "Mira" },
     audioDevices: {
       inputs: [],
@@ -163,7 +171,7 @@ function Qa() {
       ]
     : [];
   if (location.search.includes("mobile-shell")) {
-    const room = { id: "fixture-room", name: "general", kind: "text", position: 0, categoryId: null };
+    const room = { id: "fixture-room", name: "general", kind: "text", position: 0, categoryId: null, canEnter: true };
     const rooms = {
       text: [room],
       voice: [{ id: "fixture-voice", name: "Voice", kind: "voice", position: 1, categoryId: null }]
@@ -176,19 +184,12 @@ function Qa() {
       rooms,
       activeServerId: "fixture-server",
       activeVoiceRoomId: joined ? "fixture-voice" : null,
-      servers: [{ id: "fixture-server", name: "Community", role: "member" }],
+      servers: [{ id: "fixture-server", name: "Community", role: "member", permissions: [] }],
       categories: [],
       uncategorizedPosition: 0,
       route: { name: "text", roomId: room.id },
       currentNickname: "Mira",
       socketState: "live",
-      connectionHealth: {
-        quality: "good",
-        rttMs: 20,
-        overlayVisible: false,
-        reconnectAttempt: 0,
-        reason: "server_unreachable"
-      },
       voiceQuality: {
         grade: "measuring",
         symptom: "none",
@@ -198,6 +199,12 @@ function Qa() {
         clearPeers: []
       },
       voiceSnapshots: {},
+      channelsByServer: {},
+      callStarts: {},
+      serverRoles: [],
+      roomIndicators: {},
+      roomNotificationStates: {},
+      presenceChoice: { status: "online", expiresAt: null },
       controls: createInitialVoiceControls(),
       voiceModeration: { muted: false, deafened: false },
       micLockedByRoom: false,
@@ -224,8 +231,10 @@ function Qa() {
         setDrawer(null);
       },
       onSelectServer: async () => {},
-      onServerNotificationSettingsChange: async () => {}
+      onServerNotificationSettingsChange: async () => {},
+      ...overrides
     };
+    window.fixtureOverride = setOverrides;
     window.fixtureJoin = () => setJoined(true);
     window.fixtureLeave = () => setJoined(false);
     return (
@@ -233,6 +242,7 @@ function Qa() {
         <TextRoomScreen
           {...shell}
           messages={messages}
+          contextMessages={null}
           outbox={[]}
           onSendMessage={() => {}}
           onRetrySend={() => {}}
@@ -283,13 +293,6 @@ function Qa() {
           servers={[]}
           route={{ name: "text" }}
           socketState="live"
-          connectionHealth={{
-            quality: "good",
-            rttMs: 20,
-            overlayVisible: false,
-            reconnectAttempt: 0,
-            reason: "server_unreachable"
-          }}
           voiceQuality={{
             grade: "measuring",
             symptom: "none",

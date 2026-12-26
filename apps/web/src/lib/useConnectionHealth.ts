@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VoxlySocket } from "../socket.js";
-import { connectionQualityForRtt, medianRtt, type ConnectionQuality } from "./connectionHealth.js";
 
 export type ConnectionFailureReason = "browser_offline" | "server_unreachable";
 
 export interface ConnectionHealth {
-  quality: ConnectionQuality;
-  rttMs: number | null;
   overlayVisible: boolean;
   reconnectAttempt: number;
   reason: ConnectionFailureReason;
@@ -18,13 +15,10 @@ const reconnectOverlayDelayMs = 3_000;
 
 export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealth {
   const [health, setHealth] = useState<ConnectionHealth>({
-    quality: "measuring",
-    rttMs: null,
     overlayVisible: false,
     reconnectAttempt: 0,
     reason: "server_unreachable"
   });
-  const samplesRef = useRef<number[]>([]);
   const probeInFlightRef = useRef(false);
   const probeTimeoutRef = useRef<number | null>(null);
   const overlayTimerRef = useRef<number | null>(null);
@@ -40,7 +34,6 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
     if (!socket?.connected || probeInFlightRef.current) return;
     const generation = generationRef.current;
     const probeId = ++probeIdRef.current;
-    const startedAt = performance.now();
     probeInFlightRef.current = true;
     clearProbeTimeout();
     probeTimeoutRef.current = window.setTimeout(() => {
@@ -50,7 +43,6 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       probeIdRef.current += 1;
       setHealth((current) => ({
         ...current,
-        quality: "poor",
         reason: navigator.onLine ? "server_unreachable" : "browser_offline"
       }));
     }, probeTimeoutMs);
@@ -58,13 +50,8 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       if (generation !== generationRef.current || probeId !== probeIdRef.current) return;
       clearProbeTimeout();
       probeInFlightRef.current = false;
-      const sample = Math.max(0, Math.round(performance.now() - startedAt));
-      samplesRef.current = [...samplesRef.current, sample].slice(-5);
-      const rttMs = medianRtt(samplesRef.current);
       setHealth((current) => ({
         ...current,
-        quality: connectionQualityForRtt(rttMs),
-        rttMs,
         overlayVisible: false,
         reconnectAttempt: 0,
         reason: "server_unreachable"
@@ -94,7 +81,6 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       probeInFlightRef.current = false;
       clearProbeTimeout();
       clearOverlayTimer();
-      setHealth((current) => ({ ...current, quality: "measuring" }));
       probe();
     };
     const onDisconnect = () => {
@@ -104,13 +90,12 @@ export function useConnectionHealth(socket: VoxlySocket | null): ConnectionHealt
       clearProbeTimeout();
       setHealth((current) => ({
         ...current,
-        quality: "poor",
         reason: navigator.onLine ? "server_unreachable" : "browser_offline"
       }));
       scheduleOverlay();
     };
     const onReconnectAttempt = (attempt: number) => {
-      setHealth((current) => ({ ...current, quality: "poor", reconnectAttempt: attempt }));
+      setHealth((current) => ({ ...current, reconnectAttempt: attempt }));
     };
     const onNetworkChange = () => {
       setHealth((current) => ({ ...current, reason: navigator.onLine ? "server_unreachable" : "browser_offline" }));

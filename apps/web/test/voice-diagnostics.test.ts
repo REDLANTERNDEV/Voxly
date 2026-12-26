@@ -190,7 +190,7 @@ describe("voice diagnostics", () => {
     const dock = readFileSync("src/components/shell/VoiceDock.tsx", "utf8");
     const recorder = readFileSync("src/lib/voiceDiagnostics.ts", "utf8");
     assert.match(dock, /void\s+downloadVoiceDiagnostics\(\s*\)\s*\.catch/);
-    assert.match(dock, /aria-label=\{\s*t\(\s*"voiceQuality.downloadDiagnostics"\s*\)\s*\}\s*/);
+    assert.match(dock, />\s*\{t\("voiceQuality\.downloadDiagnostics"\)\}\s*<\/button>/);
     assert.doesNotMatch(recorder, /fetch\(\s*|localStorage|sessionStorage|MediaRecorder/);
   });
 });

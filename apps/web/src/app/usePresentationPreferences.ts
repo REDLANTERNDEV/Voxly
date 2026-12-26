@@ -6,6 +6,7 @@ import {
   type ExternalPreviewPreferences
 } from "../lib/externalPreviewPreferences.js";
 import { readLanguageChoice, saveLanguageChoice, translate, type LanguageCode } from "../lib/i18n.js";
+import { readMemberPanelOpen, saveMemberPanelOpen } from "../lib/memberPanelPreference.js";
 import { readTimeFormatPreference, saveTimeFormatPreference, type TimeFormatPreference } from "../lib/timeFormat.js";
 import { applyThemeChoice, readThemeChoice, saveThemeChoice } from "./navigation.js";
 import type { ThemeChoice, Translate } from "./types.js";
@@ -16,6 +17,7 @@ export function usePresentationPreferences(userId: string | null) {
   const [timeFormat, setTimeFormat] = useState<TimeFormatPreference>(() =>
     readTimeFormatPreference(window.localStorage)
   );
+  const [memberPanelOpen, setMemberPanelOpen] = useState(() => readMemberPanelOpen(window.localStorage));
   const [previewOverride, setPreviewOverride] = useState<{ userId: string; value: ExternalPreviewPreferences } | null>(
     null
   );
@@ -44,6 +46,10 @@ export function usePresentationPreferences(userId: string | null) {
     saveTimeFormatPreference(window.localStorage, next);
     setTimeFormat(next);
   }, []);
+  const changeMemberPanelOpen = useCallback((open: boolean) => {
+    saveMemberPanelOpen(window.localStorage, open);
+    setMemberPanelOpen(open);
+  }, []);
   const changeExternalPreview = useCallback(
     (provider: keyof ExternalPreviewPreferences, enabled: boolean) => {
       if (!userId) return;
@@ -67,6 +73,8 @@ export function usePresentationPreferences(userId: string | null) {
     changeLanguage,
     changeTheme,
     changeTimeFormat,
+    /** Both halves of the choice, ready to spread into the shell. */
+    memberPanel: { memberPanelOpen, onMemberPanelOpenChange: changeMemberPanelOpen },
     changeExternalPreview
   };
 }

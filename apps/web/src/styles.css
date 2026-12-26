@@ -3670,15 +3670,97 @@ button.reply-quote:focus-visible .reply-quote-body {
 
 .connection-signal {
   align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
   display: inline-flex;
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  gap: 6px;
+  flex: 1 1 auto;
+  font: inherit;
+  gap: 10px;
+  min-width: 0;
+  padding: 2px 6px;
+  text-align: left;
   white-space: nowrap;
 }
 
+button.connection-signal {
+  cursor: pointer;
+}
+
+button.connection-signal:hover {
+  background: var(--surface-2);
+}
+
+.connection-signal .dock-status > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connection-signal .dock-status-room {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The voice path's own latency, on hover or keyboard focus. */
+.connection-latency-tip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  bottom: calc(100% + 8px);
+  box-shadow: var(--shadow);
+  color: var(--fg);
+  display: none;
+  font-size: 12px;
+  left: 0;
+  padding: 4px 9px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.connection-signal:hover + .connection-latency-tip,
+.connection-signal:focus-visible + .connection-latency-tip {
+  display: block;
+}
+
+.voice-connection-detail {
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+}
+
+.voice-connection-detail > :not(button) {
+  margin: 0;
+  padding-inline: 10px;
+}
+
+.voice-connection-detail > strong {
+  padding-top: 6px;
+}
+
+.voice-connection-detail dl {
+  display: grid;
+  gap: 5px;
+}
+
+.voice-connection-detail dl > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.voice-connection-detail dt,
+.voice-connection-detail p {
+  color: var(--muted);
+}
+
+.voice-connection-detail dd {
+  margin: 0;
+}
+
 .connection-signal svg {
+  flex: 0 0 auto;
   fill: currentColor;
   height: 16px;
   width: 20px;
@@ -6858,24 +6940,6 @@ button.reply-quote:focus-visible .reply-quote-body {
   flex: 0 0 auto;
 }
 
-.voice-diagnostics-download {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 4px;
-  border: 0;
-  border-radius: 4px;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-
-.voice-diagnostics-download:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
 /* Update discovery is quiet and shares the dock's reserved space. */
 .voice-dock .dock-room {
   flex-direction: column;
@@ -6889,6 +6953,7 @@ button.reply-quote:focus-visible .reply-quote-body {
   gap: 10px;
   min-width: 0;
   min-height: 20px;
+  position: relative;
 }
 .dock-update-link {
   display: grid;

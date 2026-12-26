@@ -21,7 +21,6 @@ import { type AudioLevels } from "../lib/audioLevels.js";
 import type { RoomHistory } from "../lib/channelState.js";
 import { type LanguageCode, type TranslationKey, type VoiceErrorKey } from "../lib/i18n.js";
 import type { UseAudioDevicesResult } from "../lib/useAudioDevices.js";
-import type { ConnectionHealth } from "../lib/useConnectionHealth.js";
 import type { VoiceQuality } from "../lib/useVoiceQuality.js";
 import type { NotificationSoundPreferences } from "../lib/notificationSounds.js";
 import type { ExternalPreviewPreferences } from "../lib/externalPreviewPreferences.js";
@@ -71,7 +70,6 @@ export interface ShellModel {
   /** The active Server's Roles, highest first. */
   serverRoles: RoleSummary[];
   socketState: "connecting" | "live" | "reconnecting" | "offline";
-  connectionHealth: ConnectionHealth;
   voiceQuality: VoiceQuality;
   screenConnectionWarnings: Record<string, boolean>;
   /** Received picture height per sharer, for the quality badge. */
@@ -129,6 +127,8 @@ export interface ShellModel {
   drawer: Drawer;
   theme: ThemeChoice;
   timeFormat: TimeFormatPreference;
+  /** Whether text channels show the member panel beside the messages on a wide screen. */
+  memberPanelOpen: boolean;
   language: LanguageCode;
   t: Translate;
   currentRoom: RoomSummary | undefined;
@@ -187,6 +187,7 @@ export interface ShellActions {
   onDrawerChange: (drawer: Drawer) => void;
   onThemeChange: (theme: ThemeChoice) => void;
   onTimeFormatChange: (timeFormat: TimeFormatPreference) => void;
+  onMemberPanelOpenChange: (open: boolean) => void;
   onLanguageChange: (language: LanguageCode) => void;
   onJoinVoice: (roomId: string, options?: VoiceJoinRequest) => Promise<boolean>;
   onWatchLive: (request: LiveWatchRequest) => void;

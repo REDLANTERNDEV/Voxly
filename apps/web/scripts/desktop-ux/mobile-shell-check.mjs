@@ -21,12 +21,12 @@ try {
       await expect(page.locator(".drawer-voice-status .account-menu")).toBeVisible();
       assert.equal(await page.locator(".drawer-download").count(), 0);
       assert.equal(await page.locator(".workspace-server > .sidebar-menu-trigger").count(), 0);
-      await page.locator(".mobile-server-menu").click();
+      await page.locator(".rail-server-menu").click();
       await expect(page.locator(".context-menu")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.locator(".mobile-server-menu")).toBeFocused();
+      await expect(page.locator(".rail-server-menu")).toBeFocused();
       await page.locator(".drawer-voice-status summary").click();
-      await expect(page.locator(".drawer-voice-status .account-settings-link")).toBeVisible();
+      await expect(page.locator(".drawer-voice-status .account-menu-panel")).toBeVisible();
       await page.locator(".drawer-voice-status summary").click();
       await page.evaluate(() => window.fixtureJoin());
       await page.locator(".workspace-drawer-close").click();

@@ -1581,10 +1581,6 @@ select {
     width: 40px;
   }
 
-  .connection-signal > span {
-    display: none;
-  }
-
   .settings-nav-item,
   .channel-item,
   .member-row,
@@ -1795,6 +1791,31 @@ select {
 .room-header-icon svg {
   height: 17px;
   width: 17px;
+}
+/* Both side panels are open beside a narrow header: the link keeps its mark. */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .app-shell:not(.is-voice-stage, .is-members-hidden) .room-action-link > span {
+    display: none;
+  }
+  .room-header .room-actions {
+    flex-wrap: nowrap;
+  }
+  .room-title > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.member-panel-toggle {
+  color: var(--muted);
+}
+.member-panel-toggle[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.member-panel-toggle .ui-icon {
+  height: 20px;
+  width: 20px;
 }
 .room-title strong {
   font-size: 17px;
@@ -2096,10 +2117,12 @@ select {
   gap: 16px;
 }
 @media (min-width: 901px) {
-  .app-shell.is-voice-stage {
+  .app-shell.is-voice-stage,
+  .app-shell.is-members-hidden {
     grid-template-columns: 52px var(--sidebar) minmax(0, 1fr);
   }
-  .app-shell.is-voice-stage > .member-panel {
+  .app-shell.is-voice-stage > .member-panel,
+  .app-shell.is-members-hidden > .member-panel {
     display: none;
   }
   .voice-tile-grid:has(> :only-child) {
@@ -3282,6 +3305,23 @@ select {
   body:has(.voice-dock:not(.drawer-voice-status) > .dock-controls:empty) .app-shell > .main-panel {
     height: calc(100% + var(--dock) + 24px);
   }
+  /* With the member panel closed the account chip sits under the messages, so
+     they stop above it. */
+  body:has(.voice-dock:not(.drawer-voice-status) > .dock-controls:empty) .app-shell.is-members-hidden > .main-panel {
+    height: auto;
+  }
+  /* Nothing to say about the connection, the microphone or an update: the
+     channel list takes the space, as quiet chat does. */
+  body:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
+    .app-shell
+    > :is(.workspace-rail, .rail) {
+    height: calc(100% + var(--dock) + 24px);
+  }
+  .voice-dock:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
+    > .dock-room {
+    background: transparent;
+    pointer-events: none;
+  }
   .voice-dock {
     pointer-events: none;
   }
@@ -3719,6 +3759,11 @@ select {
     grid-column: 2;
     grid-row: 1;
     padding: 0;
+  }
+  /* The live regions stay in place; the account chip takes the whole row. */
+  .drawer-voice-status:not(:has(.dock-room > :is(.dock-connection, .microphone-health-warning, .dock-update-link)))
+    > .dock-self {
+    grid-column: 1 / -1;
   }
   .drawer-voice-status > .dock-controls {
     grid-column: 1 / -1;
@@ -5086,12 +5131,12 @@ select {
 .call-scene.is-enlarged .voice-tile-grid > li.is-enlarged {
   aspect-ratio: 16 / 9;
   flex-basis: 100%;
-  /* Leaves the people row and the call bar on screen beneath it. */
-  max-height: clamp(220px, 100dvh - 400px, 680px);
+  /* Leaves the people row on screen beneath it. */
+  max-height: clamp(220px, 100dvh - 336px, 680px);
   width: 100%;
 }
 .call-scene.is-people-hidden .voice-tile-grid > li.is-enlarged {
-  max-height: clamp(220px, 100dvh - 280px, 800px);
+  max-height: clamp(220px, 100dvh - 216px, 800px);
 }
 .call-scene.is-enlarged .voice-tile-grid > li:not(.is-enlarged) :is(.stage-member-actions, .voice-stream-watch) {
   min-height: 0;
@@ -5141,10 +5186,6 @@ select {
   }
 }
 
-.call-bar {
-  display: flex;
-  justify-content: center;
-}
 .call-bar-controls {
   align-items: center;
   background: var(--surface);
@@ -5220,12 +5261,14 @@ select {
   }
 }
 @media (max-width: 900px) {
-  /* The bottom dock already holds this row until fullscreen covers it. */
-  .call-bar {
-    display: none;
-  }
   .call-scene {
     padding: 8px;
+  }
+  .call-scene.is-enlarged:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
+    max-height: clamp(220px, 100dvh - 400px, 680px);
+  }
+  .call-scene.is-people-hidden:not(:fullscreen) .voice-tile-grid > li.is-enlarged {
+    max-height: clamp(220px, 100dvh - 280px, 800px);
   }
 }
 @media (max-width: 720px) {

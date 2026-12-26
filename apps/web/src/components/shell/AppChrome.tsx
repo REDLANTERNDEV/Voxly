@@ -201,7 +201,9 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
         </button>
       </div>
       <div
-        className={`app-shell ${props.route.name === "voice" ? "is-voice-stage" : ""} drawer-${props.drawer ?? "none"}`}
+        className={`app-shell ${props.route.name === "voice" ? "is-voice-stage" : ""} ${
+          props.route.name === "text" && !props.memberPanelOpen ? "is-members-hidden" : ""
+        } drawer-${props.drawer ?? "none"}`}
       >
         <WorkspaceRail
           actionMenu={actionMenu}
@@ -390,7 +392,6 @@ export function AppChrome(props: ShellModel & ShellActions & { children: ReactNo
         activeServerId={props.activeServerId}
         serverRoles={props.serverRoles}
         activeVoiceRoomId={props.activeVoiceRoomId}
-        connectionHealth={props.connectionHealth}
         voiceQuality={props.voiceQuality}
         voiceSnapshots={props.voiceSnapshots}
         microphoneHealthWarning={props.microphoneHealthWarning}

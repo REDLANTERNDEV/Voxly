@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
-import { ArrowIcon, CloseIcon, ReplyIcon, PushPinIcon } from "../../components/ui/Icons.js";
+import { ArrowIcon, CloseIcon, ReplyIcon, PushPinIcon, UsersIcon } from "../../components/ui/Icons.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { MessageListSkeleton } from "../../components/AppShellSkeleton.js";
 import { resolveRememberedRoom } from "../../lib/channelState.js";
@@ -38,6 +38,7 @@ type TextRoomProps = Pick<
   | "user"
   | "language"
   | "timeFormat"
+  | "memberPanelOpen"
   | "externalPreviews"
   | "t"
   | "currentRoom"
@@ -47,7 +48,7 @@ type TextRoomProps = Pick<
   | "serverMembers"
   | "onlineUsers"
 > &
-  Pick<ShellActions, "onNavigate"> & {
+  Pick<ShellActions, "onNavigate" | "onMemberPanelOpenChange"> & {
     messages: ChatMessage[];
     /** The room's recent history has not arrived yet, so an empty list says nothing. */
     historyLoading: boolean;
@@ -284,16 +285,28 @@ export function TextRoomScreen(props: TextRoomProps) {
       <RoomHeader
         title={props.currentRoom?.name ?? "lobby"}
         actions={
-          <button
-            className="btn btn-ghost"
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={props.t("chat.pins")}
-            title={props.t("chat.pins")}
-            onClick={() => setShowPins(true)}
-          >
-            <PushPinIcon />
-          </button>
+          <>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={props.t("chat.pins")}
+              title={props.t("chat.pins")}
+              onClick={() => setShowPins(true)}
+            >
+              <PushPinIcon />
+            </button>
+            <button
+              className="btn btn-ghost member-panel-toggle"
+              type="button"
+              aria-pressed={props.memberPanelOpen}
+              aria-label={props.t("member.list")}
+              title={props.t(props.memberPanelOpen ? "member.hideList" : "member.showList")}
+              onClick={() => props.onMemberPanelOpenChange(!props.memberPanelOpen)}
+            >
+              <UsersIcon />
+            </button>
+          </>
         }
         subtitle={props.t("room.generalTalk")}
         actionLabel={targetVoiceRoom ? props.t("room.openChannel", { channel: targetVoiceRoom.name }) : undefined}

@@ -30,3 +30,11 @@ TURNSTILE_SECRET_KEY=private-secret-key
 
 Coturn must remain directly reachable because Cloudflare's normal HTTP proxy
 does not carry arbitrary STUN/TURN UDP and TCP traffic.
+
+## Latency
+
+A proxied chat hostname adds Cloudflare's route to sign-in, messages and
+signaling only. Voice, camera and screen media travel between members directly
+or through Coturn and never cross the proxy, so the proxy does not change call
+latency. Voxly shows a member the latency of the media path during a call, in
+the voice connection details in the dock, and never the round trip to the server.

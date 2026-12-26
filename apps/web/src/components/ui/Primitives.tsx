@@ -34,7 +34,13 @@ export function RoomHeader({
       <div className="room-actions">
         {actions}
         {actionLabel && onAction ? (
-          <button className="btn btn-ghost" type="button" onClick={onAction}>
+          <button
+            className="btn btn-ghost room-action-link"
+            type="button"
+            aria-label={actionLabel}
+            title={actionLabel}
+            onClick={onAction}
+          >
             <ChatIcon />
             <span>{actionLabel}</span>
           </button>

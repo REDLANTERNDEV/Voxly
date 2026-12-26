@@ -689,10 +689,11 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   shrinking it asks the server for nothing.
 - Room and voice errors raised in fullscreen are shown inside the call area; the
   notification region is on the page it covers.
-- The call bar shares `CallControls` with the dock, so a lock or an owner's mute
-  cannot show in only one of them. It is drawn only for a member in that room,
-  below the tiles. In fullscreen it moves over the picture, because fullscreen
-  covers every other copy of the microphone control.
+- The dock is the one place call buttons are drawn, at every width. The voice
+  room adds no copy of its own: two identical rows were read as two features.
+  Fullscreen is the exception, because it covers the dock: there the same
+  `CallControls` sit over the picture, for a member in that room, so a lock or an
+  owner's mute reads the same in either.
 - Fullscreen is the whole call area, not the video, so the people row, the menus
   and the call bar stay reachable. It carries no border: with no page behind it,
   one reads as a coloured line drawn around the video. It ends with the stream.
@@ -766,7 +767,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   join, and require one localized confirmation before moving from another
   voice room. Navigate only after the acknowledged join succeeds.
 - The call surface is the sole voice-room scroll owner. Keep the call area (the enlarged tile, the
-  other tiles, then the call bar) and music in normal flow in that order; do not add
+  other tiles) and music in normal flow in that order; do not add
   nested scrollbars, sticky sections, or absolute positioning.
 - Music comes **after** the participants, not before them. The panel used to
   precede them, when it was two controls and a status line; it now carries the
@@ -779,7 +780,7 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   a screen. The same holds for a search's Results: bound the _count_ — five, at
   `musicSearchResultsMax` — rather than reaching for a height.
 - Allow the stage to contract on short viewports without covering later
-  sections, and to leave the people row and call bar on screen where the height
+  sections, and to leave the people row on screen where the height
   allows. Fullscreen remains exempt from in-panel height bounds.
 - The Music panel requires the viewed room to be active and its authoritative
   snapshot to confirm this Device is in that room.
@@ -929,12 +930,21 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   on mobile.
 - Owner-enforced mute/deafen dock controls are red, disabled, and cannot be
   cleared by the affected member. Self-managed off controls remain gray.
-- Show Socket.IO health as signal bars plus the median RTT. After three seconds
-  disconnected, make the app inert under the technical reconnect overlay; keep
+- Never show the server round trip to a member as a number. It crosses the
+  operator's proxy or CDN, voice does not, and members read it as their ping in
+  the call. Outside a call the dock says nothing while the server is reachable
+  and "Reconnecting" while it is not; an empty connection area gives its space
+  to the channel list.
+- In a call the dock is a button: signal bars, "Voice connected" or the problem
+  by name, and the channel. The media path's own latency appears on hover or
+  focus, and its popover holds latency, loss, route, the symptom and the
+  diagnostics download. Alone in a channel it shows no figures. The live region
+  carries the verdict only, never a changing number.
+- After three seconds disconnected, make the app inert under the technical reconnect overlay; keep
   it open until the reconnected socket completes a successful probe.
 - Probe immediately after connect and every five seconds with one request in
-  flight. Use a 2.5-second ACK timeout and the median of the latest five
-  successes: up to 150ms is green, 151–300ms yellow, and above 300ms red.
+  flight and a 2.5-second ACK timeout. The probe decides only whether the server
+  answers.
   While disconnected, disable only Socket.IO-dependent voice, join, and LIVE
   actions before the overlay threshold; HTTP-backed surfaces remain usable.
 - Reconnect copy remains technical and localized: distinguish browser offline,
@@ -987,6 +997,11 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   rather than three. Leaving the three-row template in place hands the composer
   the track that grows and stops the message list at the height of its own
   messages.
+- The room header's member-list button sits beside the pins button in text rooms
+  only, and the panel starts open. It is one choice for every channel, kept on
+  the device and never sent to the server. A voice room keeps the panel closed
+  and draws no button. Under 900px the choice does nothing: members open from
+  the top bar's drawer.
 - Keep the pins entry point available in the text-room viewport's compact
   toolbar when the room header is hidden. Historical navigation shares that
   toolbar; neither control adds a growing track to the room grid.
@@ -994,12 +1009,10 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   controls remain aligned at the top with 44px targets and 8px insets. The
   field's heading goes off screen but stays in the document, the send control keeps its mark and drops its word, and the
   error line collapses while it is empty.
-- On mobile, account, room/connection status, ping, diagnostics and update
+- On mobile, account, room/connection status, diagnostics and update
   status live in the left drawer. It shows no online count: the member panel
   already does, and the drawer's copy only repeated it. The bottom dock contains only a
   compact call-control row during calls; outside calls it reserves no space.
-  That row is why the voice room draws no call bar of its own at this width,
-  except in fullscreen, which covers the dock.
   Keep Join available in the voice surface or drawer. Dock height variables,
   composer spacing and safe areas must agree. Download desktop is a labeled
   action on wide screens only. Desktop keeps its dock.

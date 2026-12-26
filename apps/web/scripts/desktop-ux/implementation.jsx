@@ -5,6 +5,7 @@ import { LiveStreamPopover } from "../../src/components/LiveStreamPopover.js";
 import { ScreenIcon } from "../../src/components/ui/Icons.js";
 import { createRoot } from "react-dom/client";
 import { StageActionsContext } from "../../src/components/shell/StageMemberActions.js";
+import { VoiceDock } from "../../src/components/shell/VoiceDock.js";
 import { VoiceRoomScreen } from "../../src/features/voice/VoiceRoomScreen.js";
 import { InviteScreen } from "../../src/features/auth/InviteScreen.js";
 import { OwnerClaimScreen, AccessClaimScreen } from "../../src/features/auth/ClaimScreens.js";
@@ -234,7 +235,14 @@ function Check() {
   };
   return (
     <StageActionsContext value={stageActions}>
-      <div style={{ height: "100dvh", display: "grid", gridTemplateRows: "auto 1fr" }}>
+      <div
+        style={{
+          height: "100dvh",
+          display: "grid",
+          gridTemplateRows: "auto minmax(0, 1fr)",
+          paddingBottom: params.has("dock") ? 100 : 0
+        }}
+      >
         <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
           <button className="btn" onClick={() => setLive(false)}>
             End source
@@ -316,6 +324,29 @@ function Check() {
           onScreenVolumeChange={() => {}}
           onMusicControl={async () => ({ ok: false, error: "no_music_bot" })}
         />
+        {params.has("dock") ? (
+          <VoiceDock
+            {...{ t, user, controls: createInitialVoiceControls(), activeServerId: room.serverId, currentRoom: room }}
+            language={params.get("lang") ?? "en"}
+            timeFormat="auto"
+            activeVoiceRoomId={joined ? room.id : null}
+            currentNickname="Mira"
+            route={{ name: "voice", roomId: room.id, serverId: room.serverId }}
+            rooms={{ text: [], voice: [room] }}
+            servers={[]}
+            serverRoles={[]}
+            serverMembers={[]}
+            onlineUsers={[]}
+            presenceChoice={{ status: "online", expiresAt: null }}
+            socketState="live"
+            voiceModeration={{ muted: false, deafened: false }}
+            voiceQuality={{ grade: "measuring", symptom: "none", reading: null, transport: null }}
+            voiceSnapshots={{}}
+            onToggleControl={() => {}}
+            onLeaveVoice={() => {}}
+            onJoinVoice={async () => true}
+          />
+        ) : null}
       </div>
     </StageActionsContext>
   );

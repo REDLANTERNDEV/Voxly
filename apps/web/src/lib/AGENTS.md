@@ -381,11 +381,9 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 
 ## Connection Health Lifecycle
 
-- Keep RTT classification in a pure helper and Socket.IO timers/listeners in a
-  lifecycle hook. Probe immediately after connect and then every five seconds.
-- Allow only one 2.5-second ACK wait at a time. Keep the latest five successful
-  samples, display their median, and classify 0–150ms green, 151–300ms yellow,
-  and greater than 300ms red; a timeout is degraded red state.
+- Keep Socket.IO timers/listeners in a lifecycle hook. Probe immediately after connect and then every five seconds.
+- Allow only one 2.5-second ACK wait at a time. The probe reports whether the
+  server answers, not how fast: its round trip is not kept or shown.
 - Increment a connection generation on reconnect and ignore late ACKs or
   timers from an older generation. Cleanup disconnect delays, probe intervals,
   ACK timeouts, and socket listeners idempotently.
@@ -396,9 +394,10 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 ## Voice Quality Measurement
 
 - The Socket.IO round trip and the voice path are different connections and
-  must never stand in for each other. Report the round trip outside a call;
-  report the media inside one. A green round trip beside audibly broken audio is
-  the failure this exists to prevent.
+  must never stand in for each other. Report the media inside a call, and no
+  server round trip anywhere: behind a proxy such as Cloudflare it reads as a
+  ping problem the call does not have, and green beside audibly broken audio it
+  hides one it does.
 - Sample `getStats` on the live peer connections, not on a snapshot of them.
   Keep counters per peer connection and rebuild the map from the current peers
   each tick, so a peer that leaves takes its totals with it and a reconnected

@@ -39,7 +39,7 @@ export function ContextMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [overlays] = useState(() => new Set<HTMLElement>());
   const { refs, floatingStyles, isPositioned } = useFloating({
-    placement: "bottom-start",
+    placement: descriptor.above ? "top-start" : "bottom-start",
     strategy: "fixed",
     whileElementsMounted: autoUpdate,
     middleware: [

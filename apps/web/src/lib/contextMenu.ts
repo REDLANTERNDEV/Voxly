@@ -3,6 +3,8 @@ export interface ContextMenuDescriptor {
   position: { x: number; y: number };
   anchor?: { x: number; y: number };
   trigger: HTMLButtonElement | null;
+  /** Opens upwards from the anchor, for a trigger at the foot of the window. */
+  above?: boolean;
 }
 
 export type ContextMenuAction = { type: "open"; menu: ContextMenuDescriptor } | { type: "close" };
@@ -34,12 +36,14 @@ export function createContextMenuDescriptor(
   input: Parameters<typeof clampContextMenuPosition>[0] & {
     key: string;
     trigger: HTMLButtonElement | null;
+    above?: boolean;
   }
 ): ContextMenuDescriptor {
   return {
     key: input.key,
     anchor: { x: input.x, y: input.y },
     trigger: input.trigger,
+    ...(input.above ? { above: true } : {}),
     position: clampContextMenuPosition(input)
   };
 }

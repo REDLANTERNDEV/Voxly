@@ -257,7 +257,6 @@ export function App() {
         serverMembers: workspace.serverMembers,
         serverRoles: workspace.serverRoles,
         socketState: realtime.socketState,
-        connectionHealth: audio.connectionHealth,
         voiceQuality: audio.voiceQuality,
         ...audio.screenConnection,
         activeVoiceRoomId: audio.voice.activeRoomId,
@@ -325,6 +324,7 @@ export function App() {
         onDrawerChange: setDrawer,
         onThemeChange: changeTheme,
         onTimeFormatChange: changeTimeFormat,
+        ...preferences.memberPanel,
         onLanguageChange: changeLanguage,
         onJoinVoice,
         onWatchLive: (request: LiveWatchRequest) => {
