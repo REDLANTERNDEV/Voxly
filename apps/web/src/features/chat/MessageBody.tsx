@@ -1,18 +1,15 @@
 import type { MessageMention, PresenceUser } from "@voxly/shared";
-import { useState } from "react";
 import type { Translate } from "../../app/types.js";
 import { installationOrigins, openInviteInPlace, parseInviteInput } from "../../lib/invites.js";
 import { messageContentSegments } from "../../lib/messageEmbeds.js";
-import { ChatDialog } from "./ChatDialog.js";
+import { PersonButton } from "../../components/shell/PersonButton.js";
 import { useServerRoles } from "../../app/serverRolesContext.js";
-import { RoleLabels } from "../../components/ui/RoleLabels.js";
-import { heldRoles, roleDisplayName } from "../../lib/roles.js";
+import { roleDisplayName } from "../../lib/roles.js";
 
 export function MessageBody({
   body,
   mentions,
   members = [],
-  onlineUsers = [],
   t,
   links = true,
   cards = true
@@ -20,12 +17,10 @@ export function MessageBody({
   body: string;
   mentions: MessageMention[];
   members?: PresenceUser[];
-  onlineUsers?: PresenceUser[];
   t: Translate;
   links?: boolean;
   cards?: boolean;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const serverRoles = useServerRoles();
   const pieces: Array<{ text: string; mention?: MessageMention }> = [];
   let offset = 0;
@@ -35,8 +30,6 @@ export function MessageBody({
     offset = mention.end;
   }
   pieces.push({ text: body.slice(offset) });
-  const selected = members.find((member) => member.userId === selectedId);
-  const selectedMention = mentions.find((mention) => mention.kind === "person" && mention.userId === selectedId);
   return (
     <>
       {pieces.map((piece, index) => {
@@ -100,24 +93,19 @@ export function MessageBody({
               ? `@${t("common.deletedMember")}`
               : `@${member?.nickname ?? mention.nickname}`;
         return mention.kind === "person" && !deleted && cards ? (
-          <button type="button" className="message-mention" key={index} onClick={() => setSelectedId(mention.userId)}>
+          <PersonButton
+            className="message-mention"
+            key={index}
+            person={member ?? { userId: mention.userId, nickname: mention.nickname, mentionCode: mention.mentionCode }}
+          >
             {label}
-          </button>
+          </PersonButton>
         ) : (
           <span className="message-mention" key={index}>
             {label}
           </span>
         );
       })}
-      {selectedId && selectedMention && !selectedMention.authorDeleted ? (
-        <ChatDialog title={t("chat.personCard")} t={t} onClose={() => setSelectedId(null)}>
-          <p className="chat-person-name">{selected?.nickname ?? selectedMention.nickname}</p>
-          <p className="mono">#{selected?.mentionCode ?? selectedMention.mentionCode}</p>
-          <p>{selected ? t(selected.role === "owner" ? "chat.owner" : "chat.member") : t("chat.formerMember")}</p>
-          {selected ? <RoleLabels roles={heldRoles(serverRoles, selected)} t={t} /> : null}
-          <p>{t(onlineUsers.some((member) => member.userId === selectedId) ? "chat.online" : "chat.offline")}</p>
-        </ChatDialog>
-      ) : null}
     </>
   );
 }

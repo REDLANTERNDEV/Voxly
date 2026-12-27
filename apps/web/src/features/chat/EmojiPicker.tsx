@@ -10,7 +10,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Translate } from "../../app/types.js";
 import { moveInGrid } from "../../lib/emojiGrid.js";
 import { rememberEmoji, useRecentEmoji } from "../../lib/recentReactions.js";
-import { ChatDialog } from "./ChatDialog.js";
+import { AnchoredPopover, type PopoverAnchor } from "../../components/ui/AnchoredPopover.js";
 
 type SectionId = "recent" | ChatEmojiGroup;
 interface Section {
@@ -26,24 +26,29 @@ const groupGlyph = Object.fromEntries(
 /**
  * The emoji picker for the composer and for reactions alike.
  *
- * Like Discord's: a search box and a row of group tabs stay on top, and below
- * them one scrolling list of groups, each under its own heading, starting with
- * what this Device used last. The tabs jump to a group and follow the scroll.
+ * Like Discord's, it opens beside the button that asked for it: a search box on
+ * top, the group tabs down the left, and one scrolling list of groups, each
+ * under its own heading, starting with what this Device used last. The tabs
+ * jump to a group and follow the scroll.
  * Typing a search folds the groups into one list of matches in either language.
  */
 export function EmojiPicker({
+  anchor,
+  placement = "left-start",
   t,
   onSelect,
   onClose,
   reactions
 }: {
+  anchor: PopoverAnchor;
+  placement?: "left-start" | "top-start";
   t: Translate;
   onSelect(emoji: string): void;
   onClose(): void;
   reactions?: MessageReaction[];
 }) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<SectionId>("recent");
+  const [reached, setActive] = useState<SectionId>("recent");
   const [focusIndex, setFocusIndex] = useState(0);
   const [preview, setPreview] = useState<ChatEmojiEntry | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +83,8 @@ export function EmojiPicker({
   }, [normalized, recent]);
   const flat = sections.flatMap((section) => section.entries);
   const tabs: SectionId[] = [...(recent.length ? (["recent"] as const) : []), ...chatEmojiGroups];
+  // Recently used has no tab until something has been used.
+  const active = tabs.includes(reached) ? reached : tabs[0];
 
   function sectionLabel(id: SectionId) {
     return t(id === "recent" ? "chat.emoji.recent" : `chat.emoji.${id}`);
@@ -124,7 +131,14 @@ export function EmojiPicker({
 
   let position = 0;
   return (
-    <ChatDialog title={t("chat.emojiPicker")} onClose={onClose} t={t} initialFocus={searchRef}>
+    <AnchoredPopover
+      anchor={anchor}
+      placement={placement}
+      label={t("chat.emojiPicker")}
+      className="emoji-popover"
+      initialFocus={searchRef}
+      onClose={onClose}
+    >
       <div className="emoji-picker">
         <div className="emoji-picker-top">
           <input
@@ -144,6 +158,13 @@ export function EmojiPicker({
               scrollRef.current?.querySelector<HTMLButtonElement>(".emoji-grid button")?.focus();
             }}
           />
+        </div>
+        {full ? (
+          <p className="chat-help" role="status">
+            {t("chat.reactionLimit")}
+          </p>
+        ) : null}
+        <div className="emoji-main">
           {normalized ? null : (
             <div className="emoji-categories" role="group" aria-label={t("chat.emojiCategories")}>
               {tabs.map((id) => (
@@ -160,47 +181,42 @@ export function EmojiPicker({
               ))}
             </div>
           )}
-        </div>
-        {full ? (
-          <p className="chat-help" role="status">
-            {t("chat.reactionLimit")}
-          </p>
-        ) : null}
-        <div className="emoji-scroll" ref={scrollRef} onScroll={followScroll} onKeyDown={moveFocus}>
-          {sections.map((section) => (
-            <section
-              key={section.id}
-              data-section={section.id}
-              aria-label={normalized ? t("chat.emojiSearch") : sectionLabel(section.id)}
-            >
-              {normalized ? null : <h3 className="emoji-section-heading">{sectionLabel(section.id)}</h3>}
-              <div className="emoji-grid">
-                {section.entries.map((entry) => {
-                  const [emoji, , en, tr] = entry;
-                  const index = position++;
-                  return (
-                    <button
-                      type="button"
-                      key={`${section.id}-${emoji}`}
-                      tabIndex={index === Math.min(focusIndex, flat.length - 1) ? 0 : -1}
-                      disabled={full && !reactions?.some((reaction) => reaction.emoji === emoji)}
-                      aria-label={`${emoji} ${en} / ${tr}`}
-                      title={`${en} / ${tr}`}
-                      onMouseEnter={() => setPreview(entry)}
-                      onFocus={() => {
-                        setPreview(entry);
-                        setFocusIndex(index);
-                      }}
-                      onClick={() => choose(emoji)}
-                    >
-                      {emoji}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-          {!flat.length ? <p className="emoji-empty">{t("chat.noResults")}</p> : null}
+          <div className="emoji-scroll" ref={scrollRef} onScroll={followScroll} onKeyDown={moveFocus}>
+            {sections.map((section) => (
+              <section
+                key={section.id}
+                data-section={section.id}
+                aria-label={normalized ? t("chat.emojiSearch") : sectionLabel(section.id)}
+              >
+                {normalized ? null : <h3 className="emoji-section-heading">{sectionLabel(section.id)}</h3>}
+                <div className="emoji-grid">
+                  {section.entries.map((entry) => {
+                    const [emoji, , en, tr] = entry;
+                    const index = position++;
+                    return (
+                      <button
+                        type="button"
+                        key={`${section.id}-${emoji}`}
+                        tabIndex={index === Math.min(focusIndex, flat.length - 1) ? 0 : -1}
+                        disabled={full && !reactions?.some((reaction) => reaction.emoji === emoji)}
+                        aria-label={`${emoji} ${en} / ${tr}`}
+                        title={`${en} / ${tr}`}
+                        onMouseEnter={() => setPreview(entry)}
+                        onFocus={() => {
+                          setPreview(entry);
+                          setFocusIndex(index);
+                        }}
+                        onClick={() => choose(emoji)}
+                      >
+                        {emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+            {!flat.length ? <p className="emoji-empty">{t("chat.noResults")}</p> : null}
+          </div>
         </div>
         <footer className="emoji-preview" aria-hidden="true">
           {preview ? (
@@ -213,6 +229,6 @@ export function EmojiPicker({
           )}
         </footer>
       </div>
-    </ChatDialog>
+    </AnchoredPopover>
   );
 }

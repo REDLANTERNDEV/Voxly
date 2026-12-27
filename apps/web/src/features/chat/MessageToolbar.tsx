@@ -21,10 +21,11 @@ export function MessageToolbar(props: {
   full: boolean;
   canEdit: boolean;
   busy: boolean;
+  pickerOpen: boolean;
   menuOpen: boolean;
   menuTriggerRef: RefObject<HTMLButtonElement | null>;
   onQuickReact(emoji: string, add: boolean): void;
-  onOpenPicker(): void;
+  onOpenPicker(trigger: HTMLButtonElement): void;
   onEdit(): void;
   onReply(): void;
   onOpenMenu(trigger: HTMLButtonElement): void;
@@ -87,7 +88,9 @@ export function MessageToolbar(props: {
         aria-label={t("chat.addReactionPicker")}
         title={t("chat.addReactionPicker")}
         disabled={props.busy}
-        onClick={props.onOpenPicker}
+        aria-haspopup="dialog"
+        aria-expanded={props.pickerOpen ? "true" : "false"}
+        onClick={(event) => props.onOpenPicker(event.currentTarget)}
       >
         <EmojiIcon />
       </button>

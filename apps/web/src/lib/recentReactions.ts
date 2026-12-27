@@ -14,7 +14,8 @@ import type { StorageLike } from "./voiceVolume.js";
 export const recentEmojiStorageKey = "voxly:recent-emoji:v1";
 export const recentEmojiLimit = 24;
 export const quickReactionCount = 3;
-export const defaultQuickReactions = ["👍", "❤️", "😂"] as const;
+export const menuReactionCount = 4;
+export const defaultQuickReactions = ["👍", "❤️", "😂", "🎉"] as const;
 
 function browserStorage(): StorageLike | undefined {
   try {
@@ -54,11 +55,11 @@ export function rememberEmoji(emoji: string, storage = browserStorage()) {
   for (const listener of listeners) listener();
 }
 
-/** The toolbar's three: the most recent, topped up with the defaults. */
-export function quickReactions(recent: readonly string[]): string[] {
-  const picked = new Set(recent.slice(0, quickReactionCount));
+/** The toolbar's three or the menu's four: the most recent, topped up with the defaults. */
+export function quickReactions(recent: readonly string[], count = quickReactionCount): string[] {
+  const picked = new Set(recent.slice(0, count));
   for (const emoji of defaultQuickReactions) {
-    if (picked.size >= quickReactionCount) break;
+    if (picked.size >= count) break;
     picked.add(emoji);
   }
   return [...picked];

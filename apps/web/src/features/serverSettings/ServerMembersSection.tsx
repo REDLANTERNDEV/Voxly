@@ -1,7 +1,9 @@
 import type { PresenceUser, RoleSummary } from "@voxly/shared";
 import { useCallback, useMemo, useReducer, useState } from "react";
 import { memberRoleLabel } from "../../app/presentation.js";
-import { MemberRolesSubmenu } from "../../components/shell/SidebarMenus.js";
+import { useProfileCard } from "../../app/profileCardContext.js";
+import { MemberRolesSubmenu, MenuSeparator } from "../../components/shell/SidebarMenus.js";
+import { CloseIcon, EditIcon, HeadsetIcon, LeaveIcon, MicIcon, ProfileIcon } from "../../components/ui/Icons.js";
 import {
   canModeratePerson,
   canRenameMember,
@@ -39,6 +41,7 @@ export function ServerMembersSection(
   } & Pick<ShellActions, "onModerateMember" | "onVoiceModeration" | "onUpdateMemberNickname" | "onSetMemberRole">
 ) {
   const { t, actor, mode } = props;
+  const openProfileCard = useProfileCard();
   const users = props.users.filter((member) => (mode === "bans" ? member.bannedAt : !member.bannedAt));
   const [pendingAction, setPendingAction] = useState<{
     title: string;
@@ -129,12 +132,17 @@ export function ServerMembersSection(
               : holdsPermission(actor, "manageMembers") && outranksMember(actor, props.serverRoles, target);
           const roleRows = mode === "members" ? memberRoleRows(actor, props.serverRoles, target) : null;
           const heldRoles = props.serverRoles.filter((role) => member.roleIds.includes(role.id));
-          const hasActions = canRename || canVoiceModerateMember || canManageMembership || Boolean(roleRows);
+          // Two members may share a nickname, and here is where one is kicked or
+          // banned; a banned one is no longer a member to look up.
+          const canOpenProfile = mode === "members" && openProfileCard !== null;
+          const hasActions =
+            canOpenProfile || canRename || canVoiceModerateMember || canManageMembership || Boolean(roleRows);
           return (
             <div className="dash-table-row" role="row" key={member.id}>
               <span className="dash-cell" role="cell">
                 <MemberRow
                   user={member.nickname}
+                  userId={member.id}
                   detail={
                     member.isBot
                       ? t("member.botRole")
@@ -142,7 +150,6 @@ export function ServerMembersSection(
                         ? t("shell.ownerSession")
                         : t("shell.memberSession")
                   }
-                  owner={member.role === "owner"}
                 />
               </span>
               <span className="dash-cell" role="cell">
@@ -179,7 +186,9 @@ export function ServerMembersSection(
                           canVoiceModerateMember,
                           canManageMembership,
                           Boolean(member.bannedAt)
-                        ) + (roleRows ? 40 : 0)
+                        ) +
+                        (roleRows ? 40 : 0) +
+                        (canOpenProfile ? 40 : 0)
                       }
                     />
                     {actionMenu.active?.key === menuKey ? (
@@ -188,6 +197,20 @@ export function ServerMembersSection(
                         label={t("member.actionsFor", { nickname: member.nickname })}
                         onClose={closeMenu}
                       >
+                        {canOpenProfile ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const { trigger, position } = actionMenu.active!;
+                              closeMenu();
+                              openProfileCard({ userId: member.id, nickname: member.nickname }, trigger ?? position);
+                            }}
+                          >
+                            <span>{t("profileCard.open")}</span>
+                            <ProfileIcon />
+                          </button>
+                        ) : null}
+                        <MenuSeparator />
                         {canRename ? (
                           <button
                             type="button"
@@ -196,7 +219,8 @@ export function ServerMembersSection(
                               setNicknameTarget({ userId: member.id, nickname: member.nickname, role: member.role });
                             }}
                           >
-                            {t("member.changeNickname")}
+                            <span>{t("member.changeNickname")}</span>
+                            <EditIcon />
                           </button>
                         ) : null}
                         {roleRows ? (
@@ -228,6 +252,7 @@ export function ServerMembersSection(
                             t={t}
                           />
                         ) : null}
+                        <MenuSeparator />
                         {canVoiceModerateMember ? (
                           <>
                             <button
@@ -240,7 +265,8 @@ export function ServerMembersSection(
                                 );
                               }}
                             >
-                              {member.moderation.muted ? t("member.ownerUnmute") : t("member.ownerMute")}
+                              <span>{member.moderation.muted ? t("member.ownerUnmute") : t("member.ownerMute")}</span>
+                              <MicIcon off={!member.moderation.muted} />
                             </button>
                             <button
                               className={member.moderation.deafened ? "is-danger" : ""}
@@ -252,10 +278,14 @@ export function ServerMembersSection(
                                 );
                               }}
                             >
-                              {member.moderation.deafened ? t("member.ownerUndeafen") : t("member.ownerDeafen")}
+                              <span>
+                                {member.moderation.deafened ? t("member.ownerUndeafen") : t("member.ownerDeafen")}
+                              </span>
+                              <HeadsetIcon off={!member.moderation.deafened} />
                             </button>
                           </>
                         ) : null}
+                        <MenuSeparator />
                         {canManageMembership ? (
                           <>
                             <button
@@ -266,7 +296,8 @@ export function ServerMembersSection(
                                 requestBan(member);
                               }}
                             >
-                              {member.bannedAt ? t("common.unban") : t("common.ban")}
+                              <span>{member.bannedAt ? t("common.unban") : t("common.ban")}</span>
+                              <CloseIcon />
                             </button>
                             {!member.bannedAt ? (
                               <button
@@ -285,7 +316,8 @@ export function ServerMembersSection(
                                   });
                                 }}
                               >
-                                {t("member.kick")}
+                                <span>{t("member.kick")}</span>
+                                <LeaveIcon />
                               </button>
                             ) : null}
                           </>

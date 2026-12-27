@@ -554,8 +554,8 @@ const expected = String.raw`{
         }
       },
       {
-        "kind": "message",
-        "body": "replying to nothing soon",
+        "kind": "messagePinned",
+        "body": "",
         "mentions": [],
         "reactionState": {
           "version": 0,
@@ -565,6 +565,36 @@ const expected = String.raw`{
         "id": "id-14",
         "roomId": "general",
         "serverId": "the-basement",
+        "sequence": 7,
+        "userId": "user-Owner",
+        "nickname": "Owner",
+        "authorDeleted": false,
+        "createdAt": "<time>",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "id-13",
+        "replyTo": {
+          "kind": "message",
+          "messageId": "id-13",
+          "userId": "user-Ahmet",
+          "nickname": "Ahmo",
+          "authorDeleted": false,
+          "body": "pin me",
+          "mentions": []
+        }
+      },
+      {
+        "kind": "messagePinned",
+        "body": "",
+        "mentions": [],
+        "reactionState": {
+          "version": 0,
+          "reactions": []
+        },
+        "pinnedAt": null,
+        "id": "id-15",
+        "roomId": "general",
+        "serverId": "the-basement",
         "sequence": 8,
         "userId": "user-Owner",
         "nickname": "Owner",
@@ -572,7 +602,91 @@ const expected = String.raw`{
         "createdAt": "<time>",
         "editedAt": null,
         "suppressedEmbedKeys": [],
-        "replyToMessageId": "id-15",
+        "replyToMessageId": "id-7",
+        "replyTo": {
+          "kind": "message",
+          "messageId": "id-7",
+          "userId": "user-Owner",
+          "nickname": "Owner",
+          "authorDeleted": false,
+          "body": "hi @Ahmo and @everyone, @#CODE-Zeynep too @Ahmo",
+          "mentions": [
+            {
+              "kind": "person",
+              "userId": "user-Ahmet",
+              "id": "id-3",
+              "start": 3,
+              "end": 8,
+              "nickname": "Ahmo",
+              "mentionCode": "CODE-Ahmet",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet"
+              ]
+            },
+            {
+              "kind": "everyone",
+              "id": "id-4",
+              "start": 13,
+              "end": 22,
+              "nickname": "",
+              "mentionCode": "",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet",
+                "user-Owner",
+                "user-Zeynep"
+              ]
+            },
+            {
+              "kind": "person",
+              "userId": "user-Zeynep",
+              "id": "id-5",
+              "start": 24,
+              "end": 32,
+              "nickname": "",
+              "mentionCode": "CODE-Zeynep",
+              "authorDeleted": true,
+              "recipientIds": [
+                "user-Zeynep"
+              ]
+            },
+            {
+              "kind": "person",
+              "userId": "user-Ahmet",
+              "id": "id-6",
+              "start": 37,
+              "end": 42,
+              "nickname": "Ahmo",
+              "mentionCode": "CODE-Ahmet",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "kind": "message",
+        "body": "replying to nothing soon",
+        "mentions": [],
+        "reactionState": {
+          "version": 0,
+          "reactions": []
+        },
+        "pinnedAt": null,
+        "id": "id-16",
+        "roomId": "general",
+        "serverId": "the-basement",
+        "sequence": 10,
+        "userId": "user-Owner",
+        "nickname": "Owner",
+        "authorDeleted": false,
+        "createdAt": "<time>",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "id-17",
         "replyTo": null
       },
       {
@@ -584,10 +698,10 @@ const expected = String.raw`{
           "reactions": []
         },
         "pinnedAt": null,
-        "id": "id-16",
+        "id": "id-18",
         "roomId": "general",
         "serverId": "the-basement",
-        "sequence": 9,
+        "sequence": 11,
         "userId": "user-Owner",
         "nickname": "Owner",
         "authorDeleted": false,
@@ -598,7 +712,7 @@ const expected = String.raw`{
         "replyTo": null
       }
     ],
-    "readThroughSequence": 9
+    "readThroughSequence": 11
   },
   "pins": {
     "messages": [
@@ -1084,8 +1198,8 @@ const expected = String.raw`{
         }
       },
       {
-        "kind": "message",
-        "body": "replying to nothing soon",
+        "kind": "messagePinned",
+        "body": "",
         "mentions": [],
         "reactionState": {
           "version": 0,
@@ -1095,6 +1209,36 @@ const expected = String.raw`{
         "id": "id-14",
         "roomId": "general",
         "serverId": "the-basement",
+        "sequence": 7,
+        "userId": "user-Owner",
+        "nickname": "Owner",
+        "authorDeleted": false,
+        "createdAt": "<time>",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "id-13",
+        "replyTo": {
+          "kind": "message",
+          "messageId": "id-13",
+          "userId": "user-Ahmet",
+          "nickname": "Ahmo",
+          "authorDeleted": false,
+          "body": "pin me",
+          "mentions": []
+        }
+      },
+      {
+        "kind": "messagePinned",
+        "body": "",
+        "mentions": [],
+        "reactionState": {
+          "version": 0,
+          "reactions": []
+        },
+        "pinnedAt": null,
+        "id": "id-15",
+        "roomId": "general",
+        "serverId": "the-basement",
         "sequence": 8,
         "userId": "user-Owner",
         "nickname": "Owner",
@@ -1102,7 +1246,91 @@ const expected = String.raw`{
         "createdAt": "<time>",
         "editedAt": null,
         "suppressedEmbedKeys": [],
-        "replyToMessageId": "id-15",
+        "replyToMessageId": "id-7",
+        "replyTo": {
+          "kind": "message",
+          "messageId": "id-7",
+          "userId": "user-Owner",
+          "nickname": "Owner",
+          "authorDeleted": false,
+          "body": "hi @Ahmo and @everyone, @#CODE-Zeynep too @Ahmo",
+          "mentions": [
+            {
+              "kind": "person",
+              "userId": "user-Ahmet",
+              "id": "id-3",
+              "start": 3,
+              "end": 8,
+              "nickname": "Ahmo",
+              "mentionCode": "CODE-Ahmet",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet"
+              ]
+            },
+            {
+              "kind": "everyone",
+              "id": "id-4",
+              "start": 13,
+              "end": 22,
+              "nickname": "",
+              "mentionCode": "",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet",
+                "user-Owner",
+                "user-Zeynep"
+              ]
+            },
+            {
+              "kind": "person",
+              "userId": "user-Zeynep",
+              "id": "id-5",
+              "start": 24,
+              "end": 32,
+              "nickname": "",
+              "mentionCode": "CODE-Zeynep",
+              "authorDeleted": true,
+              "recipientIds": [
+                "user-Zeynep"
+              ]
+            },
+            {
+              "kind": "person",
+              "userId": "user-Ahmet",
+              "id": "id-6",
+              "start": 37,
+              "end": 42,
+              "nickname": "Ahmo",
+              "mentionCode": "CODE-Ahmet",
+              "authorDeleted": false,
+              "recipientIds": [
+                "user-Ahmet"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "kind": "message",
+        "body": "replying to nothing soon",
+        "mentions": [],
+        "reactionState": {
+          "version": 0,
+          "reactions": []
+        },
+        "pinnedAt": null,
+        "id": "id-16",
+        "roomId": "general",
+        "serverId": "the-basement",
+        "sequence": 10,
+        "userId": "user-Owner",
+        "nickname": "Owner",
+        "authorDeleted": false,
+        "createdAt": "<time>",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "id-17",
         "replyTo": null
       },
       {
@@ -1114,10 +1342,10 @@ const expected = String.raw`{
           "reactions": []
         },
         "pinnedAt": null,
-        "id": "id-16",
+        "id": "id-18",
         "roomId": "general",
         "serverId": "the-basement",
-        "sequence": 9,
+        "sequence": 11,
         "userId": "user-Owner",
         "nickname": "Owner",
         "authorDeleted": false,
@@ -1139,17 +1367,17 @@ const expected = String.raw`{
         "reactions": []
       },
       "pinnedAt": null,
-      "id": "id-14",
+      "id": "id-16",
       "roomId": "general",
       "serverId": "the-basement",
-      "sequence": 8,
+      "sequence": 10,
       "userId": "user-Owner",
       "nickname": "Owner",
       "authorDeleted": false,
       "createdAt": "<time>",
       "editedAt": "<time>",
       "suppressedEmbedKeys": [],
-      "replyToMessageId": "id-15",
+      "replyToMessageId": "id-17",
       "replyTo": null
     }
   }

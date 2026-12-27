@@ -5,14 +5,27 @@ import {
   type PresenceUser,
   type PublicUser
 } from "@voxly/shared";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api.js";
-import { initial } from "../../app/presentation.js";
+import { useProfileCard, type ProfileCardPerson } from "../../app/profileCardContext.js";
 import type { Translate } from "../../app/types.js";
 import { ConfirmDialog } from "../../components/ui/Dialogs.js";
-import { ArrowIcon, CloseIcon } from "../../components/ui/Icons.js";
-import { clampContextMenuPosition } from "../../lib/contextMenu.js";
+import { ContextMenu } from "../../components/ContextMenu.js";
+import { PersonButton } from "../../components/shell/PersonButton.js";
+import { MenuSeparator } from "../../components/shell/SidebarMenus.js";
+import type { PopoverAnchor } from "../../components/ui/AnchoredPopover.js";
+import { Avatar } from "../../components/ui/Avatar.js";
+import {
+  ArrowIcon,
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  EmojiIcon,
+  PushPinIcon,
+  ReplyIcon,
+  TrashIcon
+} from "../../components/ui/Icons.js";
+import type { ContextMenuDescriptor } from "../../lib/contextMenu.js";
 import { copyText } from "../../lib/copyText.js";
 import { type LanguageCode } from "../../lib/i18n.js";
 import { messageEmbeds, type MessageEmbed } from "../../lib/messageEmbeds.js";
@@ -23,7 +36,9 @@ import {
   formatMessageDateTime,
   formatMessageTimestamp,
   messageDeleteFailureCopy,
-  messagePermissions
+  isNoticeKind,
+  messagePermissions,
+  sentenceParts
 } from "../../lib/messages.js";
 import type { TimeFormatPreference } from "../../lib/timeFormat.js";
 import type { ExternalPreviewPreferences } from "../../lib/externalPreviewPreferences.js";
@@ -40,7 +55,8 @@ import {
 } from "../../lib/chatInteractions.js";
 import { ReplyQuote } from "./ReplyQuote.js";
 import { MessageToolbar } from "./MessageToolbar.js";
-import { quickReactions, rememberEmoji, useRecentEmoji } from "../../lib/recentReactions.js";
+import { PinConfirmDialog } from "./PinConfirmDialog.js";
+import { menuReactionCount, quickReactions, rememberEmoji, useRecentEmoji } from "../../lib/recentReactions.js";
 import {
   reconcileMentionContent,
   noMemberIdentityChanges,
@@ -61,6 +77,7 @@ export function MessageItem({
   onSuppressEmbed,
   onReply,
   onJumpToMessage,
+  onOpenPins,
   onShowEmbedOnce,
   onOpenPrivacySettings,
   revealedEmbedKeys,
@@ -87,6 +104,7 @@ export function MessageItem({
   onSuppressEmbed: (messageId: string, embedKey: string) => Promise<void>;
   onReply: (message: ChatMessage) => void;
   onJumpToMessage: (messageId: string) => void;
+  onOpenPins: () => void;
   onShowEmbedOnce: (embedKey: string) => void;
   onOpenPrivacySettings: () => void;
   revealedEmbedKeys: ReadonlySet<string>;
@@ -117,23 +135,26 @@ export function MessageItem({
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [pendingEmbed, setPendingEmbed] = useState<MessageEmbed | null>(null);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<ContextMenuDescriptor | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [confirmingPin, setConfirmingPin] = useState(false);
   const [wavedNow, setWavedNow] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const quick = quickReactions(useRecentEmoji());
+  const [pickerAnchor, setPickerAnchor] = useState<PopoverAnchor | null>(null);
+  const recentEmoji = useRecentEmoji();
+  const quick = quickReactions(recentEmoji);
   const ownEmoji = new Set(
     message.reactionState.reactions
       .filter((reaction) => reaction.userIds.includes(user.id))
       .map((reaction) => reaction.emoji)
   );
   const existingEmoji = new Set(message.reactionState.reactions.map((reaction) => reaction.emoji));
+  const reactionsFull = message.reactionState.reactions.length >= maxMessageReactionKinds;
   // Read when the menu opens: by the time an item is chosen the selection may be gone.
   const [menuSelection, setMenuSelection] = useState("");
   const articleRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const editRef = useRef<HTMLTextAreaElement | null>(null);
   useAutoHeight(editRef, draft, { active: isEditing, viewportShare: 0.5 });
-  const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const permissions = messagePermissions({
     currentUserId: user.id,
@@ -141,12 +162,18 @@ export function MessageItem({
     messageUserId: message.userId,
     messageKind: message.kind
   });
-  const isNotice = message.kind === "memberJoined";
+  const isNotice = isNoticeKind(message.kind);
+  const isPinNotice = message.kind === "messagePinned";
   const isOwn = message.userId === user.id;
   const displayNickname = message.authorDeleted ? t("common.deletedMember") : message.nickname;
   const serverRoles = useServerRoles();
   const author = members.find((member) => member.userId === message.userId);
   const authorColor = author ? memberColor(serverRoles, author) : null;
+  // Someone who has left keeps the name this message knew them by.
+  const person: ProfileCardPerson | null = message.authorDeleted
+    ? null
+    : (author ?? { userId: message.userId, nickname: message.nickname });
+  const openProfileCard = useProfileCard();
   // Anyone who can read a message can answer it, so every row has a menu.
   // A Listed channel the viewer cannot enter is read, never acted on (ADR-0037).
   const hasActions = !readOnly;
@@ -161,49 +188,41 @@ export function MessageItem({
     field.closest(".message-edit")?.scrollIntoView({ block: "nearest" });
   }, [isEditing]);
 
-  useEffect(() => {
-    if (!menuPosition) return;
-
-    menuRef.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
-    function closeOnOutsidePointer(event: PointerEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuPosition(null);
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      setMenuPosition(null);
-      menuTriggerRef.current?.focus();
-    }
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menuPosition]);
-
-  function openMenu(x: number, y: number) {
+  function openMenu(x: number, y: number, fromTrigger = false) {
     setMenuSelection(
       articleRef.current
         ? selectedTextIn(articleRef.current, window.getSelection(), articleRef.current.parentElement)
         : ""
     );
-    setMenuPosition(
-      clampContextMenuPosition({
-        x,
-        y,
-        menuWidth: 160,
-        menuHeight:
-          50 +
-          (permissions.canEdit ? 42 : 0) +
-          (permissions.canDelete ? 42 : 0) +
-          (canPin ? 84 : 0) +
-          (isNotice ? 0 : 42) +
-          42,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight
-      })
-    );
+    setMenu({
+      key: `message:${message.id}`,
+      position: { x, y },
+      trigger: menuTriggerRef.current,
+      toggles: fromTrigger
+    });
   }
+
+  /** Runs one of the row's own commands, reporting a failure on the row. */
+  async function runAction(action: () => Promise<void>) {
+    setIsBusy(true);
+    setActionError("");
+    try {
+      await action();
+    } catch {
+      setActionError(t("chat.actionFailed"));
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  /** After a question asked from the row's menu: focus goes back to the button that menu hangs from. */
+  function returnToRow() {
+    window.setTimeout(() => {
+      if (document.activeElement === document.body) menuTriggerRef.current?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  const togglePin = () => runAction(() => onPin(message.id, !message.pinnedAt));
 
   function startEditing() {
     setDraft(message.body);
@@ -300,7 +319,7 @@ export function MessageItem({
         hasActions
           ? (event) => {
               if (usesNativeMessageMenu(event.target)) {
-                setMenuPosition(null);
+                setMenu(null);
                 return;
               }
               event.preventDefault();
@@ -310,8 +329,8 @@ export function MessageItem({
       }
     >
       {isNotice ? (
-        <span className="message-notice-mark" aria-hidden="true">
-          <ArrowIcon />
+        <span className={`message-notice-mark ${isPinNotice ? "is-pin" : ""}`} aria-hidden="true">
+          {isPinNotice ? <PushPinIcon /> : <ArrowIcon />}
         </span>
       ) : grouped ? (
         <span
@@ -322,13 +341,27 @@ export function MessageItem({
           {formatMessageClock(message.createdAt, language, timeFormat)}
         </span>
       ) : (
-        <span className={`avatar ${isOwn ? "owner" : ""}`}>
-          {message.authorDeleted ? "—" : initial(message.nickname)}
-        </span>
+        <Avatar
+          userId={person ? message.userId : null}
+          name={message.nickname}
+          onClick={person && openProfileCard ? (event) => openProfileCard(person, event.currentTarget) : undefined}
+        />
       )}
       <div className="message-content">
-        {isNotice ? (
+        {isPinNotice ? (
+          <PinNoticeLine
+            person={person}
+            nickname={author?.nickname ?? displayNickname}
+            createdAt={message.createdAt}
+            language={language}
+            timeFormat={timeFormat}
+            t={t}
+            onJump={message.replyTo ? () => onJumpToMessage(message.replyTo!.messageId) : undefined}
+            onOpenPins={onOpenPins}
+          />
+        ) : isNotice ? (
           <WelcomeNoticeLine
+            person={person}
             nickname={displayNickname}
             createdAt={message.createdAt}
             language={language}
@@ -343,9 +376,10 @@ export function MessageItem({
           // A grouped row keeps its author and time for screen readers; sighted
           // readers have the name above and the time in the gutter on hover.
           <div className={`message-meta${grouped ? " sr-only" : ""}`}>
-            <span className="message-author">
+            {/* A grouped row's name is for screen readers alone, so it is not a Tab stop nobody can see. */}
+            <PersonButton className="message-author" person={grouped ? null : person}>
               <RoleTintedName as="span" name={displayNickname} color={message.authorDeleted ? null : authorColor} />
-            </span>
+            </PersonButton>
             {message.pinnedAt ? <span className="message-pin-label">{t("chat.pinned")}</span> : null}
             {isMentioned(message, user.id) ? <span className="sr-only">{t("chat.mentioned")}</span> : null}
             <span className="message-time mono">
@@ -363,14 +397,9 @@ export function MessageItem({
             </span>
           </div>
         )}
-        {message.replyToMessageId ? (
-          <ReplyQuote
-            reply={message.replyTo}
-            t={t}
-            onJump={onJumpToMessage}
-            members={members}
-            onlineUsers={onlineUsers}
-          />
+        {/* A Pin notice points at its message in its own sentence. */}
+        {message.replyToMessageId && !isPinNotice ? (
+          <ReplyQuote reply={message.replyTo} t={t} onJump={onJumpToMessage} members={members} />
         ) : null}
         {isEditing ? (
           <div className="message-edit">
@@ -412,13 +441,7 @@ export function MessageItem({
         ) : isNotice ? null : (
           <>
             <div className="message-body" ref={bodyRef}>
-              <MessageBody
-                body={message.body}
-                mentions={message.mentions}
-                members={members}
-                onlineUsers={onlineUsers}
-                t={t}
-              />
+              <MessageBody body={message.body} mentions={message.mentions} members={members} t={t} />
               {grouped && (message.editedAt || message.pinnedAt) ? (
                 <span className="message-inline-meta" aria-hidden="true" data-copy-skip="">
                   {message.pinnedAt ? <span className="message-pin-label">{t("chat.pinned")}</span> : null}
@@ -489,8 +512,8 @@ export function MessageItem({
             t={t}
             onReact={(emoji, add) => onReact(message.id, emoji, add)}
             onClear={(emoji) => onClearReactions(message.id, emoji)}
-            pickerOpen={pickerOpen}
-            onPickerChange={setPickerOpen}
+            pickerAnchor={pickerAnchor}
+            onPickerChange={setPickerAnchor}
             readOnly={readOnly}
           />
         ) : null}
@@ -512,133 +535,176 @@ export function MessageItem({
           quick={quick}
           own={ownEmoji}
           existing={existingEmoji}
-          full={message.reactionState.reactions.length >= maxMessageReactionKinds}
+          full={reactionsFull}
           canEdit={permissions.canEdit}
           busy={isBusy}
-          menuOpen={Boolean(menuPosition)}
+          pickerOpen={pickerAnchor !== null}
+          menuOpen={Boolean(menu)}
           menuTriggerRef={menuTriggerRef}
           onQuickReact={(emoji, add) => void reactQuickly(emoji, add)}
-          onOpenPicker={() => setPickerOpen(true)}
+          onOpenPicker={(trigger) => setPickerAnchor((current) => (current ? null : trigger))}
           onEdit={startEditing}
           onReply={() => onReply(message)}
           onOpenMenu={(trigger) => {
+            if (menu) {
+              setMenu(null);
+              return;
+            }
             const rect = trigger.getBoundingClientRect();
-            openMenu(rect.right - 160, rect.bottom + 4);
+            openMenu(rect.right - 220, rect.bottom + 4, true);
           }}
         />
       ) : null}
-      {menuPosition
-        ? createPortal(
-            <div
-              ref={menuRef}
-              className="message-context-menu"
-              role="menu"
-              aria-label={t("room.messageActions")}
-              style={{ left: menuPosition.x, top: menuPosition.y }}
+      {menu ? (
+        <ContextMenu descriptor={menu} role="menu" label={t("room.messageActions")} onClose={closeMenu}>
+          <div className="context-menu-strip">
+            {quickReactions(recentEmoji, menuReactionCount).map((emoji) => {
+              const own = ownEmoji.has(emoji);
+              return (
+                <button
+                  key={emoji}
+                  role="menuitem"
+                  type="button"
+                  aria-label={t(own ? "chat.quickUnreact" : "chat.quickReact", { emoji })}
+                  title={t(own ? "chat.quickUnreact" : "chat.quickReact", { emoji })}
+                  className={own ? "is-active" : undefined}
+                  disabled={isBusy || (reactionsFull && !existingEmoji.has(emoji))}
+                  onClick={() => {
+                    closeMenu();
+                    void reactQuickly(emoji, !own);
+                  }}
+                >
+                  {emoji}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              closeMenu();
+              setPickerAnchor({ ...menu.position, returnFocus: menu.trigger });
+            }}
+          >
+            <span>{t("chat.addReactionPicker")}</span>
+            <EmojiIcon />
+          </button>
+          <MenuSeparator />
+          {permissions.canEdit ? (
+            <button
+              role="menuitem"
+              type="button"
+              onClick={() => {
+                closeMenu();
+                startEditing();
+              }}
             >
-              {isNotice ? null : (
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuPosition(null);
-                    setActionError("");
-                    void copyMessage();
-                  }}
-                >
-                  {t(menuSelection ? "chat.copySelection" : "chat.copyText")}
-                </button>
-              )}
-              <button
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMenuPosition(null);
-                  setPickerOpen(true);
-                }}
-              >
-                {t("chat.addReactionPicker")}
-              </button>
-              <button
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMenuPosition(null);
-                  onReply(message);
-                }}
-              >
-                {t("room.reply")}
-              </button>
-              {permissions.canEdit ? (
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuPosition(null);
-                    startEditing();
-                  }}
-                >
-                  {t("common.edit")}
-                </button>
-              ) : null}
-              {canPin ? (
-                <>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setMenuPosition(null);
-                      setIsBusy(true);
-                      setActionError("");
-                      void onPin(message.id, !message.pinnedAt)
-                        .catch(() => setActionError(t("chat.actionFailed")))
-                        .finally(() => setIsBusy(false));
-                    }}
-                  >
-                    {t(message.pinnedAt ? "chat.unpin" : "chat.pin")}
-                  </button>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    disabled={isBusy || message.reactionState.reactions.length === 0}
-                    onClick={() => {
-                      setMenuPosition(null);
-                      setIsBusy(true);
-                      setActionError("");
-                      void onClearReactions(message.id)
-                        .catch(() => setActionError(t("chat.actionFailed")))
-                        .finally(() => setIsBusy(false));
-                    }}
-                  >
-                    {t("chat.clearAllReactions")}
-                  </button>
-                </>
-              ) : null}
-              {permissions.canDelete ? (
-                <button
-                  className="is-danger"
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuPosition(null);
-                    setConfirmingDelete(true);
-                  }}
-                >
-                  {t("common.delete")}
-                </button>
-              ) : null}
-            </div>,
-            document.body
-          )
-        : null}
+              <span>{t("common.edit")}</span>
+              <EditIcon />
+            </button>
+          ) : null}
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              closeMenu();
+              onReply(message);
+            }}
+          >
+            <span>{t("room.reply")}</span>
+            <ReplyIcon />
+          </button>
+          <MenuSeparator />
+          {isNotice ? null : (
+            <button
+              role="menuitem"
+              type="button"
+              onClick={() => {
+                closeMenu();
+                setActionError("");
+                void copyMessage();
+              }}
+            >
+              <span>{t(menuSelection ? "chat.copySelection" : "chat.copyText")}</span>
+              <CopyIcon />
+            </button>
+          )}
+          {canPin && !isPinNotice ? (
+            <button
+              role="menuitem"
+              type="button"
+              disabled={isBusy}
+              onClick={(event) => {
+                closeMenu();
+                if (event.shiftKey) void togglePin();
+                else setConfirmingPin(true);
+              }}
+            >
+              <span>{t(message.pinnedAt ? "chat.unpin" : "chat.pin")}</span>
+              <PushPinIcon />
+            </button>
+          ) : null}
+          <MenuSeparator />
+          {canPin ? (
+            <button
+              className="is-danger"
+              role="menuitem"
+              type="button"
+              disabled={isBusy || message.reactionState.reactions.length === 0}
+              onClick={() => {
+                closeMenu();
+                void runAction(() => onClearReactions(message.id));
+              }}
+            >
+              <span>{t("chat.clearAllReactions")}</span>
+              <CloseIcon />
+            </button>
+          ) : null}
+          {permissions.canDelete ? (
+            <button
+              className="is-danger"
+              role="menuitem"
+              type="button"
+              onClick={() => {
+                closeMenu();
+                setConfirmingDelete(true);
+              }}
+            >
+              <span>{t("common.delete")}</span>
+              <TrashIcon />
+            </button>
+          ) : null}
+        </ContextMenu>
+      ) : null}
+      {confirmingPin ? (
+        <PinConfirmDialog
+          message={message}
+          pinning={!message.pinnedAt}
+          members={members}
+          language={language}
+          timeFormat={timeFormat}
+          t={t}
+          onCancel={() => {
+            setConfirmingPin(false);
+            returnToRow();
+          }}
+          onConfirm={() => {
+            setConfirmingPin(false);
+            void togglePin().then(returnToRow);
+          }}
+        />
+      ) : null}
       {confirmingDelete ? (
         <ConfirmDialog
           cancelLabel={t("common.cancel")}
           title={t("room.deleteMessageConfirm")}
           copy={t("room.deleteMessageCopy")}
           confirmLabel={t("common.delete")}
-          onCancel={() => setConfirmingDelete(false)}
+          onCancel={() => {
+            setConfirmingDelete(false);
+            returnToRow();
+          }}
           onConfirm={() => {
             setConfirmingDelete(false);
             void deleteCurrentMessage();
@@ -668,6 +734,7 @@ export function MessageItem({
  * is the viewer's own translation, with the member's nickname set apart.
  */
 function WelcomeNoticeLine(props: {
+  person: ProfileCardPerson | null;
   nickname: string;
   createdAt: string;
   language: LanguageCode;
@@ -683,17 +750,12 @@ function WelcomeNoticeLine(props: {
       <p className="message-notice-line">
         <span className="message-notice-text">
           {before}
-          <strong className="message-notice-name">{props.nickname}</strong>
+          <PersonButton person={props.person} className="message-notice-name">
+            {props.nickname}
+          </PersonButton>
           {after}
         </span>
-        <span className="message-time mono">
-          <time
-            dateTime={props.createdAt}
-            title={formatMessageDateTime(props.createdAt, props.language, props.timeFormat)}
-          >
-            {formatMessageTimestamp(props.createdAt, props.language, new Date(), props.timeFormat)}
-          </time>
-        </span>
+        <NoticeTime {...props} />
       </p>
       {props.canWave ? (
         <button
@@ -708,6 +770,58 @@ function WelcomeNoticeLine(props: {
         </button>
       ) : null}
     </>
+  );
+}
+
+/**
+ * What a Pin notice says: who pinned, the message to go to, and the way into
+ * the pinned messages. The message is plain words once it has been deleted.
+ */
+function PinNoticeLine(props: {
+  person: ProfileCardPerson | null;
+  nickname: string;
+  createdAt: string;
+  language: LanguageCode;
+  timeFormat: TimeFormatPreference;
+  t: Translate;
+  onJump?: () => void;
+  onOpenPins(): void;
+}) {
+  const parts = sentenceParts((values) => props.t("chat.pinNotice", values), ["nickname", "message", "pins"]);
+  return (
+    <p className="message-notice-line">
+      <span className="message-notice-text">
+        {parts.map((part) => {
+          if ("text" in part) return part.text;
+          if (part.slot === "nickname")
+            return (
+              <PersonButton key={part.slot} person={props.person} className="message-notice-name">
+                {props.nickname}
+              </PersonButton>
+            );
+          const label = props.t(part.slot === "message" ? "chat.pinNoticeMessage" : "chat.pinNoticePins");
+          const onClick = part.slot === "message" ? props.onJump : props.onOpenPins;
+          return onClick ? (
+            <button key={part.slot} type="button" className="message-notice-link" onClick={onClick}>
+              {label}
+            </button>
+          ) : (
+            <span key={part.slot}>{label}</span>
+          );
+        })}
+      </span>
+      <NoticeTime {...props} />
+    </p>
+  );
+}
+
+function NoticeTime(props: { createdAt: string; language: LanguageCode; timeFormat: TimeFormatPreference }) {
+  return (
+    <span className="message-time mono">
+      <time dateTime={props.createdAt} title={formatMessageDateTime(props.createdAt, props.language, props.timeFormat)}>
+        {formatMessageTimestamp(props.createdAt, props.language, new Date(), props.timeFormat)}
+      </time>
+    </span>
   );
 }
 

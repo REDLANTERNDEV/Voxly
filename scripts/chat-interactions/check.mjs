@@ -123,8 +123,8 @@ try {
     .last();
   await expect(mentionRow.locator("button.message-mention")).toHaveText(firstLabel.split(" · #")[0]);
   await mentionRow.locator("button.message-mention").click();
-  await expect(page.getByRole("dialog", { name: "Member details" })).toBeVisible();
-  await expect(page.getByRole("dialog").locator(".mono")).toHaveText(firstLabel.match(/#[A-F0-9]{6}/)[0]);
+  await expect(page.locator(".profile-card")).toBeVisible();
+  await expect(page.locator(".profile-card .mono")).toHaveText(firstLabel.match(/#[A-F0-9]{6}/)[0]);
   await page.keyboard.press("Escape");
 
   // Fill the shared ceiling, then exercise the owner controls in the real UI.
@@ -190,7 +190,11 @@ try {
 
   // An old pinned message opens its window and cannot mark unseen arrivals read.
   await page.getByRole("button", { name: "Pinned messages", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button").filter({ hasText: "Old message 60" }).click();
+  await page
+    .locator(".pins-list li")
+    .filter({ hasText: "Old message 60" })
+    .getByRole("button", { name: /^Jump to/ })
+    .click();
   await expect(page.locator(`[data-message-id="${oldIds[60]}"]`)).toHaveClass(/is-jump-target/);
   await expect(page.getByRole("button", { name: "Back to latest messages" })).toBeVisible();
   const cursor = () =>

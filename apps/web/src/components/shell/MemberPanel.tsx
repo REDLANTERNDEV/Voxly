@@ -7,7 +7,6 @@ import type {
   VoiceSnapshot
 } from "@voxly/shared";
 import { useState, type ComponentProps } from "react";
-import { initial } from "../../app/presentation.js";
 import type { MemberAction, Translate } from "../../app/types.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import {
@@ -29,11 +28,14 @@ import { groupOnlineByRole, memberColor, roleDisplayName } from "../../lib/roles
 import { CrownIcon } from "../ui/Icons.js";
 import { RoleTintedName } from "../ui/RoleTintedName.js";
 import {
+  isRowPress,
   MemberActionMenu,
   memberActionMenuHeight,
   openSidebarMenuFromPointer,
   type SidebarActionMenuController
 } from "./SidebarMenus.js";
+import { useProfileCard } from "../../app/profileCardContext.js";
+import { Avatar } from "../ui/Avatar.js";
 export function MemberPanel({
   members,
   onlineUsers,
@@ -92,6 +94,7 @@ export function MemberPanel({
   scopedToChannel?: boolean;
   t: Translate;
 }) {
+  const openProfileCard = useProfileCard();
   const [query, setQuery] = useState("");
   const roomByMemberId = new Map<string, RoomSummary>();
   for (const room of voiceRooms) {
@@ -133,8 +136,6 @@ export function MemberPanel({
       const canMove = canMovePerson(actor, user);
       const roles = rolesMenuFor(user);
       const canAssignRoles = Boolean(roles);
-      const hasRemoteActions = user.userId !== currentUser.id;
-      const hasActions = hasRemoteActions || canRename || canAssignRoles || Boolean(selfControls);
       const menuHeight = memberActionMenuHeight({
         hasVolume: user.userId !== currentUser.id,
         canRename,
@@ -150,18 +151,18 @@ export function MemberPanel({
         <div
           className={`member-row ${online ? "is-online" : "is-offline"}`}
           key={user.userId}
-          onContextMenu={
-            hasActions ? (event) => openSidebarMenuFromPointer(event, actionMenu, menuKey, 220, menuHeight) : undefined
-          }
+          onClick={(event) => {
+            if (isRowPress(event)) openProfileCard?.(user, event.currentTarget);
+          }}
+          onContextMenu={(event) => openSidebarMenuFromPointer(event, actionMenu, menuKey, 220, menuHeight)}
         >
           {/* A row is a picture and a name, the way Discord's is. Roles show
               through name colour, separate groups and the profile card, and
               voice through the channel rail, so neither repeats under the
               name. The owner's crown and a Bot's tag sit beside it. */}
-          <span className="avatar">
-            {initial(user.nickname)}
+          <Avatar userId={user.userId} name={user.nickname} decorative={false}>
             <PresenceDot state={presenceState} label={t(`presence.${presenceState}` as const)} />
-          </span>
+          </Avatar>
           <span className="member-copy">
             <span className="member-name-line">
               <RoleTintedName name={user.nickname} color={memberColor(serverRoles, user)} />
@@ -182,43 +183,39 @@ export function MemberPanel({
               ) : null}
             </span>
           </span>
-          {hasActions ? (
-            <MemberActionMenu
-              actionMenu={actionMenu}
-              menuKey={menuKey}
-              member={user}
-              volume={
-                user.userId !== currentUser.id ? (memberVolumes[user.userId] ?? DEFAULT_VOLUME_PERCENT) : undefined
-              }
-              onVolumeChange={
-                user.userId !== currentUser.id ? (volume) => onMemberVolumeChange(user.userId, volume) : undefined
-              }
-              canRename={canRename}
-              canDisconnect={Boolean(voiceRoom && canDisconnect)}
-              canModerate={canModeratePerson}
-              moderation={voiceRoom && canModerateRemote ? voiceMember?.moderation : undefined}
-              onVoiceModeration={
-                voiceRoom && canModerateRemote
-                  ? (moderation) => {
-                      void onVoiceModeration(user.userId, moderation);
-                    }
-                  : undefined
-              }
-              roles={roles}
-              moveTargets={
-                canMove && voiceRoom
-                  ? voiceRooms.filter((room) => room.id !== voiceRoom.id && canMemberEnter(room, user, serverRoles))
-                  : undefined
-              }
-              onMove={canMove && voiceRoom ? (roomId) => onMoveMember(user.userId, roomId) : undefined}
-              selfControls={selfControls}
-              onRename={(returnFocus) => onRequestNickname(user, returnFocus)}
-              onRequestAction={(action) =>
-                onRequestMemberAction(user, action, action === "disconnect" ? voiceRoom?.id : undefined)
-              }
-              t={t}
-            />
-          ) : null}
+          <MemberActionMenu
+            actionMenu={actionMenu}
+            menuKey={menuKey}
+            member={user}
+            volume={user.userId !== currentUser.id ? (memberVolumes[user.userId] ?? DEFAULT_VOLUME_PERCENT) : undefined}
+            onVolumeChange={
+              user.userId !== currentUser.id ? (volume) => onMemberVolumeChange(user.userId, volume) : undefined
+            }
+            canRename={canRename}
+            canDisconnect={Boolean(voiceRoom && canDisconnect)}
+            canModerate={canModeratePerson}
+            moderation={voiceRoom && canModerateRemote ? voiceMember?.moderation : undefined}
+            onVoiceModeration={
+              voiceRoom && canModerateRemote
+                ? (moderation) => {
+                    void onVoiceModeration(user.userId, moderation);
+                  }
+                : undefined
+            }
+            roles={roles}
+            moveTargets={
+              canMove && voiceRoom
+                ? voiceRooms.filter((room) => room.id !== voiceRoom.id && canMemberEnter(room, user, serverRoles))
+                : undefined
+            }
+            onMove={canMove && voiceRoom ? (roomId) => onMoveMember(user.userId, roomId) : undefined}
+            selfControls={selfControls}
+            onRename={(returnFocus) => onRequestNickname(user, returnFocus)}
+            onRequestAction={(action) =>
+              onRequestMemberAction(user, action, action === "disconnect" ? voiceRoom?.id : undefined)
+            }
+            t={t}
+          />
         </div>
       );
     });

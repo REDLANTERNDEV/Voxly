@@ -145,11 +145,14 @@ export function ConfirmDialog({
   confirmationText,
   confirmationLabel,
   tone = "danger",
+  children,
   onCancel,
   onConfirm
 }: {
   title: string;
   copy: string;
+  /** What the question is about, when words alone would not show it. */
+  children?: ReactNode;
   confirmLabel: string;
   cancelLabel: string;
   confirmationText?: string;
@@ -175,6 +178,7 @@ export function ConfirmDialog({
     <ModalDialog labelledBy="confirmDialogTitle" onDismiss={onCancel}>
       <h2 id="confirmDialogTitle">{title}</h2>
       <p>{copy}</p>
+      {children}
       {confirmationText ? (
         <label className="form-field" htmlFor="confirmDialogValue">
           <span className="label">{confirmationLabel}</span>
@@ -223,7 +227,7 @@ export function NicknameDialog({
   onSave
 }: {
   user: PresenceUser;
-  returnFocus?: HTMLButtonElement | null;
+  returnFocus?: HTMLElement | null;
   t: Translate;
   onCancel: () => void;
   onSave: (nickname: string) => Promise<void>;

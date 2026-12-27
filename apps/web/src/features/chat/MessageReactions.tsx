@@ -1,8 +1,11 @@
 import type { MessageReactionState, PresenceUser } from "@voxly/shared";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError } from "../../api.js";
 import type { Translate } from "../../app/types.js";
 import { EmojiIcon, MoreIcon, PlusIcon } from "../../components/ui/Icons.js";
+import { useProfileCard } from "../../app/profileCardContext.js";
+import type { PopoverAnchor } from "../../components/ui/AnchoredPopover.js";
+import { Avatar } from "../../components/ui/Avatar.js";
 import { ChatDialog } from "./ChatDialog.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { rememberEmoji } from "../../lib/recentReactions.js";
@@ -15,7 +18,7 @@ export function MessageReactions({
   t,
   onReact,
   onClear,
-  pickerOpen,
+  pickerAnchor,
   onPickerChange,
   readOnly = false
 }: {
@@ -27,11 +30,13 @@ export function MessageReactions({
   onReact(emoji: string, add: boolean): Promise<void>;
   onClear(emoji: string): Promise<void>;
   /** The picker is the row's, so the message toolbar can open the same one. */
-  pickerOpen: boolean;
-  onPickerChange(open: boolean): void;
+  pickerAnchor: PopoverAnchor | null;
+  onPickerChange(anchor: PopoverAnchor | null): void;
   /** A Listed channel the viewer cannot enter: counts stay readable, nothing is pressable. */
   readOnly?: boolean;
 }) {
+  const openProfileCard = useProfileCard();
+  const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const [details, setDetails] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +83,10 @@ export function MessageReactions({
                 type="button"
                 className="reaction-details"
                 aria-label={t("chat.reactionDetails", { emoji: reaction.emoji })}
-                onClick={() => setDetails(reaction.emoji)}
+                onClick={(event) => {
+                  detailsTrigger.current = event.currentTarget;
+                  setDetails(reaction.emoji);
+                }}
               >
                 <MoreIcon />
               </button>
@@ -94,7 +102,9 @@ export function MessageReactions({
             disabled={busy}
             aria-label={t("chat.addReactionPicker")}
             title={t("chat.addReactionPicker")}
-            onClick={() => onPickerChange(true)}
+            aria-haspopup="dialog"
+            aria-expanded={pickerAnchor !== null}
+            onClick={(event) => onPickerChange(pickerAnchor ? null : event.currentTarget)}
           >
             <EmojiIcon />
             <PlusIcon />
@@ -111,13 +121,14 @@ export function MessageReactions({
           {error}
         </p>
       ) : null}
-      {pickerOpen ? (
+      {pickerAnchor ? (
         <EmojiPicker
+          anchor={pickerAnchor}
           t={t}
           reactions={state.reactions}
-          onClose={() => onPickerChange(false)}
+          onClose={() => onPickerChange(null)}
           onSelect={(emoji) => {
-            onPickerChange(false);
+            onPickerChange(null);
             void perform(() =>
               onReact(
                 emoji,
@@ -134,7 +145,23 @@ export function MessageReactions({
               const member = members.find((person) => person.userId === id);
               return (
                 <li key={id}>
-                  {member ? `${member.nickname} · #${member.mentionCode ?? ""}` : t("chat.formerMember")}
+                  {member && openProfileCard ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        // The dialog leaves with its rows, so the card hangs from where this one stood.
+                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                        setDetails(null);
+                        openProfileCard(member, { x: left, y: bottom, returnFocus: detailsTrigger.current });
+                      }}
+                    >
+                      <Avatar userId={id} name={member.nickname} />
+                      <span>{member.nickname}</span>
+                      <span className="mono muted">#{member.mentionCode ?? ""}</span>
+                    </button>
+                  ) : (
+                    t("chat.formerMember")
+                  )}
                 </li>
               );
             })}

@@ -281,6 +281,24 @@ describe("private channels (ADR-0037)", () => {
     await silent;
   });
 
+  it("delivers a Hidden channel's Pin notice only to those who may read it", async () => {
+    const secret = await createRoom("secret", "text");
+    await setAccess(secret, { isPrivate: true, listed: false, userIds: [insider.user.id] });
+    const message = (await post(secret, owner)).json().message as ChatMessage;
+    const insiderSocket = await connect(insider);
+    const outsiderSocket = await connect(outsider);
+    const arrives = once<ChatMessage>(insiderSocket, "message:new");
+    const silent = expectNone(outsiderSocket, "message:new");
+    const pinned = await app.server.inject({
+      method: "PUT",
+      url: `/api/rooms/${secret}/messages/${message.id}/pin`,
+      cookies: owner.cookies
+    });
+    assert.equal(pinned.statusCode, 200);
+    assert.equal((await arrives).kind, "messagePinned");
+    await silent;
+  });
+
   it("refuses voice joins and moves without access, and hides a Hidden voice channel's roster", async () => {
     const den = await createRoom("den", "voice");
     await setAccess(den, { isPrivate: true, listed: false, userIds: [insider.user.id] });

@@ -22,7 +22,8 @@ import {
 import { createPortal } from "react-dom";
 import type { Translate } from "../../app/types.js";
 import { ConfirmDialog } from "../../components/ui/Dialogs.js";
-import { ChevronIcon, MoreIcon, PlusIcon } from "../../components/ui/Icons.js";
+import { ChevronIcon, EditIcon, MoreIcon, PlusIcon, TrashIcon } from "../../components/ui/Icons.js";
+import { MenuSeparator } from "./SidebarMenus.js";
 import {
   ChannelAccessFields,
   channelAccessDraft,
@@ -496,7 +497,8 @@ export function ChannelOrganizer({
               openEditor("room", null, null);
             }}
           >
-            {t("channel.create")}
+            <span>{t("channel.create")}</span>
+            <PlusIcon />
           </button>
           <button
             type="button"
@@ -506,7 +508,8 @@ export function ChannelOrganizer({
               openEditor("category", null, null);
             }}
           >
-            {t("category.create")}
+            <span>{t("category.create")}</span>
+            <PlusIcon />
           </button>
         </ContextMenu>
       ) : null}
@@ -626,7 +629,8 @@ export function ChannelOrganizer({
                     openEditor("room", category.id, null);
                   }}
                 >
-                  {t("channel.createInCategory", { category: category.name })}
+                  <span>{t("channel.createInCategory", { category: category.name })}</span>
+                  <PlusIcon />
                 </button>
                 <button
                   type="button"
@@ -636,7 +640,8 @@ export function ChannelOrganizer({
                     openEditor("rename", category.id, null, category.name);
                   }}
                 >
-                  {t("category.rename")}
+                  <span>{t("category.rename")}</span>
+                  <EditIcon />
                 </button>
                 <button
                   type="button"
@@ -660,6 +665,7 @@ export function ChannelOrganizer({
                 >
                   {t("category.moveDown")}
                 </button>
+                <MenuSeparator />
                 <button
                   className="is-danger"
                   type="button"
@@ -669,7 +675,8 @@ export function ChannelOrganizer({
                     setDeleteTarget(category);
                   }}
                 >
-                  {t("category.delete")}
+                  <span>{t("category.delete")}</span>
+                  <TrashIcon />
                 </button>
               </ContextMenu>
             ) : null}

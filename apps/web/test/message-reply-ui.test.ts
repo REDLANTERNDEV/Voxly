@@ -18,27 +18,35 @@ describe("message reply affordances", () => {
     assert.match(messageItem, /onReply=\{\(\)\s*=>\s*onReply\(message\)\}/);
     assert.match(
       messageItem,
-      /<button\s+role="menuitem"\s+type="button"\s+onClick=\{\s*\(\s*\)\s+=>\s*\{\s*setMenuPosition\(\s*null\s*\);\s*onReply\(\s*message\s*\);/
+      /<button\s+role="menuitem"\s+type="button"\s+onClick=\{\s*\(\s*\)\s+=>\s*\{\s*closeMenu\(\);\s*onReply\(\s*message\s*\);/
     );
   });
 
   it("gives every reader who may write the menu, and a read-only Listed viewer none (ADR-0037)", () => {
     assert.match(messageItem, /const\s+hasActions\s+=\s+!readOnly;/);
-    // The menu must still grow and shrink with the permission-gated entries.
-    assert.match(
-      messageItem,
-      /menuHeight:\s+50\s+\+\s+\(\s*permissions\.canEdit\s+\?\s+42\s+:\s+0\s*\)\s+\+\s+\(\s*permissions\.canDelete\s+\?\s+42\s+:\s+0\s*\)/
-    );
+    assert.match(messageItem, /<ContextMenu descriptor=\{menu\} role="menu"/);
   });
 
-  it("leads the menu with Copy, which reads the selection when the menu opens", () => {
+  it("orders the menu as Discord does, and Copy reads the selection when it opens", () => {
     assert.match(
       messageItem,
       /function\s+openMenu[\s\S]*?setMenuSelection\(\s*articleRef\.current\s+\?\s+selectedTextIn\(/
     );
-    assert.match(
-      messageItem,
-      /role="menu"[\s\S]*?\{isNotice\s+\?\s+null\s+:\s+\([\s\S]*?void\s+copyMessage\(\)[\s\S]*?menuSelection\s+\?\s+"chat\.copySelection"\s+:\s+"chat\.copyText"[\s\S]*?"room\.reply"/
+    const menu = messageItem.slice(messageItem.indexOf('<ContextMenu descriptor={menu} role="menu"'));
+    const order = [
+      "context-menu-strip",
+      '"chat.addReactionPicker"',
+      "permissions.canEdit",
+      '"room.reply"',
+      '"chat.copySelection" : "chat.copyText"',
+      '"chat.unpin" : "chat.pin"',
+      '"chat.clearAllReactions"',
+      "permissions.canDelete"
+    ].map((mark) => menu.indexOf(mark));
+    assert.ok(!order.includes(-1));
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b)
     );
     assert.match(
       messageItem,
@@ -63,11 +71,12 @@ describe("message reply affordances", () => {
   });
 
   it("reacts from the toolbar and the menu, so touch and keyboard can react too", () => {
-    assert.match(messageItem, /onOpenPicker=\{\(\)\s*=>\s*setPickerOpen\(true\)\}/);
+    assert.match(messageItem, /onOpenPicker=\{\(trigger\)\s*=>\s*setPickerAnchor\(/);
     assert.match(
       messageItem,
-      /"chat\.copyText"\)\}[\s\S]*?setPickerOpen\(true\);\s*\}\}\s*>\s*\{t\("chat\.addReactionPicker"\)\}/
+      /setPickerAnchor\(\{ \.\.\.menu\.position, returnFocus: menu\.trigger \}\);[\s\S]*?"chat\.addReactionPicker"/
     );
+    assert.match(messageItem, /quickReactions\(recentEmoji, menuReactionCount\)\.map\(/);
     assert.match(toolbar, /props\.quick\.map\(/);
     for (const key of ["chat.quickReact", "chat.quickUnreact", "chat.messageToolbar"] as const) {
       assert.notEqual(
@@ -97,7 +106,7 @@ describe("reply quote", () => {
     // The strip is rendered from the id, so a deleted target still shows one.
     assert.match(
       messageItem,
-      /message\.replyToMessageId\s+\?\s+\(\s*\s*\n\s*<ReplyQuote\s+reply=\{\s*message\.replyTo\s*\}/
+      /message\.replyToMessageId\s+&&\s+!isPinNotice\s+\?\s+\(\s*\s*\n\s*<ReplyQuote\s+reply=\{\s*message\.replyTo\s*\}/
     );
   });
 

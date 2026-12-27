@@ -367,7 +367,8 @@ function migrate(sqlite: DatabaseSync) {
   addColumnIfMissing(sqlite, "messages", "mentions", "text not null default '[]'");
   addColumnIfMissing(sqlite, "messages", "reaction_version", "integer not null default 0");
   addColumnIfMissing(sqlite, "messages", "pinned_at", "text");
-  // Every existing row is an ordinary message; a Welcome notice is 'member_joined'.
+  // Every existing row is an ordinary message; a Welcome notice is 'member_joined'
+  // and a Pin notice 'message_pinned'.
   addColumnIfMissing(sqlite, "messages", "kind", "text not null default 'message'");
   addColumnIfMissing(sqlite, "server_members", "mention_code", "text");
   sqlite.exec(`

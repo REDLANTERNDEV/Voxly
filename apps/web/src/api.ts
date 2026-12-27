@@ -717,6 +717,11 @@ export function updateRoomNotificationSettings(
   );
 }
 
+export function fetchMemberProfile(serverId: string, userId: string) {
+  return apiGet<{ profile: import("@voxly/shared").MemberProfile }>(
+    `/api/servers/${encodeURIComponent(serverId)}/members/${encodeURIComponent(userId)}/profile`
+  );
+}
 export function fetchPinnedMessages(roomId: string) {
   return apiGet<{ messages: import("@voxly/shared").ChatMessage[] }>(`/api/rooms/${encodeURIComponent(roomId)}/pins`);
 }

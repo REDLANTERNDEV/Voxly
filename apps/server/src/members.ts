@@ -19,6 +19,7 @@ import {
   type RoleSummary
 } from "@voxly/shared";
 import type {
+  MemberProfile,
   PresenceChoiceRequest,
   PresenceChoiceState,
   PresenceStatus,
@@ -327,6 +328,48 @@ export function serverPresenceUser(sqlite: DatabaseSync, serverId: string, userI
     [serverId, userId]
   );
   return row ? toPresenceUser(row) : null;
+}
+
+/**
+ * What a Profile card adds to the directory's row, or null when the target is
+ * not an active member here. Mutual Servers need both Memberships active, so the
+ * answer never names a Server the reader is not in (ADR-0047). A Bot belongs to
+ * Servers without sharing them with anyone, so it has none.
+ */
+export function memberProfile(
+  sqlite: DatabaseSync,
+  serverId: string,
+  viewerUserId: string,
+  userId: string
+): MemberProfile | null {
+  const row = one<{ accountNickname: string; joinedAt: string; isBot: number }>(
+    sqlite,
+    `select users.nickname as accountNickname, server_members.joined_at as joinedAt, users.is_bot as isBot
+     from server_members
+     join users on users.id = server_members.user_id
+     where server_members.server_id = ? and server_members.user_id = ?
+       and server_members.banned_at is null
+       and server_members.removed_at is null
+       and users.banned_at is null
+       and users.deleted_at is null`,
+    [serverId, userId]
+  );
+  if (!row) return null;
+  const mutualServers =
+    row.isBot || viewerUserId === userId
+      ? []
+      : all<{ id: string; name: string }>(
+          sqlite,
+          `select servers.id, servers.name
+           from servers
+           join server_members viewer on viewer.server_id = servers.id and viewer.user_id = ?
+             and viewer.banned_at is null and viewer.removed_at is null
+           join server_members target on target.server_id = servers.id and target.user_id = ?
+             and target.banned_at is null and target.removed_at is null
+           order by servers.name asc, servers.id asc`,
+          [viewerUserId, userId]
+        );
+  return { userId, accountNickname: row.accountNickname, joinedAt: row.joinedAt, mutualServers };
 }
 
 export function serverPresenceUserIncludingBanned(

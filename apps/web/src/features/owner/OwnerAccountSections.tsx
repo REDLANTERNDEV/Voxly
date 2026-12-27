@@ -20,6 +20,7 @@ import type {
   OwnerInvitedGroup
 } from "../../types.js";
 import { InviterName } from "../../components/ui/InviterName.js";
+import { Avatar } from "../../components/ui/Avatar.js";
 
 type AccountDetail = OwnerAccount & { memberships: OwnerAccountMembership[]; invited?: OwnerInvitedGroup[] };
 
@@ -181,9 +182,7 @@ export function OwnerDeletionRequestsSection({
             <li key={request.id}>
               <article className="owner-deletion-card" aria-labelledby={`deletionRequest-${request.id}`}>
                 <header className="owner-deletion-head">
-                  <span className="avatar" aria-hidden="true">
-                    {Array.from(request.nickname)[0]?.toUpperCase()}
-                  </span>
+                  <Avatar userId={request.userId} name={request.nickname} />
                   <span className="owner-deletion-identity">
                     <strong id={`deletionRequest-${request.id}`}>{request.nickname}</strong>
                     <span className="muted small">
@@ -377,9 +376,7 @@ export function OwnerAccountsSection({
             <span>{t("ownerAccounts.back")}</span>
           </button>
           <header className="account-profile-head">
-            <span className="avatar" aria-hidden="true">
-              {selected.deletedAt ? "·" : Array.from(selected.nickname)[0]?.toUpperCase()}
-            </span>
+            <Avatar userId={selected.deletedAt ? null : selected.id} name={selected.nickname} />
             <div>
               <h2 ref={detailHeading} tabIndex={-1}>
                 {selected.deletedAt ? t("common.deletedMember") : selected.nickname}
@@ -475,9 +472,7 @@ export function OwnerAccountsSection({
                   aria-busy={loadingAccountId === account.id}
                   onClick={() => void select(account.id)}
                 >
-                  <span className="avatar" aria-hidden="true">
-                    {account.deletedAt ? "·" : Array.from(account.nickname)[0]?.toUpperCase()}
-                  </span>
+                  <Avatar userId={account.deletedAt ? null : account.id} name={account.nickname} />
                   <span className="account-directory-identity">
                     <strong>{account.deletedAt ? t("common.deletedMember") : account.nickname}</strong>
                     <span className="muted small">

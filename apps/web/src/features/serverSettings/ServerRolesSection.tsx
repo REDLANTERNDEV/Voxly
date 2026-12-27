@@ -816,7 +816,11 @@ function RoleMembersTab(
         <ul className="server-settings-list">
           {holders.map((member) => (
             <li key={member.userId}>
-              <MemberRow user={member.nickname} detail={member.mentionCode ? `@${member.mentionCode}` : ""} />
+              <MemberRow
+                user={member.nickname}
+                userId={member.userId}
+                detail={member.mentionCode ? `@${member.mentionCode}` : ""}
+              />
               <button
                 className="icon-btn"
                 type="button"

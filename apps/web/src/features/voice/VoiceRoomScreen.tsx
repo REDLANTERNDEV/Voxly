@@ -1,7 +1,7 @@
 import type { VisualTarget } from "@voxly/shared";
 import type { TranslationKey } from "../../lib/i18n.js";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
-import { initial, presenceFromUser } from "../../app/presentation.js";
+import { presenceFromUser } from "../../app/presentation.js";
 import type { LiveWatchRequest, ShellActions, ShellModel, VoiceChromeModel } from "../../app/types.js";
 import { EmptyState, RoomHeader } from "../../components/ui/Primitives.js";
 import { isViewingOwnCall } from "../../lib/viewedCall.js";
@@ -18,6 +18,7 @@ import { useCallScene } from "./useCallScene.js";
 import { combineOutputVolume } from "../../lib/audioLevels.js";
 import { DEFAULT_VOLUME_PERCENT } from "../../lib/voiceVolume.js";
 import { PeopleToggle, RemoteAudio, RemoteVideo, VoiceStatusBadges, type StageSource } from "./VoicePresentation.js";
+import { Avatar } from "../../components/ui/Avatar.js";
 
 type VoiceRoomProps = Pick<
   ShellModel,
@@ -577,9 +578,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                             {camera.stream ? (
                               <RemoteVideo stream={camera.stream} muted />
                             ) : (
-                              <span className="avatar call-avatar" aria-hidden="true">
-                                {initial(participant.nickname)}
-                              </span>
+                              <Avatar userId={participant.userId} name={participant.nickname} className="call-avatar" />
                             )}
                             <span className="voice-tile-caption">
                               <strong>{participant.nickname}</strong>
@@ -588,9 +587,7 @@ export function VoiceRoomScreen(props: VoiceRoomProps) {
                           </button>
                         ) : (
                           <>
-                            <span className="avatar call-avatar" aria-hidden="true">
-                              {initial(participant.nickname)}
-                            </span>
+                            <Avatar userId={participant.userId} name={participant.nickname} className="call-avatar" />
                             <span className="voice-tile-caption">
                               <strong>{participant.nickname}</strong>
                               <VoiceStatusBadges media={media} moderation={moderation} t={props.t} showVisual={false} />

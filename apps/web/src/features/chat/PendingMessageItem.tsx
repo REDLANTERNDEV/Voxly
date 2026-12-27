@@ -1,5 +1,5 @@
 import { MessageBody } from "./MessageBody.js";
-import { initial } from "../../app/presentation.js";
+import { Avatar } from "../../components/ui/Avatar.js";
 import type { Translate } from "../../app/types.js";
 import { type LanguageCode } from "../../lib/i18n.js";
 import { type OutboxEntry } from "../../lib/messageOutbox.js";
@@ -47,7 +47,7 @@ export function PendingMessageItem({
           {formatMessageClock(entry.createdAt, language, timeFormat)}
         </span>
       ) : (
-        <span className="avatar owner">{initial(nickname)}</span>
+        <Avatar userId={userId} name={nickname} />
       )}
       <div className="message-content">
         {/* The sending state stays visible on a grouped row; only the name and time step back. */}

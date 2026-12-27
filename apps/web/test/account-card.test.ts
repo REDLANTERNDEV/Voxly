@@ -9,6 +9,7 @@ function render(overrides: Partial<Parameters<typeof AccountCard>[0]> = {}) {
   return renderToStaticMarkup(
     createElement(AccountCard, {
       menuRef: createRef<HTMLDetailsElement>(),
+      userId: "ada",
       nickname: "Ada",
       mentionCode: "A7K2X9",
       roles: [],

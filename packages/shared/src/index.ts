@@ -213,8 +213,11 @@ export const replyExcerptMaxLength = 160;
  * A `memberJoined` row is a Welcome notice: the server posts it, in the name of
  * the member who joined, with an empty body. Each client words it in its own
  * language, so nothing translated is stored.
+ *
+ * A `messagePinned` row is a Pin notice: posted in the name of whoever pinned a
+ * message, with an empty body and `replyToMessageId` naming what they pinned.
  */
-export type ChatMessageKind = "message" | "memberJoined";
+export type ChatMessageKind = "message" | "memberJoined" | "messagePinned";
 
 /** What waving at a Welcome notice posts, as a reply to it. */
 export const welcomeWaveBody = "👋";
@@ -269,6 +272,19 @@ export interface PresenceUser {
    * and an absent value reads as a person.
    */
   isBot?: boolean;
+}
+
+/**
+ * What a Profile card asks for on opening, beyond what the directory already
+ * told the reader. `accountNickname` is the name the Account was created with,
+ * which never changes and is not unique; the Mention code settles the rest
+ * (ADR-0047). `mutualServers` only ever names Servers the reader is in.
+ */
+export interface MemberProfile {
+  userId: string;
+  accountNickname: string;
+  joinedAt: string;
+  mutualServers: { id: string; name: string }[];
 }
 
 /**

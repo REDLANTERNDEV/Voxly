@@ -24,10 +24,17 @@ _Avoid_: Account, login
 
 **Profile**:
 How an Account reads to the people it shares a Server with: its account
-nickname, and the nickname each Membership puts in its place. A Membership with
+nickname, the nickname each Membership puts in its place, that Membership's
+Mention code, and the Account's fixed avatar colour. A Membership with
 no nickname of its own shows the account nickname. The Profile dialog edits the
 Membership nicknames; nothing in a Profile is a credential.
 _Avoid_: Account (the identity), avatar settings
+
+**Profile card**:
+What opens from a person's name or avatar: who they are in this Server, the
+account nickname and Mention code that tell them from somebody with the same
+nickname, and what the reader may do about them.
+_Avoid_: Person card, user popout, Profile dialog (which edits your own)
 
 **Installation owner**:
 The Account with installation-wide authority over Accounts and Devices. This is
@@ -100,6 +107,13 @@ _Avoid_: System message, join message, greeting
 **Pinned message**:
 A message a Manage messages holder selected for the channel's shared pinned list.
 _Avoid_: Bookmark, personal favorite
+
+**Pin notice**:
+The line a channel gains in a member's name when they pin a message there. It is
+a record of the pinning, not the pin: deleting it unpins nothing, and unpinning
+leaves it. It carries no text of its own: each reader sees it in their own
+language.
+_Avoid_: System message, pin announcement
 
 **External preview**:
 Third-party content displayed from a supported link in a message. Loading one

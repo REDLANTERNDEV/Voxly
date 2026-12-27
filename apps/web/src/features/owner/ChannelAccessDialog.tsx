@@ -4,6 +4,7 @@ import type { Translate } from "../../app/types.js";
 import { EyeIcon, LockIcon } from "../../components/ui/Icons.js";
 import { ModalDialog } from "../../components/ui/Dialogs.js";
 import { roleDisplayName } from "../../lib/roles.js";
+import { avatarTint } from "../../components/ui/Avatar.js";
 
 /** A proposed Channel access, before it is sent. */
 export interface ChannelAccessDraft {
@@ -226,7 +227,11 @@ export function ChannelAccessFields({
                         onChange={() => onChange({ ...draft, userIds: toggled(draft.userIds, member.userId) })}
                       />
                       <span className="channel-access-name">{member.nickname}</span>
-                      <span className="channel-access-avatar" aria-hidden="true">
+                      <span
+                        className="channel-access-avatar is-tinted"
+                        style={avatarTint(member.userId)}
+                        aria-hidden="true"
+                      >
                         {[...member.nickname.trim()][0]?.toLocaleUpperCase() ?? "?"}
                       </span>
                       {isOwner ? <span className="muted">{t("channel.accessOwnerAlways")}</span> : null}

@@ -216,6 +216,7 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - Message cues follow the unread rule: never the listener's own message, and
   never the room already on screen in a focused window. A Welcome notice counts
   as unread but plays no cue and raises no desktop alert: a join pings nobody.
+  A Pin notice does the same.
 - Do Not Disturb silences the message cue and its desktop alert together,
   mentions included, at the top of the message path. It never reaches voice,
   screen-share or connection cues: a member in a call keeps hearing it. Unread

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { initial, themeLabel } from "../../app/presentation.js";
+import { themeLabel } from "../../app/presentation.js";
 import type { ThemeChoice, Translate } from "../../app/types.js";
 import { ChatIcon, HeadsetIcon, VolumeIcon } from "../../components/ui/Icons.js";
 import { languageLabel, type LanguageCode } from "../../lib/i18n.js";
 import type { TimeFormatPreference } from "../../lib/timeFormat.js";
 import { BrandLockup } from "./Navigation.js";
+import { Avatar } from "./Avatar.js";
 export function RoomHeader({
   title,
   subtitle,
@@ -235,10 +236,10 @@ export function StatusPill({ tone, children }: { tone: "live" | "online" | "warn
   return <span className={`status-pill ${tone}`}>{children}</span>;
 }
 
-export function MemberRow({ user, detail, owner }: { user: string; detail: string; owner?: boolean }) {
+export function MemberRow({ user, userId, detail }: { user: string; userId: string; detail: string }) {
   return (
     <span className="member-row">
-      <span className={`avatar ${owner ? "owner" : ""}`}>{initial(user)}</span>
+      <Avatar userId={userId} name={user} />
       <span className="member-copy">
         <strong>{user}</strong>
         <span>{detail}</span>

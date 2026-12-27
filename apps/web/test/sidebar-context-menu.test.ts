@@ -48,17 +48,15 @@ describe("exclusive sidebar context menus", () => {
 
     assert.ok(layer("menu") > layer("drawer"), "the menu layer must clear the drawers");
     assert.ok(layer("menu") < layer("modal"), "and stay under the dialogs");
-    assert.match(styles, /\.context-menu,\s*\.message-context-menu \{[^}]*z-index: var\(--layer-menu\)/s);
+    assert.match(styles, /\.context-menu \{[^}]*z-index: var\(--layer-menu\)/s);
     assert.match(styles, /\.invite-popover \{[^}]*z-index: var\(--layer-menu\)/s);
   });
 
-  it("lays a menu row out as a mark and a label in one column", () => {
+  it("starts every label in one column, with the mark at the far end of its row", () => {
     const styles = readFileSync("src/styles.css", "utf8");
 
-    assert.match(
-      styles,
-      /\.context-menu button,\s*\.message-context-menu button \{[^}]*align-items: center;[^}]*display: flex;[^}]*gap: 9px;/s
-    );
-    assert.match(styles, /\.context-menu:has\(\.ui-icon\) button:not\(:has\(> \.ui-icon\)\)/);
+    assert.match(styles, /\.context-menu button \{[^}]*align-items: center;[^}]*display: flex;/s);
+    assert.match(styles, /\.context-menu button > \.ui-icon \{[^}]*margin-inline-start: auto;[^}]*order: 1;/s);
+    assert.doesNotMatch(styles, /message-context-menu/, "a message's menu is the shared one");
   });
 });

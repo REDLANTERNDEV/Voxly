@@ -42,7 +42,6 @@ describe("member volume menus", () => {
     const app = readAppSource();
     const panel = app.match(/function\s+MemberPanel[\s\S]*?\n}\n\nfunction\s+VoiceDock/)?.[0] ?? "";
 
-    assert.match(panel, /const\s+hasRemoteActions\s+=\s+user\.userId\s+!==\s+currentUser\.id;/);
     assert.match(panel, /hasVolume:\s+user\.userId\s+!==\s+currentUser\.id,/);
     assert.match(
       panel,

@@ -48,6 +48,7 @@ import {
   currentChoice,
   hasActiveServerMembership,
   isVisiblyOnline,
+  memberProfile,
   memberRoleIdsColumn,
   parseRoleIds,
   presenceChoiceFor,
@@ -497,6 +498,16 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
         isBot: Boolean(member.isBot)
       }))
     };
+  });
+
+  // Asked for when a Profile card opens, so the directory stays as small as it was.
+  server.get("/api/servers/:serverId/members/:userId/profile", async (request, reply) => {
+    const scope = requireJoinedServer(context, request, reply);
+    if (!scope) return;
+    const { userId } = z.object({ userId: z.string().min(1).max(100) }).parse(request.params);
+    const profile = memberProfile(database.sqlite, scope.serverId, scope.user.id, userId);
+    if (!profile) return reply.code(404).send({ error: "member_not_found" });
+    return { profile };
   });
 
   server.get("/api/servers/:serverId/members", async (request, reply) => {

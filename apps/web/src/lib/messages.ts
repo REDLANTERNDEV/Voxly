@@ -60,12 +60,12 @@ export interface MessageGroupRow {
  * Whether a message sits under the previous one's name rather than repeating
  * it, as consecutive lines from one person do in Discord. A reply always shows
  * its author, because its quote already separates it from what came before; a
- * Welcome notice is never a line anyone wrote; a deleted author has no
+ * notice is never a line anyone wrote; a deleted author has no
  * identity to share; and a new day or a long pause starts over.
  */
 export function continuesGroup(previous: MessageGroupRow | undefined, message: MessageGroupRow) {
   if (!previous || previous.userId !== message.userId) return false;
-  if (previous.kind === "memberJoined" || message.kind === "memberJoined") return false;
+  if (isNoticeKind(previous.kind) || isNoticeKind(message.kind)) return false;
   if (previous.authorDeleted || message.authorDeleted || message.replyToMessageId) return false;
   const before = new Date(previous.createdAt);
   const after = new Date(message.createdAt);
@@ -81,8 +81,8 @@ export function messagePermissions(input: {
 }) {
   const isOwn = input.currentUserId === input.messageUserId;
   return {
-    // A Welcome notice is in its member's name but has no body of theirs to edit.
-    canEdit: isOwn && input.messageKind !== "memberJoined",
+    // A notice is in its member's name but has no body of theirs to edit.
+    canEdit: isOwn && !isNoticeKind(input.messageKind),
     canDelete: isOwn || input.currentUserRole === "owner"
   };
 }
@@ -105,6 +105,27 @@ export function wavedNotices(messages: readonly ChatMessage[], userId: string) {
 /** Everyone but the member it welcomes may wave, once, while they are still a member. */
 export function canWaveAt(message: ChatMessage, userId: string, waved: boolean) {
   return message.kind === "memberJoined" && message.userId !== userId && !message.authorDeleted && !waved;
+}
+
+/** Welcome and Pin notices: lines the server posts in a member's name, worded by each reader. */
+export function isNoticeKind(kind: ChatMessageKind | undefined) {
+  return kind !== undefined && kind !== "message";
+}
+
+/**
+ * Cuts a translated sentence at its placeholders, in the order the language
+ * puts them, so each can be drawn as a control without assembling the sentence
+ * from fragments.
+ */
+export function sentenceParts<Slot extends string>(
+  translate: (values: Record<Slot, string>) => string,
+  slots: readonly Slot[]
+): Array<{ text: string } | { slot: Slot }> {
+  const values = Object.fromEntries(slots.map((slot, index) => [slot, `\u0000${index}\u0000`])) as Record<Slot, string>;
+  return translate(values)
+    .split("\u0000")
+    .map((piece, index) => (index % 2 ? { slot: slots[Number(piece)]! } : { text: piece }))
+    .filter((part) => "slot" in part || part.text !== "");
 }
 
 /**

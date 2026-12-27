@@ -281,7 +281,7 @@ export const messages = sqliteTable("messages", {
   createdAt: text("created_at").notNull(),
   editedAt: text("edited_at"),
   suppressedEmbedKeys: text("suppressed_embed_keys").notNull().default("[]"),
-  kind: text("kind", { enum: ["message", "member_joined"] })
+  kind: text("kind", { enum: ["message", "member_joined", "message_pinned"] })
     .notNull()
     .default("message"),
   deletedAt: text("deleted_at"),

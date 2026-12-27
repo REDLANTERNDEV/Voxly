@@ -1,6 +1,5 @@
 import type { PresenceChoiceRequest, PresenceChoiceState } from "@voxly/shared";
 import { useEffect, useState, type RefObject } from "react";
-import { initial } from "../../app/presentation.js";
 import type { Translate } from "../../app/types.js";
 import { copyText } from "../../lib/copyText.js";
 import type { LanguageCode } from "../../lib/i18n.js";
@@ -13,6 +12,7 @@ import { NavLink } from "../ui/Navigation.js";
 import { AccountStatusMenu, PresenceDot } from "./AccountStatusMenu.js";
 import type { RoleSummary } from "@voxly/shared";
 import { RoleLabels } from "../ui/RoleLabels.js";
+import { Avatar } from "../ui/Avatar.js";
 
 /**
  * The dock's account card, laid out like a profile card: who you are in this
@@ -21,6 +21,7 @@ import { RoleLabels } from "../ui/RoleLabels.js";
  */
 export function AccountCard(props: {
   menuRef: RefObject<HTMLDetailsElement | null>;
+  userId: string;
   nickname: string;
   mentionCode?: string;
   /** Your Roles in this Server, highest first (design decision 13). */
@@ -77,10 +78,9 @@ export function AccountCard(props: {
     <MenuOverlayScope overlays={overlays}>
       <div className="account-card">
         <header className="account-card-head">
-          <span className={`avatar account-card-avatar ${props.isOwner ? "owner" : ""}`} aria-hidden="true">
-            {initial(props.nickname)}
+          <Avatar userId={props.userId} name={props.nickname} className="account-card-avatar">
             <PresenceDot state={props.selfState} />
-          </span>
+          </Avatar>
           <div className="account-card-identity">
             <strong>{props.nickname}</strong>
             <span className="account-card-meta">

@@ -328,7 +328,7 @@ requirement.
   `ROLE — n` heading, highest first, each member once under their highest such
   Role; everyone else online stays under Online and offline members under
   Offline (`groupOnlineByRole`). Names in the list and on chat messages take
-  their Role colour (`memberColor`), and the person card and the dock's
+  their Role colour (`memberColor`), and the Profile card and the dock's
   account card list the member's Roles as `RoleLabels`. Message rows and cards
   read the Roles from `ServerRolesContext`, provided by the app chrome.
 - Giving or removing a Role, and saving a Role's editor, shows the change on
@@ -458,10 +458,12 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   selector. Keep selection ranges through edits, trim rebasing, outbox retries
   and reply excerpts; editing a generated label turns it into ordinary text.
 - Resolve person Mentions by identity, with nickname-only labels and Mention codes
-  retained in suggestions and the person card. Include offline active people;
+  retained in suggestions and the Profile card. Include offline active people;
   derive online status only from authoritative presence. Collective labels use
   frozen server recipients for highlighting and preserve normal notification gates.
-- The emoji picker opens on Recently used, then every catalogue group under a
+- The emoji picker is an `AnchoredPopover` beside the button that opened it:
+  search on top, group tabs down the left, and the pointed emoji's name at the
+  foot. It opens on Recently used, then every catalogue group under a
   sticky heading, with a tab per group that jumps to it and follows the scroll.
   A search folds the groups into one list matching English and Turkish words.
   Recently used is Device-local (`lib/recentReactions.ts`), holds catalogue
@@ -473,17 +475,24 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - Manage messages holders can clear one entire emoji group or every reaction in
   one click without a confirmation dialog; ordinary members can remove only
   their own. Gate pin and reaction-moderation controls on Manage messages.
+- Pinning and unpinning ask first, showing the message (`PinConfirmDialog`);
+  holding Shift skips the question. The pinned messages open as an
+  `AnchoredPopover` under the header's pin button, with Jump and, for Manage
+  messages holders, unpin on each entry.
 - Pinned messages load independently of recent history. Old destinations open
   their own bounded context window, preserve scroll and unseen arrivals, and
   provide a return to latest. Context/pin fetches never advance read watermarks.
   Reaction snapshots reject older versions, including late HTTP responses.
 - Preserve native context menus on message and preview-header anchors. Other
   message surfaces retain the permission-filtered custom menu and ellipsis.
-- Because that menu replaces the browser's, its first item is Copy: "Copy
+- The message menu runs four quick reactions and Add reaction, then Edit and
+  Reply, then Copy and Pin or Unpin, then the clearing and deleting rows, with a
+  separator between groups.
+- Because that menu replaces the browser's, it always carries Copy: "Copy
   selection" when the right-click came with a selection touching the message
   (read when the menu opens, and copied whole across messages), otherwise "Copy
   text", the body as it reads on screen. Welcome
-  notices have no body and no Copy.
+  and Pin notices have no body and no Copy.
 - Copying from the message list, by key or by menu, takes only what people
   wrote (`copiedMessages`): the selected part of each body, and each author's
   name once per run when several messages are selected. Times, the edited and
@@ -525,13 +534,17 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - Consecutive messages from one author within seven minutes on the same local
   day share one avatar and name (`continuesGroup`); the gutter shows the time on
   hover and the row keeps its author and time for screen readers. A reply,
-  Welcome notice or deleted author always starts a new group.
+  Welcome notice, Pin notice or deleted author always starts a new group.
 - A Welcome notice renders as one line in place of an author and body: an arrow
   where the avatar would be, the viewer's own sentence with the nickname set
   apart, and its time. Everyone but the member it welcomes gets one wave button,
   hidden once their wave is in the loaded history or the server answers 409. It
   offers no edit. A reply to a notice quotes what happened, not an empty body.
   The switch and channel live in Server settings › Overview.
+- A Pin notice is one line too: a pin where the avatar would be and the viewer's
+  own sentence, where "a message" jumps to the pinned message (plain text once
+  that is deleted) and "pinned messages" opens the list. It offers reactions,
+  reply and delete, never edit or pin.
 - A reply renders its quote from `replyToMessageId`, not from `replyTo`. A
   target that has been deleted keeps the strip and says so; silently demoting
   the message to an ordinary one loses the fact that it was an answer.
@@ -576,6 +589,33 @@ requests` and `Accounts`, under one `Installation` heading, with a label
 - Preserve existing message ownership and moderation permissions in both the UI
   and API handling.
 
+## Profile Card and Popovers
+
+- A person's name or avatar opens their Profile card in chat, Mentions, notices,
+  reaction details, the member list, voice rows and call tiles. Use
+  `PersonButton` for a name; an avatar's click is a pointer shortcut beside it.
+  Every member menu also starts with Profile, which is the way in from a camera
+  tile, where a click enlarges the picture. A Deleted account opens nothing.
+- `AppChrome` owns the one card and opens it through `ProfileCardContext`; do not
+  mount another or thread props to it. It closes on navigation and drawer
+  changes. What the directory knows draws at once; `fetchMemberProfile` fills
+  in the rest, a failure offers a retry, and a 404 reads as a Former member.
+- The card's ellipsis is the member's ordinary menu (`useMemberMenu`), so it can
+  never offer a different set of actions. Mention appears only where the viewer
+  can write and that person can read; your own card offers Edit profile instead.
+- Draw a person's avatar with `Avatar`, or in a list with a box of its own with
+  `avatarTint` and `is-tinted`. Its colour comes from the Account id
+  (`avatarColor`) and is the same in every Server. Colour is a hint, never the
+  only signal, and grey means nobody is behind it.
+- `AnchoredPopover` is the one popover for the card, the pinned messages and the
+  emoji picker. It sits just under `--layer-menu`, so a menu or confirmation
+  opened from it draws above and answers Escape first. At 900px and below it is
+  a sheet at the foot of the window: Tab stays inside it, and its scrim closes it
+  on the click, so the tap never lands on what was covered. Closing gives focus
+  back to what opened it; a popover opened from a menu row names that control in
+  its anchor's `returnFocus`, because the row is gone by then. `ChatDialog` remains for reaction details
+  and Music.
+
 ## Context Menus and Layering
 
 - Sidebar rows with actions open the shared portal menu from secondary click or
@@ -611,10 +651,10 @@ requests` and `Accounts`, under one `Installation` heading, with a label
   `test/modal-dialog.test.tsx` fails any backdrop drawn without a portal. Dialogs focus once per opening; an effect keyed on a
   caller's inline `onCancel` re-runs on every realtime re-render and pulls
   focus out of the field being typed in, closing a phone's keyboard.
-- Menu rows are a mark and a label, laid out as a centered flex row rather than
-  left to sit the glyph on the text baseline. In a menu where any row has a
-  mark, the rows without one indent by the same gutter so every label starts in
-  one column; a menu with no marks at all keeps its plain padding.
+- Menu rows are a label with its mark at the right end, laid out as a centered
+  flex row, so every label starts in one column whether or not its row has a
+  mark. Related rows sit together and `MenuSeparator` divides the groups; rows
+  that remove something come last, in the danger colour.
 - Only one sidebar menu may be mounted at a time. Opening another replaces the
   current descriptor before the next overlay renders.
 - Measure root menus and submenus against the viewport with Floating UI. Prefer

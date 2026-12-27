@@ -76,7 +76,14 @@ export function TextRoomScreen(props: TextRoomProps) {
   const [kept] = useState(() => (props.currentRoom ? composerDrafts.read(props.user.id, props.currentRoom.id) : null));
   const [draft, setDraft] = useState(kept?.body ?? "");
   const [draftMentions, setDraftMentions] = useState<MessageMention[]>(kept?.mentions ?? []);
-  const [showPins, setShowPins] = useState(false);
+  const [pinsAnchor, setPinsAnchor] = useState<HTMLElement | null>(null);
+  const headerPinsRef = useRef<HTMLButtonElement | null>(null);
+  const phonePinsRef = useRef<HTMLButtonElement | null>(null);
+  /** From a Pin notice's link: the list still hangs from the pin button on screen. */
+  const openPins = () => {
+    const shown = [headerPinsRef.current, phonePinsRef.current].find((button) => button?.getClientRects().length);
+    setPinsAnchor(shown ?? listRef.current);
+  };
   const [jumpTarget, setJumpTarget] = useState<string | null>(null);
   const [contextBusy, setContextBusy] = useState(false);
   const displayedMessages = props.contextMessages ?? props.messages;
@@ -286,7 +293,9 @@ export function TextRoomScreen(props: TextRoomProps) {
               aria-haspopup="dialog"
               aria-label={props.t("chat.pins")}
               title={props.t("chat.pins")}
-              onClick={() => setShowPins(true)}
+              ref={headerPinsRef}
+              aria-expanded={pinsAnchor !== null}
+              onClick={(event) => setPinsAnchor(pinsAnchor ? null : event.currentTarget)}
             >
               <PushPinIcon />
             </button>
@@ -337,7 +346,9 @@ export function TextRoomScreen(props: TextRoomProps) {
             aria-haspopup="dialog"
             aria-label={props.t("chat.pins")}
             title={props.t("chat.pins")}
-            onClick={() => setShowPins(true)}
+            ref={phonePinsRef}
+            aria-expanded={pinsAnchor !== null}
+            onClick={(event) => setPinsAnchor(pinsAnchor ? null : event.currentTarget)}
           >
             <PushPinIcon />
           </button>
@@ -417,6 +428,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                   onSuppressEmbed={props.onSuppressEmbed}
                   onReply={startReply}
                   onJumpToMessage={jumpToMessage}
+                  onOpenPins={openPins}
                   onShowEmbedOnce={(embedKey) => setRevealedEmbeds((current) => new Set(current).add(embedKey))}
                   onOpenPrivacySettings={() => requestSettingsSection("privacy")}
                   revealedEmbedKeys={revealedEmbeds}
@@ -482,13 +494,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 nickname: replyTarget.authorDeleted ? props.t("common.deletedMember") : replyTarget.nickname
               })}
             </span>
-            <ReplyQuote
-              reply={replyTarget}
-              t={props.t}
-              hideAuthor
-              members={props.serverMembers}
-              onlineUsers={props.onlineUsers}
-            />
+            <ReplyQuote reply={replyTarget} t={props.t} hideAuthor members={props.serverMembers} />
             <button
               className="icon-btn"
               type="button"
@@ -519,6 +525,7 @@ export function TextRoomScreen(props: TextRoomProps) {
                 members={mentionMembers}
                 onlineUsers={props.onlineUsers}
                 canMentionAllRoles={props.canMentionAllRoles}
+                acceptsCardMentions
                 t={props.t}
                 onChange={(body, mentions) => {
                   setDraft(body);
@@ -544,16 +551,20 @@ export function TextRoomScreen(props: TextRoomProps) {
           {error}
         </p>
       </footer>
-      {showPins && roomId ? (
+      {pinsAnchor && roomId ? (
         <PinnedMessages
+          anchor={pinsAnchor}
+          language={props.language}
+          timeFormat={props.timeFormat}
+          onUnpin={props.canPin && !readOnly ? (messageId) => props.onPin(messageId, false) : undefined}
           roomId={roomId}
           revision={props.pinRevision}
           identityChanges={props.identityChanges}
           members={props.serverMembers}
           t={props.t}
-          onClose={() => setShowPins(false)}
+          onClose={() => setPinsAnchor(null)}
           onOpen={(messageId) => {
-            setShowPins(false);
+            setPinsAnchor(null);
             jumpToMessage(messageId);
           }}
         />

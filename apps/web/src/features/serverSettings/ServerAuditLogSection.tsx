@@ -1,12 +1,13 @@
 import { auditLogActions, type AuditLogAction, type AuditLogEntry, type PresenceUser } from "@voxly/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAuditLog } from "../../api.js";
-import { formatShortDate, initial } from "../../app/presentation.js";
+import { formatShortDate } from "../../app/presentation.js";
 import type { Translate } from "../../app/types.js";
 import { EmptyState } from "../../components/ui/Primitives.js";
 import { auditFilterKeys, auditRoleChanges, auditSentence } from "../../lib/auditLog.js";
 import type { LanguageCode } from "../../lib/i18n.js";
 import type { TimeFormatPreference } from "../../lib/timeFormat.js";
+import { Avatar } from "../../components/ui/Avatar.js";
 
 /**
  * Server settings › Audit log (ADR-0039): who changed what in this Server,
@@ -115,9 +116,8 @@ export function ServerAuditLogSection({
             const actorName = entry.actor?.nickname ?? t("audit.someone");
             return (
               <li className="audit-log-entry" key={entry.id}>
-                <span className="avatar" aria-hidden="true">
-                  {initial(actorName)}
-                </span>
+                {/* A Deleted account is still named by its id, with no nickname. */}
+                <Avatar userId={entry.actor?.nickname === null ? null : entry.actor?.userId} name={actorName} />
                 <div className="audit-log-copy">
                   <p className="audit-log-sentence">
                     {auditSentence(entry, t).map((part, index) =>

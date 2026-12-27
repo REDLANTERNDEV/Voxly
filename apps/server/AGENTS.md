@@ -527,6 +527,11 @@ before changing it.
   A message carries at most 50 Mentions, 2 collective labels and 5 Role Mentions, because each
   collective label stores its own recipient snapshot; resolve a message's
   person Mentions in one lookup, not one per label.
+- `GET /api/servers/:serverId/members/:userId/profile` answers any active member
+  about any active member: account nickname, join date and mutual Servers, where
+  both Memberships are active: none for a Bot or for yourself. Everyone else is
+  one generic 404. Keep these
+  fields out of the directory and presence payloads (ADR-0047).
 - Mention codes are persisted once per Membership with a Server-scoped unique
   index and collision retries. Backfill missing codes without changing existing
   ones; reactivation and nickname updates preserve them.
@@ -535,10 +540,17 @@ before changing it.
   at the ceiling. Own add/remove is idempotent, while clearing a group or all
   reactions requires active Server ownership. Persist versioned full snapshots
   before publishing them only to the text room.
-- Pins require active Server ownership to write and active Membership to read.
+- Pins require Manage messages to write and active Membership to read.
   Resolve pins independently of recent history; context reads deliver the target
   plus up to 50 live messages on either side, without a read watermark. Delete
   dependent reactions and pins with their message and invalidate open pin lists.
+- Pinning writes a Pin notice (`message_pinned`) in the pin's own transaction,
+  only when the message was not already pinned, and publishes it after commit
+  like any new message, so a Private channel's notice reaches only its readers.
+  It is authored by the member who pinned and points at the message through
+  `reply_to_message_id`. It cannot be pinned or edited. Its author or a Manage
+  messages holder may delete it; that never unpins, and unpinning never
+  deletes it.
 
 - A Welcome notice is written inside the invite acceptance transaction, after
   the Membership is active, so it sits past the joiner's read baseline and is

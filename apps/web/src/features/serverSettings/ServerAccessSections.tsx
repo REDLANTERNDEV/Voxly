@@ -66,7 +66,7 @@ export function ServerAccessLinksSection({
         <ul className="server-settings-list">
           {people.map((member) => (
             <li key={member.id}>
-              <MemberRow user={member.nickname} detail={t("shell.memberSession")} />
+              <MemberRow user={member.nickname} userId={member.id} detail={t("shell.memberSession")} />
               <button
                 className="btn btn-ghost"
                 type="button"

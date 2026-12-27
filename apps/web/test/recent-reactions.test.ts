@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   defaultQuickReactions,
+  menuReactionCount,
   quickReactions,
   readRecentEmoji,
   recentEmojiLimit,
@@ -54,7 +55,9 @@ describe("recent emoji", () => {
   });
 
   it("tops the toolbar's three up with the defaults", () => {
-    assert.deepEqual(quickReactions([]), [...defaultQuickReactions]);
+    assert.deepEqual(quickReactions([]), defaultQuickReactions.slice(0, 3));
+    assert.deepEqual(quickReactions([], menuReactionCount), [...defaultQuickReactions]);
+    assert.deepEqual(quickReactions(["🔥"], menuReactionCount), ["🔥", "👍", "❤️", "😂"]);
     assert.deepEqual(quickReactions(["🔥"]), ["🔥", "👍", "❤️"]);
     assert.deepEqual(quickReactions(["👍", "🔥"]), ["👍", "🔥", "❤️"]);
     assert.deepEqual(quickReactions(["🔥", "🎉", "🍕", "🦩"]), ["🔥", "🎉", "🍕"]);

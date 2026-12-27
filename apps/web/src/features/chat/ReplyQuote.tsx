@@ -14,11 +14,9 @@ export function ReplyQuote({
   t,
   onJump,
   hideAuthor = false,
-  members = [],
-  onlineUsers = []
+  members = []
 }: {
   members?: PresenceUser[];
-  onlineUsers?: PresenceUser[];
   reply: ChatMessageReply | null;
   t: Translate;
   onJump?: (messageId: string) => void;
@@ -34,20 +32,14 @@ export function ReplyQuote({
 
   const nickname = reply.authorDeleted ? t("common.deletedMember") : reply.nickname;
   const author = hideAuthor ? null : <span className="reply-quote-author">{nickname}</span>;
-  // A Welcome notice has no body; quote what it says happened instead.
+  // A notice has no body; quote what it says happened instead.
   const excerpt =
     reply.kind === "memberJoined" ? (
       t("chat.welcomeQuote")
+    ) : reply.kind === "messagePinned" ? (
+      t("chat.pinQuote")
     ) : (
-      <MessageBody
-        body={reply.body}
-        mentions={reply.mentions}
-        t={t}
-        members={members}
-        onlineUsers={onlineUsers}
-        links={false}
-        cards={false}
-      />
+      <MessageBody body={reply.body} mentions={reply.mentions} t={t} members={members} links={false} cards={false} />
     );
   if (!onJump) {
     return (

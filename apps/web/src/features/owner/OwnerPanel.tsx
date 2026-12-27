@@ -97,7 +97,7 @@ export function OwnerPanel(props: OwnerPanelProps) {
         </nav>
         <div className="dash-sidebar-foot">
           <span className="label">{props.t("owner.access")}</span>
-          <MemberRow user={props.currentNickname} detail={props.t("owner.sessionDetail")} owner />
+          <MemberRow user={props.currentNickname} userId={props.user.id} detail={props.t("owner.sessionDetail")} />
         </div>
       </aside>
       <main className="dash-main" id="main-content">

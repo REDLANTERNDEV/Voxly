@@ -1,6 +1,6 @@
 import { downloadVoiceDiagnostics } from "../../lib/voiceDiagnostics.js";
 import { useCallback, useRef, useState } from "react";
-import { initial, voiceSignalPresentation } from "../../app/presentation.js";
+import { voiceSignalPresentation } from "../../app/presentation.js";
 import type { ShellActions, ShellModel, Translate } from "../../app/types.js";
 import { ContextMenu } from "../../components/ContextMenu.js";
 import { createContextMenuDescriptor, type ContextMenuDescriptor } from "../../lib/contextMenu.js";
@@ -15,6 +15,7 @@ import { CallControls, LeaveButton, VoiceToggles } from "./CallControls.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
 import { heldRoles } from "../../lib/roles.js";
 import { channelName } from "../../lib/serverChannels.js";
+import { Avatar } from "../ui/Avatar.js";
 type VoiceDockProps = Pick<
   ShellModel,
   | "activeServerId"
@@ -118,10 +119,9 @@ export function VoiceDock(props: VoiceDockProps) {
           onToggle={(event) => setAccountOpen(event.currentTarget.open)}
         >
           <summary aria-label={props.t("shell.accountMenu", { nickname: props.currentNickname })}>
-            <span className={`avatar ${props.user.role === "owner" ? "owner" : ""}`} aria-hidden="true">
-              {initial(props.currentNickname)}
+            <Avatar userId={props.user.id} name={props.currentNickname}>
               <PresenceDot state={selfState} />
-            </span>
+            </Avatar>
             {/* The name this Server reads, beside the avatar, so the chip says
                 whose it is without opening it. Both lines truncate. */}
             <span className="account-chip-copy" aria-hidden="true">
@@ -135,6 +135,7 @@ export function VoiceDock(props: VoiceDockProps) {
             <div className="account-menu-panel">
               <AccountCard
                 menuRef={accountMenuRef}
+                userId={props.user.id}
                 nickname={props.currentNickname}
                 mentionCode={self?.mentionCode ?? selfEntry?.mentionCode}
                 roles={heldRoles(props.serverRoles, self ?? selfEntry ?? {})}

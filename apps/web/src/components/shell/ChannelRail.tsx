@@ -4,7 +4,6 @@ import { ApiError } from "../../api.js";
 import { serverPath } from "../../app/navigation.js";
 import {
   canInviteToActiveServer,
-  initial,
   memberRolesMenu,
   moderationActor,
   voiceMembersForRoom
@@ -16,8 +15,11 @@ import {
   ChevronIcon,
   BellIcon,
   BellOffIcon,
+  EditIcon,
+  EyeIcon,
   GearIcon,
   HashIcon,
+  TrashIcon,
   LockIcon,
   HeadsetIcon,
   MicIcon,
@@ -46,12 +48,16 @@ import { InviteQuickAction } from "../../features/invites/InviteQuickAction.js";
 import {
   MemberActionMenu,
   memberActionMenuHeight,
+  isRowPress,
+  MenuSeparator,
   openSidebarMenuFromPointer,
   SidebarMenuTrigger,
   type SidebarActionMenuController
 } from "./SidebarMenus.js";
 import { ChannelOrganizer, type ChannelRoomActions } from "./ChannelOrganizer.js";
 import { CallLength } from "./CallLength.js";
+import { useProfileCard } from "../../app/profileCardContext.js";
+import { Avatar } from "../ui/Avatar.js";
 type ChannelRailProps = Pick<
   ShellModel,
   | "activeServerId"
@@ -148,6 +154,7 @@ function ChannelLabel({ room, t }: { room: RoomSummary; t: ChannelRailProps["t"]
 }
 
 export function ChannelRail(props: ChannelRailProps) {
+  const openProfileCard = useProfileCard();
   const actor = moderationActor(props);
 
   const canInvite = canInviteToActiveServer(props);
@@ -366,6 +373,9 @@ export function ChannelRail(props: ChannelRailProps) {
                   className={`voice-channel-user ${props.activeVoiceRoomId === room.id && props.voiceSnapshots[room.id]?.viewerInVoiceRoom && member.media.speaking && member.media.mic && !member.media.deafened && !member.moderation.muted ? "is-speaking" : ""}`}
                   key={member.user.userId}
                   tabIndex={hasActions ? 0 : undefined}
+                  onClick={(event) => {
+                    if (isRowPress(event)) openProfileCard?.(member.user, event.currentTarget);
+                  }}
                   onContextMenu={
                     hasActions
                       ? (event) => openSidebarMenuFromPointer(event, props.actionMenu, menuKey, 220, menuHeight)
@@ -374,6 +384,11 @@ export function ChannelRail(props: ChannelRailProps) {
                   onKeyDown={
                     hasActions
                       ? (event) => {
+                          if (event.key === "Enter" && event.target === event.currentTarget) {
+                            event.preventDefault();
+                            openProfileCard?.(member.user, event.currentTarget);
+                            return;
+                          }
                           if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
                           event.preventDefault();
                           const rect = event.currentTarget.getBoundingClientRect();
@@ -389,7 +404,7 @@ export function ChannelRail(props: ChannelRailProps) {
                       : undefined
                   }
                 >
-                  <span className="avatar">{initial(member.user.nickname)}</span>
+                  <Avatar userId={member.user.userId} name={member.user.nickname} />
                   <span className="voice-channel-user-copy">
                     <span className="voice-channel-user-name">
                       {member.media.screen && room.canEnter ? (
@@ -795,7 +810,8 @@ export function ChannelActionsControl({
                   notifications.onMarkRead();
                 }}
               >
-                {t("notify.markRead")}
+                <span>{t("notify.markRead")}</span>
+                <EyeIcon />
               </button>
               <NotificationMenuItems
                 scope="channel"
@@ -811,7 +827,7 @@ export function ChannelActionsControl({
                   notifications.onLevel(level);
                 }}
               />
-              {manage ? <hr className="context-menu-separator" aria-hidden="true" /> : null}
+              {manage ? <MenuSeparator /> : null}
             </>
           ) : null}
           {manage ? (
@@ -826,7 +842,8 @@ export function ChannelActionsControl({
                     onRename(trigger);
                   }}
                 >
-                  {t("channel.rename")}
+                  <span>{t("channel.rename")}</span>
+                  <EditIcon />
                 </button>
               ) : null}
               {onAccess ? (
@@ -839,7 +856,8 @@ export function ChannelActionsControl({
                     onAccess(trigger);
                   }}
                 >
-                  {t("channel.access")}
+                  <span>{t("channel.access")}</span>
+                  <LockIcon />
                 </button>
               ) : null}
               <label className="channel-move-menu-field">
@@ -883,6 +901,7 @@ export function ChannelActionsControl({
               >
                 {t("channel.moveDown")}
               </button>
+              <MenuSeparator />
               <button
                 className="is-danger"
                 type="button"
@@ -892,7 +911,8 @@ export function ChannelActionsControl({
                   onRequest();
                 }}
               >
-                {t("room.deleteChannel")}
+                <span>{t("room.deleteChannel")}</span>
+                <TrashIcon />
               </button>
             </>
           ) : null}

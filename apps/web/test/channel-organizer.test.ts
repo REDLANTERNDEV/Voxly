@@ -32,7 +32,7 @@ describe("server channel organizer", () => {
       /onCreateRoom\(\s*name,\s+editorRoomKind,\s+editor\.categoryId,\s+editorAccess\.isPrivate\s*\?\s*channelAccessUpdate\(editorAccess,\s*members\)\s*:\s*undefined\s*\)/
     );
     assert.equal(
-      (organizer.match(/<PlusIcon\s+\/>\s*/g) ?? []).length,
+      (organizer.match(/event\.currentTarget\)\}\s*>\s*<PlusIcon\s*\/>\s*<\/button>/g) ?? []).length,
       2,
       "one toolbar plus for the shared flow, one per category for a channel in it"
     );

@@ -74,7 +74,6 @@ describe("member directory presence", () => {
   it("offers a volume-only action menu for another owner outside voice", () => {
     const panel = readFileSync("src/components/shell/MemberPanel.tsx", "utf8");
 
-    assert.match(panel, /const hasRemoteActions = user\.userId !== currentUser\.id;/);
     assert.match(panel, /hasVolume: user\.userId !== currentUser\.id,/);
     assert.match(panel, /canDisconnect: Boolean\(voiceRoom && canDisconnect\)/);
   });

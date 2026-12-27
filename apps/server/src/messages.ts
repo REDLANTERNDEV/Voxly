@@ -94,8 +94,12 @@ export type MessageRow = {
  */
 const maxSuppressedEmbedKeys = 16;
 
-/** How a Welcome notice is spelled in `messages.kind`. */
-const welcomeNoticeKind = "member_joined";
+/** How each kind of message is spelled in `messages.kind`. */
+const storedMessageKinds: Record<ChatMessageKind, string> = {
+  message: "message",
+  memberJoined: "member_joined",
+  messagePinned: "message_pinned"
+};
 
 /**
  * How far one message's Mentions may multiply. Each collective label freezes a
@@ -199,6 +203,12 @@ export function registerMessageRoutes(context: RouteContext) {
         const before = messageById(database.sqlite, roomId, messageId);
         if (!before) return reply.code(404).send({ error: "message_not_found" });
         const pinning = method === "PUT";
+        // The line saying something was pinned is not itself something to keep.
+        if (before.kind === "messagePinned") return reply.code(400).send({ error: "message_not_pinnable" });
+        // Only a change is news: pinning a pinned message does nothing.
+        const changed = Boolean(before.pinnedAt) !== pinning;
+        const now = new Date().toISOString();
+        let notice: ChatMessage | null = null;
         database.sqlite.exec("begin immediate");
         try {
           run(
@@ -206,10 +216,10 @@ export function registerMessageRoutes(context: RouteContext) {
             pinning
               ? "update messages set pinned_at = coalesce(pinned_at, ?) where id = ?"
               : "update messages set pinned_at = ? where id = ?",
-            [pinning ? new Date().toISOString() : null, messageId]
+            [pinning ? now : null, messageId]
           );
-          // Only a change is a line: pinning a pinned message does nothing.
-          if (Boolean(before.pinnedAt) !== pinning)
+          if (changed && pinning) notice = writePinNotice(database.sqlite, room, user.id, messageId, now);
+          if (changed)
             audit(
               database,
               user.id,
@@ -228,6 +238,7 @@ export function registerMessageRoutes(context: RouteContext) {
         const message = messageById(database.sqlite, roomId, messageId)!;
         io.to(`room:${roomId}`).emit("message:updated", message);
         io.to(`room:${roomId}`).emit("message:pinsChanged", { serverId: room.serverId, roomId });
+        if (notice) emitNewMessage(io, database.sqlite, room, notice);
         return { message };
       }
     });
@@ -540,7 +551,7 @@ export function registerMessageRoutes(context: RouteContext) {
     if (current.userId !== user.id) {
       return reply.code(403).send({ error: "forbidden" });
     }
-    // A Welcome notice has no body of its author's to rewrite.
+    // A notice has no body of its author's to rewrite.
     if (current.kind !== "message") {
       return reply.code(400).send({ error: "message_not_editable" });
     }
@@ -683,8 +694,16 @@ function requireTextRoom(
  * activated the Membership. Assigns the room's next sequence.
  */
 function writeMessageRow(sqlite: DatabaseSync, message: ChatMessage, mentions: MessageMention[]) {
+  message.sequence = insertMessageRow(sqlite, message, mentions);
+}
+
+function insertMessageRow(
+  sqlite: DatabaseSync,
+  message: Pick<ChatMessage, "id" | "roomId" | "userId" | "body" | "createdAt" | "replyToMessageId" | "kind">,
+  mentions: MessageMention[]
+) {
   run(sqlite, "update rooms set message_sequence = message_sequence + 1 where id = ?", [message.roomId]);
-  message.sequence = one<{ sequence: number }>(sqlite, "select message_sequence as sequence from rooms where id = ?", [
+  const sequence = one<{ sequence: number }>(sqlite, "select message_sequence as sequence from rooms where id = ?", [
     message.roomId
   ])!.sequence;
   run(
@@ -697,11 +716,12 @@ function writeMessageRow(sqlite: DatabaseSync, message: ChatMessage, mentions: M
       message.body,
       message.createdAt,
       message.replyToMessageId,
-      message.sequence,
+      sequence,
       JSON.stringify(mentions),
-      message.kind === "memberJoined" ? welcomeNoticeKind : "message"
+      storedMessageKinds[message.kind]
     ]
   );
+  return sequence;
 }
 
 /**
@@ -768,6 +788,35 @@ export function writeWelcomeNotice(sqlite: DatabaseSync, serverId: string, userI
   };
   writeMessageRow(sqlite, notice, []);
   return notice;
+}
+
+/**
+ * Writes the Pin notice, inside the pin's own transaction: whoever pinned is its
+ * author, so the ordinary delete rule lets them and any Manage messages holder
+ * remove it. It answers the pinned message, which is how a reader finds it, and
+ * says so when that message is later deleted. Deleting the notice unpins
+ * nothing, and unpinning leaves it as the record of what happened.
+ */
+function writePinNotice(
+  sqlite: DatabaseSync,
+  room: RoomSummary,
+  userId: string,
+  pinnedMessageId: string,
+  createdAt: string
+) {
+  const id = crypto.randomUUID();
+  const notice = {
+    kind: "messagePinned",
+    body: "",
+    id,
+    roomId: room.id,
+    userId,
+    createdAt,
+    replyToMessageId: pinnedMessageId
+  } as const;
+  insertMessageRow(sqlite, notice, []);
+  // Read back rather than assembled: the quoted message is resolved by the join.
+  return messageById(sqlite, room.id, id);
 }
 
 /**
@@ -936,7 +985,8 @@ function messageFromRow(row: MessageRow, resolved: ResolvedParts | null): ChatMe
  */
 /** Anything unrecognised reads as an ordinary message rather than failing history. */
 function messageKind(stored: string | null | undefined): ChatMessageKind {
-  return stored === welcomeNoticeKind ? "memberJoined" : "message";
+  if (stored === storedMessageKinds.memberJoined) return "memberJoined";
+  return stored === storedMessageKinds.messagePinned ? "messagePinned" : "message";
 }
 
 export function replyExcerpt(body: string) {

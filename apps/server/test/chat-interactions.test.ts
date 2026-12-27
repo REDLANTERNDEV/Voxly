@@ -419,6 +419,127 @@ describe("chat interactions", () => {
       404
     );
   });
+  async function pin(messageId: string, who = owner, method: "PUT" | "DELETE" = "PUT") {
+    return app.server.inject({
+      method,
+      url: `/api/rooms/general/messages/${messageId}/pin`,
+      cookies: who.cookies
+    });
+  }
+  async function history() {
+    return (await app.server.inject({ url: "/api/rooms/general/messages", cookies: member.cookies })).json()
+      .messages as ChatMessage[];
+  }
+  async function remove(messageId: string, who: Identity) {
+    return app.server.inject({
+      method: "DELETE",
+      url: `/api/rooms/general/messages/${messageId}`,
+      cookies: who.cookies
+    });
+  }
+  const pinNotices = async () => (await history()).filter((message) => message.kind === "messagePinned");
+  /** Makes the ordinary member a Manage messages holder. */
+  function letMemberModerate(allowed: boolean) {
+    app.sqlite
+      .prepare("update roles set permissions = ? where server_id = ? and kind = 'everyone'")
+      .run(JSON.stringify(allowed ? ["manageMessages"] : []), serverId);
+  }
+
+  it("posts one Pin notice per pin, in the pinner's name, and none for a repeat, an unpin or a refusal", async () => {
+    const message = await post("worth keeping", [], member);
+    assert.equal((await pin(message.id, member)).statusCode, 403);
+    assert.equal((await pinNotices()).length, 0);
+    assert.equal((await pin(message.id)).statusCode, 200);
+    await pin(message.id);
+    const [notice, ...rest] = await pinNotices();
+    assert.equal(rest.length, 0);
+    assert.equal(notice.userId, owner.id);
+    assert.equal(notice.body, "");
+    assert.equal(notice.pinnedAt, null);
+    assert.equal(notice.sequence, message.sequence + 1);
+    assert.equal(notice.replyToMessageId, message.id);
+    assert.equal(notice.replyTo?.body, "worth keeping");
+    await pin(message.id, owner, "DELETE");
+    assert.equal((await pinNotices()).length, 1, "unpinning leaves the notice as history");
+    await pin(message.id);
+    assert.equal((await pinNotices()).length, 2);
+  });
+
+  it("neither pins nor edits a Pin notice, and keeps it readable once its message is deleted", async () => {
+    const message = await post();
+    await pin(message.id);
+    const [notice] = await pinNotices();
+    assert.equal((await pin(notice.id)).statusCode, 400);
+    const edited = await app.server.inject({
+      method: "PATCH",
+      url: `/api/rooms/general/messages/${notice.id}`,
+      cookies: owner.cookies,
+      payload: { body: "rewritten" }
+    });
+    assert.equal(edited.statusCode, 400);
+    await remove(message.id, owner);
+    const [after] = await pinNotices();
+    assert.equal(after.replyToMessageId, message.id);
+    assert.equal(after.replyTo, null);
+  });
+
+  it("lets the pinner and Manage messages holders delete a Pin notice, never unpinning by it", async () => {
+    const message = await post();
+    const other = await invite("Ece");
+    letMemberModerate(true);
+    assert.equal((await pin(message.id, member)).statusCode, 200);
+    letMemberModerate(false);
+    const [first] = await pinNotices();
+    assert.equal(first.userId, member.id);
+    assert.equal((await remove(first.id, other)).statusCode, 403);
+    assert.equal((await remove(first.id, member)).statusCode, 204, "their own, even without the Permission now");
+    const pins = await app.server.inject({ url: "/api/rooms/general/pins", cookies: member.cookies });
+    assert.equal(pins.json().messages[0].id, message.id);
+    letMemberModerate(true);
+    await pin(message.id, member, "DELETE");
+    await pin(message.id, member);
+    letMemberModerate(false);
+    const [second] = await pinNotices();
+    assert.equal((await remove(second.id, owner)).statusCode, 204);
+    assert.equal((await pinNotices()).length, 0);
+  });
+
+  it("answers a Profile only for active members, naming only Servers both people are in", async () => {
+    const path = (userId: string) => `/api/servers/${serverId}/members/${userId}/profile`;
+    const get = (userId: string, who = member) => app.server.inject({ url: path(userId), cookies: who.cookies });
+    app.sqlite
+      .prepare("update server_members set nickname = 'Shadow' where server_id = ? and user_id = ?")
+      .run(serverId, owner.id);
+    const secret = await app.server.inject({
+      method: "POST",
+      url: "/api/servers",
+      cookies: owner.cookies,
+      payload: { name: "Owner only" }
+    });
+    assert.equal(secret.statusCode, 201, secret.body);
+    const profile = await get(owner.id);
+    assert.equal(profile.statusCode, 200);
+    assert.equal(profile.json().profile.accountNickname, "Owner");
+    assert.ok(Date.parse(profile.json().profile.joinedAt) > 0);
+    assert.deepEqual(
+      profile.json().profile.mutualServers.map((server: { id: string }) => server.id),
+      [serverId]
+    );
+    assert.equal((await get(crypto.randomUUID())).statusCode, 404);
+    const secretPath = `/api/servers/${secret.json().server.id}/members/${owner.id}/profile`;
+    assert.equal((await app.server.inject({ url: secretPath, cookies: member.cookies })).statusCode, 403);
+    assert.equal((await app.server.inject({ url: path(owner.id) })).statusCode, 401);
+    const gone = await invite("Gone");
+    for (const column of ["removed_at", "banned_at"]) {
+      app.sqlite
+        .prepare(`update server_members set removed_at = null, banned_at = null where user_id = ?`)
+        .run(gone.id);
+      app.sqlite
+        .prepare(`update server_members set ${column} = '2026-01-01T00:00:00.000Z' where user_id = ?`)
+        .run(gone.id);
+      assert.equal((await get(gone.id)).statusCode, 404, column);
+    }
+  });
 });
 
 describe("chat migration persistence", () => {

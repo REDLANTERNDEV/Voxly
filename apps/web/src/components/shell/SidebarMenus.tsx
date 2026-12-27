@@ -1,8 +1,18 @@
 import type { PresenceUser, RoomSummary, VoiceModerationState } from "@voxly/shared";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { useId, useRef } from "react";
+import { useProfileCard } from "../../app/profileCardContext.js";
 import type { MemberAction, Translate } from "../../app/types.js";
-import { HeadsetIcon, MicIcon, MoreIcon } from "../../components/ui/Icons.js";
+import {
+  CloseIcon,
+  EditIcon,
+  HangUpIcon,
+  HeadsetIcon,
+  LeaveIcon,
+  MicIcon,
+  MoreIcon,
+  ProfileIcon
+} from "../../components/ui/Icons.js";
 import { VolumeControl } from "../../components/ui/Primitives.js";
 import { type ContextMenuDescriptor } from "../../lib/contextMenu.js";
 import { roleDisplayName, type RoleLock, type RoleMenuRow } from "../../lib/roles.js";
@@ -88,6 +98,15 @@ export function openSidebarMenuFromPointer(
   });
 }
 
+/**
+ * Whether a press on a person's row was on the row itself: not on a control in
+ * it, and not on a menu drawn from it, whose events bubble back through React.
+ */
+export function isRowPress(event: MouseEvent<HTMLElement>) {
+  const target = event.target as Element;
+  return event.currentTarget.contains(target) && !target.closest("button, a, input, [role='dialog']");
+}
+
 export function memberActionMenuHeight({
   hasVolume,
   canRename,
@@ -108,7 +127,7 @@ export function memberActionMenuHeight({
   hasSelfControls?: boolean;
 }) {
   return (
-    20 +
+    60 +
     (hasVolume ? 64 : 0) +
     (hasSelfControls ? 80 : 0) +
     (canRename ? 40 : 0) +
@@ -138,6 +157,7 @@ export function MemberActionMenu({
   onRequestAction,
   selfControls,
   showTrigger = true,
+  showProfile = true,
   t
 }: {
   actionMenu: SidebarActionMenuController;
@@ -183,9 +203,12 @@ export function MemberActionMenu({
     onToggle: (control: "mic" | "deafen") => void;
   };
   showTrigger?: boolean;
+  /** Off on the Profile card itself. */
+  showProfile?: boolean;
   t: Translate;
 }) {
   const label = t("member.actionsFor", { nickname: member.nickname });
+  const openProfileCard = useProfileCard();
   const menuHeight = memberActionMenuHeight({
     hasVolume: volume !== undefined && Boolean(onVolumeChange),
     canRename,
@@ -209,6 +232,20 @@ export function MemberActionMenu({
       ) : null}
       {actionMenu.active?.key === menuKey ? (
         <ContextMenu descriptor={actionMenu.active} label={label} onClose={actionMenu.close}>
+          {showProfile && openProfileCard ? (
+            <button
+              type="button"
+              onClick={() => {
+                const menu = actionMenu.active;
+                actionMenu.close();
+                if (menu) openProfileCard(member, menu.trigger ?? menu.anchor ?? menu.position);
+              }}
+            >
+              <span>{t("profileCard.open")}</span>
+              <ProfileIcon />
+            </button>
+          ) : null}
+          <MenuSeparator />
           {volume !== undefined && onVolumeChange ? (
             <VolumeControl
               label={t("voice.memberVolume", { nickname: member.nickname })}
@@ -242,6 +279,7 @@ export function MemberActionMenu({
               </button>
             </>
           ) : null}
+          <MenuSeparator />
           {canRename ? (
             <button
               type="button"
@@ -251,12 +289,14 @@ export function MemberActionMenu({
                 onRename(returnFocus);
               }}
             >
-              {t("member.changeNickname")}
+              <span>{t("member.changeNickname")}</span>
+              <EditIcon />
             </button>
           ) : null}
           {roles ? (
             <MemberRolesSubmenu nickname={member.nickname} rows={roles.rows} onToggle={roles.onToggle} t={t} />
           ) : null}
+          <MenuSeparator />
           {moderation && onVoiceModeration ? (
             <>
               <button
@@ -265,7 +305,8 @@ export function MemberActionMenu({
                 aria-pressed={moderation.muted}
                 onClick={() => onVoiceModeration({ muted: !moderation.muted })}
               >
-                {moderation.muted ? t("member.ownerUnmute") : t("member.ownerMute")}
+                <span>{moderation.muted ? t("member.ownerUnmute") : t("member.ownerMute")}</span>
+                <MicIcon off={!moderation.muted} />
               </button>
               <button
                 className={moderation.deafened ? "is-danger" : ""}
@@ -273,7 +314,8 @@ export function MemberActionMenu({
                 aria-pressed={moderation.deafened}
                 onClick={() => onVoiceModeration({ deafened: !moderation.deafened })}
               >
-                {moderation.deafened ? t("member.ownerUndeafen") : t("member.ownerDeafen")}
+                <span>{moderation.deafened ? t("member.ownerUndeafen") : t("member.ownerDeafen")}</span>
+                <HeadsetIcon off={!moderation.deafened} />
               </button>
             </>
           ) : null}
@@ -289,16 +331,20 @@ export function MemberActionMenu({
           ) : null}
           {canDisconnect ? (
             <button type="button" onClick={() => onRequestAction("disconnect")}>
-              {t("member.disconnect")}
+              <span>{t("member.disconnect")}</span>
+              <HangUpIcon />
             </button>
           ) : null}
+          <MenuSeparator />
           {canModerate ? (
             <>
               <button className="is-danger" type="button" onClick={() => onRequestAction("kick")}>
-                {t("member.kick")}
+                <span>{t("member.kick")}</span>
+                <LeaveIcon />
               </button>
               <button className="is-danger" type="button" onClick={() => onRequestAction("ban")}>
-                {t("member.ban")}
+                <span>{t("member.ban")}</span>
+                <CloseIcon />
               </button>
             </>
           ) : null}
@@ -306,6 +352,14 @@ export function MemberActionMenu({
       ) : null}
     </>
   );
+}
+
+/**
+ * Between two groups of a menu. Groups come and go with the viewer's
+ * Permissions, so CSS drops one that has nothing on either side of it.
+ */
+export function MenuSeparator() {
+  return <hr className="context-menu-separator" aria-hidden="true" />;
 }
 
 export function MemberMoveSubmenu({

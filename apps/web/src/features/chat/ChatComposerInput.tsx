@@ -1,5 +1,14 @@
 import type { MessageMention, PresenceUser, RoleSummary } from "@voxly/shared";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type ReactNode
+} from "react";
 import type { Translate } from "../../app/types.js";
 import { shouldSubmitComposer } from "../../lib/messages.js";
 import {
@@ -12,6 +21,8 @@ import { roleDisplayName } from "../../lib/roles.js";
 import { useServerRoles } from "../../app/serverRolesContext.js";
 import { EmojiIcon } from "../../components/ui/Icons.js";
 import { EmojiPicker } from "./EmojiPicker.js";
+import { avatarTint } from "../../components/ui/Avatar.js";
+import { composerMentionEvent, mentionSelection } from "../../lib/composerMention.js";
 
 export function ChatComposerInput({
   body,
@@ -27,7 +38,8 @@ export function ChatComposerInput({
   id,
   placeholder,
   trailingControl,
-  canMentionAllRoles = false
+  canMentionAllRoles = false,
+  acceptsCardMentions = false
 }: {
   body: string;
   mentions: MessageMention[];
@@ -44,6 +56,8 @@ export function ChatComposerInput({
   trailingControl?: ReactNode;
   /** Manage roles may Mention every Role, not only those anyone may. */
   canMentionAllRoles?: boolean;
+  /** The channel's own composer, which Mention on a Profile card writes into. */
+  acceptsCardMentions?: boolean;
 }) {
   const roles = useServerRoles();
   const localRef = useRef<HTMLTextAreaElement | null>(null);
@@ -52,7 +66,7 @@ export function ChatComposerInput({
   const [caret, setCaret] = useState(body.length);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<HTMLElement | null>(null);
   const [composing, setComposing] = useState(false);
   const selection = useRef({ start: body.length, end: body.length });
   const pendingEdit = useRef<{ start: number; end: number; inputType: string } | null>(null);
@@ -149,10 +163,15 @@ export function ChatComposerInput({
   }
   function selectMention(index: number) {
     const option = options[index];
-    if (!option) return;
+    if (option) insertMention(option, start, caret);
+  }
+  /** Replaces `from`–`to` with a Mention, after a space where the text before it needs one. */
+  function insertMention(option: MentionOption, from: number, to: number) {
+    const lead = from > 0 && !/\s/.test(body[from - 1]!) ? " " : "";
+    const start = from + lead.length;
     const text = optionText(option);
-    const next = body.slice(0, start) + text + " " + body.slice(caret);
-    const ranges = editMentionRanges(body, next, mentions, { start, end: caret });
+    const next = body.slice(0, from) + lead + text + " " + body.slice(to);
+    const ranges = editMentionRanges(body, next, mentions, { start: from, end: to });
     const base = {
       id: crypto.randomUUID(),
       start,
@@ -176,7 +195,7 @@ export function ChatComposerInput({
             }
           : { ...base, kind: option.kind };
     insertedMention.current = mention;
-    if (!insertText(start, caret, text + " ")) {
+    if (!insertText(from, to, `${lead}${text} `)) {
       insertedMention.current = null;
       onChange(
         next,
@@ -186,6 +205,16 @@ export function ChatComposerInput({
     setDismissed(true);
     placeCaret(start + text.length + 1);
   }
+  const mentionFromCard = useEffectEvent((member: PresenceUser) => {
+    const { from, to } = mentionSelection(selection.current, body.length);
+    insertMention({ kind: "person", section: "people", key: member.userId, member }, from, to);
+  });
+  useEffect(() => {
+    if (!acceptsCardMentions) return;
+    const listen = (event: Event) => mentionFromCard((event as CustomEvent<PresenceUser>).detail);
+    window.addEventListener(composerMentionEvent, listen);
+    return () => window.removeEventListener(composerMentionEvent, listen);
+  }, [acceptsCardMentions]);
   return (
     <div className="chat-composer-input">
       <textarea
@@ -307,7 +336,11 @@ export function ChatComposerInput({
                     >
                       {option.kind === "person" ? (
                         <>
-                          <span className={`mention-avatar${online ? " is-online" : ""}`} aria-hidden="true">
+                          <span
+                            className={`mention-avatar is-tinted${online ? " is-online" : ""}`}
+                            style={avatarTint(option.member.userId)}
+                            aria-hidden="true"
+                          >
                             {option.member.nickname.slice(0, 1).toLocaleUpperCase()}
                           </span>
                           <span className="mention-name">{option.member.nickname}</span>
@@ -347,24 +380,28 @@ export function ChatComposerInput({
         className="chat-emoji-trigger icon-btn"
         aria-label={t("chat.addEmoji")}
         title={t("chat.addEmoji")}
-        onClick={() => {
+        aria-haspopup="dialog"
+        aria-expanded={picker !== null}
+        onClick={(event) => {
           const field = fieldRef.current;
           if (field) selection.current = { start: field.selectionStart, end: field.selectionEnd };
-          setPicker(true);
+          setPicker(picker ? null : event.currentTarget);
         }}
       >
         <EmojiIcon />
       </button>
       {picker ? (
         <EmojiPicker
+          anchor={picker}
+          placement="top-start"
           t={t}
-          onClose={() => setPicker(false)}
+          onClose={() => setPicker(null)}
           onSelect={(emoji) => {
-            const { start: from, end: to } = selection.current;
+            const { from, to } = mentionSelection(selection.current, body.length);
             const next = body.slice(0, from) + emoji + body.slice(to);
             if (!insertText(from, to, emoji))
               onChange(next, editMentionRanges(body, next, mentions, { start: from, end: to }));
-            setPicker(false);
+            setPicker(null);
             setDismissed(true);
             placeCaret(from + emoji.length);
           }}

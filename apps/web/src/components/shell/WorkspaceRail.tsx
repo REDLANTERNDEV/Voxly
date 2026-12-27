@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
 import { serverPath } from "../../app/navigation.js";
 import type { ShellActions, ShellModel } from "../../app/types.js";
-import { CloseIcon, GearIcon, DownloadIcon, PlusIcon, SpeakerIcon } from "../ui/Icons.js";
+import { CloseIcon, GearIcon, DownloadIcon, PlusIcon, SpeakerIcon, UserPlusIcon } from "../ui/Icons.js";
 import { JoinServerDialog } from "../../features/invites/JoinServerDialog.js";
 import { serverIndicator, serverNotificationsMuted, unreadBadge } from "../../lib/serverNotifications.js";
 import { NotificationMenuItems } from "./NotificationMenuItems.js";
 import { ContextMenu } from "../ContextMenu.js";
-import { openSidebarMenuFromPointer, type SidebarActionMenuController } from "./SidebarMenus.js";
+import { MenuSeparator, openSidebarMenuFromPointer, type SidebarActionMenuController } from "./SidebarMenus.js";
 import { NavLink } from "../ui/Navigation.js";
 import { serverMark } from "../../lib/inviteJoin.js";
 import type { ServerVoiceActivity } from "../../lib/serverVoiceActivity.js";
@@ -39,6 +39,12 @@ const serverMenuLabels = {
   createChannel: "serverMenu.createChannel",
   createCategory: "serverMenu.createCategory"
 } as const;
+const serverMenuIcons = {
+  settings: <GearIcon />,
+  invite: <UserPlusIcon />,
+  createChannel: <PlusIcon />,
+  createCategory: <PlusIcon />
+};
 
 export function WorkspaceRail({
   activeServerId,
@@ -190,9 +196,11 @@ export function WorkspaceRail({
                           onServerMenuItem(server.id, item);
                         }}
                       >
-                        {t(serverMenuLabels[item])}
+                        <span>{t(serverMenuLabels[item])}</span>
+                        {serverMenuIcons[item]}
                       </button>
                     ))}
+                    <MenuSeparator />
                     <NotificationMenuItems
                       scope="server"
                       muted={muted}

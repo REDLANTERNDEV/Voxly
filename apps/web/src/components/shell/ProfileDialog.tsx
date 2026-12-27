@@ -16,6 +16,7 @@ import {
 import { CloseIcon } from "../ui/Icons.js";
 import { UnsavedChangesBar, useUnsavedChanges } from "../ui/UnsavedChangesBar.js";
 import { PresenceDot } from "./AccountStatusMenu.js";
+import { Avatar, avatarTint } from "../ui/Avatar.js";
 
 type Row = ProfileNicknameRow & {
   name: string;
@@ -198,15 +199,11 @@ export function ProfileDialog({
         </header>
         <div className="profile-dialog-body">
           <aside className="profile-preview" aria-label={t("profile.previewLabel")}>
-            <div className="profile-preview-banner" aria-hidden="true" />
+            <div className="profile-preview-banner" style={avatarTint(user.id)} aria-hidden="true" />
             <div className="profile-preview-identity">
-              <span
-                className={`avatar profile-preview-avatar ${preview?.role === "owner" ? "owner" : ""}`}
-                aria-hidden="true"
-              >
-                {initial(previewName)}
+              <Avatar userId={user.id} name={previewName} className="profile-preview-avatar">
                 <PresenceDot state={selfState} />
-              </span>
+              </Avatar>
               <strong className="profile-preview-name">{previewName}</strong>
               <span className="profile-preview-meta">
                 {preview?.mentionCode ? <span className="mono">#{preview.mentionCode}</span> : null}
