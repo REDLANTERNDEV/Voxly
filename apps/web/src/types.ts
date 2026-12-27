@@ -84,7 +84,7 @@ export interface AppConfigResponse {
   turnstile: {
     siteKey: string;
   } | null;
-  /** Null unless the deployment opted into landing-page analytics. */
+  /** Null unless the deployment opted into analytics. */
   analytics: AnalyticsSettings | null;
 }
 

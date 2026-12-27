@@ -1,10 +1,11 @@
 /**
- * Optional landing-page analytics.
+ * Optional analytics.
  *
  * Voxly is self-hosted, so analytics are an operator choice rather than a
  * property of the project: nothing is sent anywhere unless the deployment
- * configures a provider. The browser only loads the provider script on the
- * public landing page, and the client never reports authenticated in-app paths.
+ * configures a provider. The browser loads the provider script on the public
+ * landing page and, only when the operator also turned on app opens, for
+ * signed-in members (ADR-0048). The client never reports in-app paths.
  *
  * Two provider shapes are supported because they bootstrap differently:
  * a Umami-style tag (script plus `data-website-id`) and Google Analytics
@@ -30,7 +31,7 @@ export type AnalyticsProvider = "umami" | "google";
 
 export interface AnalyticsConfig {
   provider: AnalyticsProvider;
-  /** Absolute URL of the provider script the landing page loads. */
+  /** Absolute URL of the provider script the browser loads. */
   scriptUrl: string;
   /** Umami website ID, or the Google Analytics measurement ID. */
   websiteId: string;
@@ -40,6 +41,11 @@ export interface AnalyticsConfig {
    * form that provider expects.
    */
   hostUrl?: string;
+  /**
+   * Also count signed-in app opens, under one fixed address. Present only when
+   * the operator turned it on (ADR-0048).
+   */
+  trackApp?: true;
 }
 
 const googleScriptOrigin = "https://www.googletagmanager.com";
@@ -99,13 +105,20 @@ export function resolveAnalyticsConfig(input: {
   scriptUrl?: string;
   websiteId?: string;
   hostUrl?: string;
+  trackApp?: string;
 }): AnalyticsConfig | undefined {
   const provider = input.provider?.trim().toLowerCase();
   const scriptUrl = input.scriptUrl?.trim();
   const websiteId = input.websiteId?.trim();
   const hostUrl = input.hostUrl?.trim();
+  const trackAppFlag = input.trackApp?.trim().toLowerCase() || "false";
 
   if (!provider && !scriptUrl && !websiteId && !hostUrl) {
+    // The switch only adds to a provider. Left on after the provider was blanked,
+    // it must not stop the whole server from starting.
+    if (trackAppFlag !== "false") {
+      console.warn("ANALYTICS_TRACK_APP is ignored because no analytics provider is configured.");
+    }
     return undefined;
   }
   if (!provider) {
@@ -118,11 +131,21 @@ export function resolveAnalyticsConfig(input: {
     throw new Error("ANALYTICS_WEBSITE_ID must be set when ANALYTICS_PROVIDER is set.");
   }
 
+  if (trackAppFlag !== "true" && trackAppFlag !== "false") {
+    throw new Error('ANALYTICS_TRACK_APP must be "true" or "false".');
+  }
+  const trackApp = trackAppFlag === "true";
+
   // Resolved once here so every consumer — the policy, the browser — reads the
   // same pair of origins rather than re-deriving one of them.
   const ingest = hostUrl ? { hostUrl: requireHttpUrl(hostUrl, "ANALYTICS_HOST_URL") } : {};
 
   if (provider === "google") {
+    // A GA4 property can report browser-history changes from its own settings,
+    // which would send in-app addresses no matter what Voxly asks gtag to do.
+    if (trackApp) {
+      throw new Error('ANALYTICS_TRACK_APP is supported only when ANALYTICS_PROVIDER is "umami".');
+    }
     // gtag.js is served from one well-known origin and keyed by measurement ID,
     // so operators only supply the ID.
     return {
@@ -138,11 +161,17 @@ export function resolveAnalyticsConfig(input: {
       "ANALYTICS_SCRIPT_URL must be set for the umami provider, for example https://analytics.example.com/script.js"
     );
   }
-  return { provider, scriptUrl: requireHttpUrl(scriptUrl, "ANALYTICS_SCRIPT_URL"), websiteId, ...ingest };
+  return {
+    provider,
+    scriptUrl: requireHttpUrl(scriptUrl, "ANALYTICS_SCRIPT_URL"),
+    websiteId,
+    ...ingest,
+    ...(trackApp ? { trackApp: true } : {})
+  };
 }
 
 /**
- * Origins the landing page must be allowed to load the provider script from and
+ * Origins the browser must be allowed to load the provider script from and
  * report to. Returns empty lists when analytics are disabled, which keeps the
  * default policy exactly as strict as it was before this option existed.
  */

@@ -227,14 +227,24 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
 - Repeats of the same cue inside a short window are dropped rather than
   restarted, so a burst of arrivals produces one sound instead of a stutter.
 
-## Landing Analytics
+## Analytics
 
-- `analytics.ts` loads nothing until `/api/config` reports a provider, and only
-  while the public landing page is mounted. A deployment that configured none
-  must issue no request to any analytics host.
+- `analytics.ts` loads nothing until `/api/config` reports a provider, and then
+  only while the public landing page is mounted, or for a signed-in member when
+  `trackApp` is also set. A deployment that configured none must issue no
+  request to any analytics host.
+- An app open always reports `/app`, a fixed title and no referrer (ADR-0048).
+  The tag's own values for all three can name a server or room. Report one per
+  page load, plus one when a member returns to the page on a later day, and
+  never add an account, server or room to it. A blocked attempt uses up its day,
+  so an ad blocker is not asked again on every return.
+- Never send the address or referrer the Umami tag holds, on any page. It reads
+  both once, when it loads, and a member can be signed out onto the landing page
+  without a reload, so a later view would carry the room or access link it
+  loaded on. Every view goes through the one helper that replaces them.
 - Keep automatic route tracking off. Umami patches `history` when left alone and
   would report authenticated in-app paths, which carry server and room IDs; the
-  single landing view is reported explicitly instead. gtag does not follow SPA
+  landing view and the app open are reported explicitly instead. gtag does not follow SPA
   navigation on its own, so its `config` call is that view.
 - Pass the deployment's reported endpoint to the tag in whatever form that
   provider expects — Umami's `data-host-url`, gtag's `transport_url`. Left to
@@ -245,7 +255,8 @@ detail to `apps/web/AGENTS.md` and the repository root instructions.
   carries no `'unsafe-inline'`. gtag reads its commands from the `arguments`
   object the canonical snippet pushes, so forward that rather than an array.
 - A blocked, unreachable, or misconfigured analytics host is not an application
-  error. Swallow the failure and cache nothing that would prevent a later retry.
+  error. Swallow the failure and never cache a failed load, so the next view can
+  try again.
 
 ## Microphone Gain and Monitoring
 

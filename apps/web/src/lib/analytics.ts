@@ -1,12 +1,12 @@
 /**
- * Optional landing-page analytics.
+ * Optional analytics.
  *
  * Nothing loads unless the deployment configured a provider (see
  * `apps/server/src/analytics.ts`); a default self-hosted Voxly contacts no
- * analytics host at all. Even when configured, the script is fetched only while
- * the public landing page is mounted, and automatic route tracking stays off so
- * authenticated in-app paths — which contain server and room IDs — are never
- * reported.
+ * analytics host at all. Once configured, the script is fetched while the public
+ * landing page is mounted, and for signed-in members only when the operator also
+ * turned on app opens. Automatic route tracking stays off so authenticated
+ * in-app paths — which contain server and room IDs — are never reported.
  */
 
 export interface AnalyticsSettings {
@@ -19,10 +19,14 @@ export interface AnalyticsSettings {
    * the value is passed through and the shape is decided per provider below.
    */
   hostUrl?: string;
+  /** Present when the operator also counts signed-in app opens. */
+  trackApp?: true;
 }
 
+type UmamiPayload = Record<string, unknown>;
+
 interface UmamiApi {
-  track(): void;
+  track(change: (payload: UmamiPayload) => UmamiPayload): void;
 }
 
 declare global {
@@ -77,9 +81,22 @@ const gtag = function () {
 } as (...params: unknown[]) => void;
 
 /**
- * Records one landing-page view. A blocked, misconfigured, or unreachable
- * analytics host is not an application error, so failures are swallowed.
+ * Reports one Umami view under an address Voxly chose.
+ *
+ * The tag reads the page address and referrer once, when it loads, and keeps
+ * them. It may have loaded in a room or on an access link, so what it holds must
+ * never be sent, not even from a later page (ADR-0048).
+ *
+ * A blocked, misconfigured, or unreachable analytics host is not an application
+ * error, so failures are swallowed.
  */
+function reportUmamiView(settings: AnalyticsSettings, view: { url: string; title?: string; referrer: string }) {
+  void loadScript(settings)
+    .then(() => window.umami?.track((payload) => ({ ...payload, ...view })))
+    .catch(() => undefined);
+}
+
+/** Records one landing-page view, keeping campaign parameters and an outside referrer. */
 export function trackLandingView(settings: AnalyticsSettings | null) {
   if (!settings) return;
 
@@ -95,7 +112,36 @@ export function trackLandingView(settings: AnalyticsSettings | null) {
     return;
   }
 
-  void loadScript(settings)
-    .then(() => window.umami?.track())
-    .catch(() => undefined);
+  const { origin, search } = window.location;
+  const cameFromVoxly = document.referrer.startsWith(`${origin}/`);
+  reportUmamiView(settings, { url: `/${search}`, referrer: cameFromVoxly ? "" : document.referrer });
+}
+
+let lastAppOpenDay: string | null = null;
+
+/**
+ * Counts a signed-in member opening Voxly: once per page load, and again when
+ * they return to a page that stayed open into another day. A hidden page has
+ * not been opened by anyone, so it waits until it is seen.
+ *
+ * A blocked script still uses up the day. Trying again on every return would
+ * send a member with an ad blocker dozens of requests.
+ */
+export function trackAppOpens(settings: AnalyticsSettings | null) {
+  if (!settings?.trackApp || settings.provider !== "umami") return;
+
+  const report = () => {
+    const today = new Date().toDateString();
+    if (document.visibilityState !== "visible" || lastAppOpenDay === today) return;
+    lastAppOpenDay = today;
+    reportUmamiView(settings, { url: "/app", title: "Voxly", referrer: "" });
+  };
+
+  report();
+  document.addEventListener("visibilitychange", report);
+  window.addEventListener("focus", report);
+  return () => {
+    document.removeEventListener("visibilitychange", report);
+    window.removeEventListener("focus", report);
+  };
 }

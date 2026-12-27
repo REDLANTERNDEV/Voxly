@@ -119,7 +119,7 @@ export interface CreateVoxlyAppOptions {
    * their servers offline.
    */
   bot?: BotConfig;
-  /** Optional landing-page analytics chosen by the operator. */
+  /** Optional analytics chosen by the operator. */
   analytics?: AnalyticsConfig;
   webDistPath?: string;
   /** Derive client IPs from X-Forwarded-For. Defaults to true; see below. */
@@ -342,7 +342,8 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
             provider: options.analytics.provider,
             scriptUrl: options.analytics.scriptUrl,
             websiteId: options.analytics.websiteId,
-            ...(options.analytics.hostUrl ? { hostUrl: options.analytics.hostUrl } : {})
+            ...(options.analytics.hostUrl ? { hostUrl: options.analytics.hostUrl } : {}),
+            ...(options.analytics.trackApp ? { trackApp: true } : {})
           }
         : null
     };

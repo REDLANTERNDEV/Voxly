@@ -723,7 +723,10 @@ and both need the response policy widened for the origins they use.
   a redundant origin costs nothing next to events dropped in the browser.
 - Fail at startup on a half-configuration rather than degrading to a disabled
   provider. An operator who set two of three values wants the third, not
-  silence.
+  silence. An option that only adds to a provider, such as
+  `ANALYTICS_TRACK_APP`, is not half of one: with the provider's own values
+  blank it is ignored with a warning, so the documented way to turn analytics
+  off can never stop the server from starting.
 - Keep the disabled path inert: with nothing configured, the emitted policy must
   be byte-identical to one from a build without the option, and no origin may
   leak into it.

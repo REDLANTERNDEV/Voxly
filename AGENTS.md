@@ -109,6 +109,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | When the desktop Home window exists, and what a hidden window stops doing           | ADR-0044; `docs/desktop.md` — Home and desktop settings                                                                                             |
 | Which browser shortcuts and menu items the desktop turns off                        | `docs/desktop.md` — Browser shortcuts and menus                                                                                                     |
 | Who is granted the microphone and camera on the desktop                             | ADR-0045; `docs/desktop.md` — Windows microphone permissions and taskbar identity                                                                   |
+| What analytics may count, and what an app open may disclose                         | ADR-0048; `apps/web/src/lib/AGENTS.md` — Analytics                                                                                                  |
 
 ## Repository Map
 
@@ -209,10 +210,11 @@ examples in `README.md`. Never commit a local `.env` or SQLite database.
 - Invite expiry and usage capacity are independent limits; consuming capacity
   and activating membership is one atomic server operation.
 - Third-party analytics are an operator choice and off by default: a deployment
-  that configures none must contact no analytics host at all. Reporting stays
-  limited to the public landing page, with automatic route tracking disabled,
-  because authenticated paths carry server and room IDs. Adding a provider does
-  not widen that scope.
+  that configures none must contact no analytics host at all. Reporting covers
+  the public landing page and, only when the operator separately turns it on,
+  one fixed "app opened" view for signed-in members (ADR-0048). Automatic route
+  tracking stays disabled, because authenticated paths carry server and room
+  IDs. Adding a provider does not widen that scope.
 - Keep failures recoverable where the current product has a safe fallback;
   avoid converting optional optimizations into hard failures.
 

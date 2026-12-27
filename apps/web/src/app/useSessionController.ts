@@ -1,6 +1,7 @@
 import type { PublicUser } from "@voxly/shared";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, fetchConfig, fetchMe, fetchRtcConfig } from "../api.js";
+import { trackAppOpens } from "../lib/analytics.js";
 import { createAuthRequestGate } from "../lib/authRequestGate.js";
 import { checkSessionAfterDisconnect } from "../lib/sessionCheck.js";
 import type { VoiceErrorKey } from "../lib/i18n.js";
@@ -142,6 +143,9 @@ export function useSessionController(route: Route, navigate: (path: string) => v
       cancelNextLoad?.();
     };
   }, [accountId]);
+
+  const { analytics } = appConfig;
+  useEffect(() => (accountId ? trackAppOpens(analytics) : undefined), [accountId, analytics]);
 
   // Session lookup runs once at startup; its result follows the current route
   // rather than re-fetching authentication on every navigation.

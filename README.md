@@ -124,6 +124,7 @@ Docker Compose reads `.env` from the repository root. Start from
 | `DATABASE_PATH`                                                        | SQLite path when running without Docker                                          |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`                          | Optional Cloudflare Turnstile protection                                         |
 | `ANALYTICS_PROVIDER` / `ANALYTICS_SCRIPT_URL` / `ANALYTICS_WEBSITE_ID` | Optional landing-page analytics; disabled by default                             |
+| `ANALYTICS_TRACK_APP`                                                  | Also count signed-in app opens anonymously in Umami; off by default              |
 | `VOXLY_BOT_TOKEN`                                                      | Credential shared by the application and the Music bot; blank runs without it    |
 | `COMPOSE_PROFILES`                                                     | Set to `music` to run the Music bot service                                      |
 | `VOXLY_YTDLP_VERSION` / `VOXLY_YTDLP_CLIENT`                           | The yt-dlp release built into the bot image, and the upstream client it presents |

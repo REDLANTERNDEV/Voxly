@@ -241,7 +241,8 @@ the one failure worth reporting as a bug rather than as YouTube changing again.
 
 Analytics are off unless you turn them on: a default deployment loads no
 third-party script and contacts no analytics host. When configured, the
-provider script is loaded only on the public landing page (`/`). Authenticated
+provider script is loaded only on the public landing page (`/`), unless you also
+[count app opens](#counting-signed-in-members). Authenticated
 routes — which contain server and room IDs — are never reported, and automatic
 SPA route tracking is disabled on purpose.
 
@@ -250,7 +251,7 @@ For a self-hosted Umami (or another instance using the same script tag):
 ```dotenv
 ANALYTICS_PROVIDER=umami
 ANALYTICS_SCRIPT_URL=https://analytics.example.com/script.js
-ANALYTICS_WEBSITE_ID=451f26ee-726c-46f0-9643-2b302bef4a5f
+ANALYTICS_WEBSITE_ID=00000000-0000-0000-0000-000000000000
 ```
 
 For Umami Cloud, use the script URL from its tracking-code panel:
@@ -258,7 +259,7 @@ For Umami Cloud, use the script URL from its tracking-code panel:
 ```dotenv
 ANALYTICS_PROVIDER=umami
 ANALYTICS_SCRIPT_URL=https://cloud.umami.is/script.js
-ANALYTICS_WEBSITE_ID=451f26ee-726c-46f0-9643-2b302bef4a5f
+ANALYTICS_WEBSITE_ID=00000000-0000-0000-0000-000000000000
 ```
 
 For Google Analytics 4, only the measurement ID is needed:
@@ -295,11 +296,36 @@ records nothing, open the landing page and look for a `Content-Security-Policy`
 violation in the browser console naming a host that is not in `connect-src` —
 that host is the value to put here.
 
-Note what is deliberately _not_ counted. Only the public landing page (`/`) is
-reported, and only for visitors who are not signed in. Authenticated routes
-carry server and room IDs, so they are never sent, and no `/invite` or in-app
-navigation appears in your dashboard. A working setup still shows far fewer
-page views than total traffic.
+Note what is deliberately _not_ counted. By default only the public landing page
+(`/`) is reported, and only for visitors who are not signed in. Authenticated
+routes carry server and room IDs, so they are never sent, and no `/invite` or
+in-app navigation appears in your dashboard. A working setup still shows far
+fewer page views than total traffic, and none at all from members who stay
+signed in.
+
+### Counting signed-in members
+
+To see how many people use your Voxly each day, also set:
+
+```dotenv
+ANALYTICS_TRACK_APP=true
+```
+
+Voxly then reports one view of `/app` when a signed-in member opens it, and
+another if they come back on a later day to a page they left open. In Umami,
+visitors to `/app` are devices your members used, and visitors to `/` are people
+who were not signed in.
+
+- The address is always `/app`. No account, server, room, message, page title or
+  in-app address is sent. Umami still derives its usual visitor details, such as
+  browser, screen size, language and approximate country.
+- Numbers are approximate. Umami counts devices rather than accounts, so a phone
+  and a computer are two visitors, and anyone blocking analytics is missing.
+- It works with Umami only. Voxly refuses to start with it on for Google
+  Analytics, which can record in-app addresses by itself.
+- To turn all analytics off again, blank the provider values. The switch does
+  nothing without them, and Voxly notes in its log that it was ignored.
+- Tell your members before turning it on.
 
 ## 4. Start the application
 

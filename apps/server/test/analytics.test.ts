@@ -117,6 +117,41 @@ describe("analytics configuration", () => {
     assert.throws(() => resolveAnalyticsConfig({ hostUrl: "https://analytics.example.com" }), /ANALYTICS_PROVIDER/);
   });
 
+  it("counts app opens only when the operator turns it on, and only with Umami", () => {
+    const umami = { provider: "umami", scriptUrl: "https://analytics.example.com/script.js", websiteId: "abc" };
+
+    assert.equal(resolveAnalyticsConfig({ ...umami, trackApp: " TRUE " })?.trackApp, true);
+    for (const trackApp of [undefined, "", "false"]) {
+      assert.equal("trackApp" in resolveAnalyticsConfig({ ...umami, trackApp })!, false);
+    }
+    assert.throws(() => resolveAnalyticsConfig({ ...umami, trackApp: "yes" }), /ANALYTICS_TRACK_APP/);
+    // A GA4 property can report history changes, and so in-app paths, by itself.
+    assert.throws(
+      () => resolveAnalyticsConfig({ provider: "google", websiteId: "G-TEST123", trackApp: "true" }),
+      /ANALYTICS_TRACK_APP/
+    );
+  });
+
+  it("starts with analytics off when only the app-open switch is left on", (context) => {
+    const warn = context.mock.method(console, "warn", () => undefined);
+    // What Compose passes once an operator blanks the provider to turn analytics off.
+    const blank = { provider: "", scriptUrl: "", websiteId: "", hostUrl: "" };
+
+    for (const trackApp of [undefined, "", "false"]) {
+      assert.equal(resolveAnalyticsConfig({ ...blank, trackApp }), undefined);
+    }
+    assert.equal(warn.mock.callCount(), 0);
+
+    for (const trackApp of ["true", "yes"]) {
+      assert.equal(resolveAnalyticsConfig({ ...blank, trackApp }), undefined);
+    }
+    assert.equal(warn.mock.callCount(), 2);
+    assert.match(String(warn.mock.calls[0].arguments[0]), /ANALYTICS_TRACK_APP/);
+
+    // One provider value is still a half-configuration, with or without the switch.
+    assert.throws(() => resolveAnalyticsConfig({ websiteId: "abc", trackApp: "true" }), /ANALYTICS_PROVIDER/);
+  });
+
   it("routes Google events to a server-side tagging container without closing off gtag's own", () => {
     const config = resolveAnalyticsConfig({
       provider: "google",
@@ -179,6 +214,20 @@ describe("analytics in the public app config", () => {
       response.headers["content-security-policy"] as string,
       /script-src [^;]*https:\/\/analytics\.example\.com/
     );
+  });
+
+  it("tells the browser to count app opens when the operator asked for it", async () => {
+    const server = await start(
+      resolveAnalyticsConfig({
+        provider: "umami",
+        scriptUrl: "https://analytics.example.com/script.js",
+        websiteId: "abc",
+        trackApp: "true"
+      })
+    );
+    const response = await server.server.inject({ method: "GET", url: "/api/config" });
+
+    assert.equal(response.json().analytics.trackApp, true);
   });
 
   it("hands the browser the ingest host so the tracker does not have to guess it", async () => {

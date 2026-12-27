@@ -43,7 +43,8 @@ const app = await createVoxlyApp({
     provider: process.env.ANALYTICS_PROVIDER,
     scriptUrl: process.env.ANALYTICS_SCRIPT_URL,
     websiteId: process.env.ANALYTICS_WEBSITE_ID,
-    hostUrl: process.env.ANALYTICS_HOST_URL
+    hostUrl: process.env.ANALYTICS_HOST_URL,
+    trackApp: process.env.ANALYTICS_TRACK_APP
   }),
   rtc: createRtcConfigProvider(process.env)
 });
