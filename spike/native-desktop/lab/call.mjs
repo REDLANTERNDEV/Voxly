@@ -17,6 +17,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
@@ -47,7 +48,10 @@ const secret = randomBytes(32).toString("hex");
 const children = [];
 let browser;
 
-function startServer() {
+/** Turnstile as an operator turns it on. Nothing here can pass it, or asks Cloudflare to. */
+const challenge = { TURNSTILE_SITE_KEY: "lab", TURNSTILE_SECRET_KEY: "lab" };
+
+function startServer(more = {}) {
   const server = spawn(process.execPath, ["apps/server/dist/src/main.js"], {
     cwd: root,
     env: {
@@ -62,7 +66,8 @@ function startServer() {
       ENABLE_HTTP_OWNER_BOOTSTRAP: "true",
       OWNER_BOOTSTRAP_TOKEN: secret,
       TURN_REALM: "",
-      TURN_STATIC_AUTH_SECRET: ""
+      TURN_STATIC_AUTH_SECRET: "",
+      ...more
     },
     stdio: "ignore"
   });
@@ -260,7 +265,12 @@ try {
     throw "done";
   }
 
-  // Sign in the way a member would: a Link code, a number to compare, an approval.
+  // The server now wants a browser's proof for a Link code, so a browser starts the
+  // sign-in instead: a link, a number to compare, an approval.
+  server.kill();
+  await once(server, "exit");
+  server = startServer(challenge);
+  await healthy();
   const peer = spawn(binary, [base], {
     stdio: ["pipe", "pipe", "pipe"],
     env: { RUST_LOG: "warn,libwebrtc=off", ...process.env }
@@ -285,13 +295,18 @@ try {
   };
   const link = await native.post("/api/devices/links");
   tell(link.code);
+  assert.match((await next("refused")).text, /Sign in with your browser/);
+  const launch = await native.post("/api/devices/desktop-launches");
+  tell(`voxly://open?origin=${encodeURIComponent(base)}&launch=${launch.id}`);
   const { confirmation } = await next("claimed");
-  const waiting = await (await native.context.request.get(`${base}/api/devices/links/waiting`)).json();
-  assert.ok(JSON.stringify(waiting).includes(confirmation), "Both devices must show the same number");
-  await native.post("/api/devices/links/approve", { approve: true });
+  const ask = async (path) => (await native.context.request.get(`${base}/api/devices/${path}`)).json();
+  const { authorizationId } = await ask(`desktop-launches/${launch.id}`);
+  const waiting = await ask(`desktop-authorizations/${authorizationId}`);
+  assert.equal(waiting.confirmation, confirmation, "Both sides must show the same number");
+  await native.post(`/api/devices/desktop-authorizations/${authorizationId}/decision`, { approve: true });
   const signedIn = await next("signed-in", 25_000);
   await next("rooms");
-  pass("signed in with a Link code");
+  pass("signed in through a browser, on a server with Turnstile");
 
   // Two members are inside before the native app arrives, one comes after.
   await Promise.all([enter(owner), enter(two)]);

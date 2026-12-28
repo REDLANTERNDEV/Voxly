@@ -6433,6 +6433,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "voxly-spike-peer",
+ "windows-registry",
 ]
 
 [[package]]

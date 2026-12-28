@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
 use reqwest::{
     Client, Method, StatusCode,
@@ -16,8 +16,9 @@ use serde_json::{Value, json};
 use url::Url;
 
 const ROTATED_HEADER: &str = "x-voxly-session-rotated";
-/// Collecting is limited to ten a minute, so polling must stay under that.
-const COLLECT_EVERY: Duration = Duration::from_secs(7);
+/// Collecting a Link code is limited to ten a minute, a browser sign-in to forty.
+const COLLECT_LINK_EVERY: Duration = Duration::from_secs(7);
+const COLLECT_LAUNCH_EVERY: Duration = Duration::from_millis(2500);
 
 /// Cookies by name. Holds the session token, so it never implements `Debug`.
 #[derive(Default)]
@@ -77,8 +78,11 @@ pub struct User {
     pub nickname: String,
 }
 
-pub struct LinkClaim {
-    token: String,
+/// A sign-in that waits to be approved elsewhere. Holds a secret, so no `Debug`.
+pub struct Claim {
+    path: String,
+    secret: Value,
+    every: Duration,
     pub confirmation: String,
 }
 
@@ -191,37 +195,87 @@ impl Session {
         self.request(Method::POST, path, Some(body)).await
     }
 
-    /// Present a Link code from a signed-in Device; the member then approves there.
-    pub async fn claim_link(&self, code: &str) -> Result<LinkClaim> {
-        let answer: Value = self
-            .post("/api/devices/links/claim", json!({ "code": code }))
-            .await?;
+    /// Present a Link code from a signed-in Device, or the `voxly:` link a signed-in
+    /// browser opens. The member then approves there.
+    pub async fn claim(&self, code: &str) -> Result<Claim> {
+        let code = code.trim();
+        let by_link = code.starts_with("voxly:");
+        let answer: Value = if by_link {
+            let launch = self.launch_in(code)?;
+            self.post(
+                "/api/devices/desktop-authorizations",
+                json!({ "launchId": launch }),
+            )
+            .await?
+        } else {
+            let claimed = self
+                .post("/api/devices/links/claim", json!({ "code": code }))
+                .await;
+            claimed.map_err(|error: anyhow::Error| {
+                // Turnstile runs in browsers only, and this server asks for it.
+                if error.to_string().contains("turnstile_failed") {
+                    anyhow!("This server does not take Link codes here. Sign in with your browser instead.")
+                } else {
+                    error
+                }
+            })?
+        };
         let field = |name: &str| {
             answer[name]
                 .as_str()
                 .map(str::to_owned)
                 .context("The server's answer was incomplete")
         };
-        Ok(LinkClaim {
-            token: field("claimToken")?,
-            confirmation: field("confirmation")?,
+        let confirmation = field("confirmation")?;
+        Ok(if by_link {
+            Claim {
+                path: format!(
+                    "/api/devices/desktop-authorizations/{}/collect",
+                    field("id")?
+                ),
+                secret: json!({ "secret": field("secret")? }),
+                every: COLLECT_LAUNCH_EVERY,
+                confirmation,
+            }
+        } else {
+            Claim {
+                path: "/api/devices/links/collect".into(),
+                secret: json!({ "claimToken": field("claimToken")? }),
+                every: COLLECT_LINK_EVERY,
+                confirmation,
+            }
         })
     }
 
+    /// Any page can open such a link, so it only counts for the address the member
+    /// typed. It carries no authority: the approval belongs to the browser.
+    fn launch_in(&self, link: &str) -> Result<String> {
+        let link = Url::parse(link).context("That link is not valid")?;
+        let named = |name: &str| {
+            link.query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
+        if link.scheme() != "voxly" || link.host_str() != Some("open") {
+            bail!("That link is not valid");
+        }
+        if named("origin") != Some(self.origin()) {
+            bail!("That link is for another Voxly address");
+        }
+        let launch = named("launch").context("That link does not start a sign-in")?;
+        uuid::Uuid::try_parse(&launch).context("That link is not valid")?;
+        Ok(launch)
+    }
+
     /// Wait for the approval. The session arrives as a cookie, never in the body.
-    pub async fn collect_link(&self, claim: LinkClaim) -> Result<User> {
+    pub async fn collect(&self, claim: Claim) -> Result<User> {
         loop {
-            let answer: Value = self
-                .post(
-                    "/api/devices/links/collect",
-                    json!({ "claimToken": claim.token }),
-                )
-                .await?;
+            let answer: Value = self.post(&claim.path, claim.secret.clone()).await?;
             match answer["status"].as_str() {
                 Some("approved") => return Ok(serde_json::from_value(answer["user"].clone())?),
-                Some("pending") => tokio::time::sleep(COLLECT_EVERY).await,
-                Some("refused") => bail!("The other device refused this sign-in"),
-                _ => bail!("That code has expired"),
+                Some("pending") => tokio::time::sleep(claim.every).await,
+                Some("refused") => bail!("The other side refused this sign-in"),
+                _ => bail!("That sign-in has expired"),
             }
         }
     }
@@ -264,6 +318,22 @@ mod tests {
             headers.append(SET_COOKIE, line.parse().unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn a_browser_link_counts_only_for_the_typed_address() {
+        let session = Session::new("chat.example.com").unwrap();
+        let id = "0b0e7a52-6c1f-4f0e-9d0a-3f6b0c1d2e3f";
+        let good = format!("voxly://open/?origin=https%3A%2F%2Fchat.example.com&launch={id}");
+        assert_eq!(session.launch_in(&good).unwrap(), id);
+        for bad in [
+            good.replace("chat.", "other."),
+            good.replace("voxly:", "https:"),
+            good.replace(id, "../../me"),
+            "voxly://open?origin=https%3A%2F%2Fchat.example.com".into(),
+        ] {
+            assert!(session.launch_in(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

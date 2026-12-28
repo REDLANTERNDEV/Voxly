@@ -6,7 +6,11 @@ use gpui::{
     AnyElement, ClipboardItem, Context, Entity, FontWeight, ObjectFit, RenderImage, Role,
     SharedString, Task, Window, div, img, prelude::*, px, rgb, rgba,
 };
-use tokio::{runtime::Handle, sync::mpsc, sync::oneshot};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc, oneshot},
+    task::AbortHandle,
+};
 use voxly_spike_peer::{
     audio::Devices,
     capture::{self, Source, SourceKind},
@@ -17,6 +21,7 @@ use voxly_spike_peer::{
 };
 
 use crate::{
+    browser::Listening,
     field::{Field, Submitted},
     look::{self, Tone, button, initial},
 };
@@ -34,11 +39,17 @@ struct Choice {
 }
 
 enum Page {
-    SignIn {
-        confirmation: Option<String>,
-        busy: bool,
-    },
+    SignIn(Step),
     Rooms,
+}
+
+enum Step {
+    Form,
+    Checking,
+    /// The browser was opened, and has not opened this program back yet.
+    Browser,
+    /// The number both sides show.
+    Compare(String),
 }
 
 pub struct Voxly {
@@ -47,6 +58,7 @@ pub struct Voxly {
     address: Entity<Field>,
     code: Entity<Field>,
     page: Page,
+    signing: Option<AbortHandle>,
     own: String,
     commands: Option<mpsc::UnboundedSender<ClientCommand>>,
     rooms: Vec<Room>,
@@ -108,10 +120,8 @@ impl Voxly {
             devices,
             address,
             code,
-            page: Page::SignIn {
-                confirmation: None,
-                busy: false,
-            },
+            page: Page::SignIn(Step::Form),
+            signing: None,
             own: String::new(),
             commands: None,
             rooms: Vec::new(),
@@ -139,50 +149,68 @@ impl Voxly {
     }
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.page, Page::SignIn { busy: true, .. }) {
+        let code = self.code.read(cx).text.clone();
+        self.sign_in_with(async move { Ok(code) }, Step::Checking, window, cx);
+    }
+
+    /// For a server that wants a browser's proof before it takes a Link code.
+    fn sign_in_by_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let address = self.address.read(cx).text.clone();
+        let ready = Session::new(&address).and_then(|session| Ok((session, Listening::start()?)));
+        match ready {
+            Ok((session, listening)) => {
+                cx.open_url(&format!("{}/desktop/sign-in", session.origin()));
+                self.sign_in_with(listening.link(), Step::Browser, window, cx);
+            }
+            Err(error) => {
+                self.problem = Some(format!("{error:#}").into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn sign_in_with(
+        &mut self,
+        code: impl Future<Output = anyhow::Result<String>> + Send + 'static,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.page, Page::SignIn(Step::Form)) {
             return;
         }
-        let (address, code) = (
-            self.address.read(cx).text.clone(),
-            self.code.read(cx).text.clone(),
-        );
+        let address = self.address.read(cx).text.clone();
         self.problem = None;
-        self.page = Page::SignIn {
-            confirmation: None,
-            busy: true,
-        };
+        self.page = Page::SignIn(step);
         cx.notify();
 
         let (claimed, number) = oneshot::channel::<String>();
         let signing = self.runtime.spawn(async move {
             let session = Session::new(&address)?;
-            let claim = session.claim_link(code.trim()).await?;
+            let claim = session.claim(&code.await?).await?;
             let _ = claimed.send(claim.confirmation.clone());
-            let user = session.collect_link(claim).await?;
+            let user = session.collect(claim).await?;
             anyhow::Ok((session, user))
         });
+        self.signing = Some(signing.abort_handle());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(number) = number.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.page = Page::SignIn {
-                        confirmation: Some(number),
-                        busy: true,
-                    };
+                    this.page = Page::SignIn(Step::Compare(number));
                     cx.notify();
                 });
             }
-            let result = signing.await.unwrap_or_else(|error| Err(error.into()));
+            let result = signing.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                match result {
-                    Ok((session, user)) => this.enter(session, user, window, cx),
-                    Err(error) => {
-                        this.problem = Some(format!("{error:#}").into());
-                        this.page = Page::SignIn {
-                            confirmation: None,
-                            busy: false,
-                        };
-                    }
-                }
+                this.signing = None;
+                let failed = match result {
+                    Ok(Ok((session, user))) => return this.enter(session, user, window, cx),
+                    Ok(Err(error)) => Some(format!("{error:#}").into()),
+                    Err(error) if error.is_cancelled() => None,
+                    Err(error) => Some(error.to_string().into()),
+                };
+                this.problem = failed;
+                this.page = Page::SignIn(Step::Form);
                 cx.notify();
             });
         })
@@ -196,6 +224,7 @@ impl Voxly {
         let (commands, mut events) = Client::start(session, user, self.devices);
         self.commands = Some(commands);
         self.page = Page::Rooms;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
                 if this
@@ -276,10 +305,7 @@ impl Voxly {
             ClientEvent::SignedOut => {
                 self.commands = None;
                 self.problem = Some("This device was signed out".into());
-                self.page = Page::SignIn {
-                    confirmation: None,
-                    busy: false,
-                };
+                self.page = Page::SignIn(Step::Form);
             }
             ClientEvent::Problem(text) => {
                 log::warn!("{text}");
@@ -470,12 +496,7 @@ impl Voxly {
         .detach();
     }
 
-    fn sign_in_page(
-        &self,
-        confirmation: Option<&String>,
-        busy: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn sign_in_page(&self, step: &Step, cx: &mut Context<Self>) -> AnyElement {
         let card = div()
             .w(px(420.))
             .p_8()
@@ -496,9 +517,20 @@ impl Voxly {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Sign in to Voxly"),
             );
-        let card = match confirmation {
-            Some(number) => card
-                .child("Check that your other device shows this number, then approve there.")
+        let waiting = |text: &'static str| div().text_color(rgb(look::MUTED)).child(text);
+        let cancel = button(
+            "cancel-sign-in",
+            "Cancel",
+            Tone::Plain,
+            cx.listener(|this, _, _, _| {
+                if let Some(signing) = &this.signing {
+                    signing.abort();
+                }
+            }),
+        );
+        let card = match step {
+            Step::Compare(number) => card
+                .child("Check that the same number shows where you approve, then approve there.")
                 .child(
                     div()
                         .py_4()
@@ -508,18 +540,36 @@ impl Voxly {
                         .font_weight(FontWeight::BOLD)
                         .child(SharedString::from(number.clone())),
                 )
-                .child(
-                    div()
-                        .text_color(rgb(look::MUTED))
-                        .child("Waiting for approval…"),
-                ),
-            None => card
+                .child(waiting("Waiting for approval…"))
+                .child(cancel),
+            Step::Browser => card
+                .child("In your browser, press “Open in desktop” and allow it.")
+                .child(waiting("Waiting for your browser…"))
+                .child(cancel),
+            Step::Form | Step::Checking => card
                 .child(self.address.clone())
+                // Only Windows can hand the browser's link back to this program.
+                .children(cfg!(windows).then(|| {
+                    button(
+                        "browser",
+                        "Sign in with your browser",
+                        Tone::Accent,
+                        cx.listener(|this, _, window, cx| this.sign_in_by_browser(window, cx)),
+                    )
+                }))
                 .child(self.code.clone())
                 .child(button(
                     "sign-in",
-                    if busy { "Checking…" } else { "Continue" },
-                    Tone::Accent,
+                    if matches!(step, Step::Checking) {
+                        "Checking…"
+                    } else {
+                        "Continue with a Link code"
+                    },
+                    if cfg!(windows) {
+                        Tone::Plain
+                    } else {
+                        Tone::Accent
+                    },
                     cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
                 )),
         };
@@ -1055,9 +1105,7 @@ impl Render for Voxly {
             self.drawn += 1;
         }
         let page = match &self.page {
-            Page::SignIn { confirmation, busy } => {
-                self.sign_in_page(confirmation.as_ref(), *busy, cx)
-            }
+            Page::SignIn(step) => self.sign_in_page(step, cx),
             Page::Rooms => div()
                 .size_full()
                 .flex()

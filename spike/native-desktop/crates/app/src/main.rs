@@ -7,6 +7,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod browser;
 mod field;
 mod look;
 
@@ -17,6 +18,11 @@ fn main() {
     let options: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| options.iter().any(|option| option == name);
     let (synthetic, lab) = (has("--synthetic"), has("--lab"));
+    #[cfg(windows)]
+    if let Some(link) = options.iter().find(|option| option.starts_with("voxly:")) {
+        return browser::deliver(link);
+    }
+    browser::stop();
     let address = options
         .iter()
         .find(|option| !option.starts_with("--"))
@@ -66,7 +72,11 @@ fn main() {
             }
         })
         .detach();
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        cx.on_window_closed(|cx, _| {
+            browser::stop();
+            cx.quit();
+        })
+        .detach();
         cx.activate(true);
     });
     runtime.shutdown_background();

@@ -27,9 +27,14 @@ Windows SDK, then run `cargo build --locked --release -p voxly-spike-app` in thi
 
 ## Check it on Windows 11
 
-Start `voxly-preview.exe`, enter your Voxly address, and enter a Link code from **Account &
-devices** on a signed-in device. Compare the number, then approve there. The program forgets
-the sign-in when it closes; remove its Device afterwards.
+Start `voxly-preview.exe`, enter your Voxly address, and choose **Sign in with your browser**. A
+page opens in the browser, where you have to be signed in. Press **Open in desktop**, allow it,
+compare the number, and approve. A Link code from **Account & devices** works too, unless the
+server uses Turnstile. The program forgets the sign-in when it closes; remove its Device afterwards.
+
+The installed Voxly normally opens that link. While the program waits for it, three minutes at most,
+it registers itself for your Windows user, and then removes that again. The installed app's own
+registration is not touched. If the program is killed while it waits, start it once more to clean up.
 
 Use three other members in browsers, on other computers if you can.
 

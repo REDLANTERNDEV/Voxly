@@ -41,10 +41,18 @@ async fn main() -> Result<()> {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
     // The Link code arrives on standard input: arguments show in a process list.
-    let code = lines.next_line().await?.context("expected a Link code")?;
-    let claim = session.claim_link(code.trim()).await?;
+    let claim = loop {
+        let code = lines
+            .next_line()
+            .await?
+            .context("expected a Link code or link")?;
+        match session.claim(&code).await {
+            Ok(claim) => break claim,
+            Err(error) => say(json!({ "event": "refused", "text": format!("{error:#}") })),
+        }
+    };
     say(json!({ "event": "claimed", "confirmation": claim.confirmation }));
-    let user = session.collect_link(claim).await?;
+    let user = session.collect(claim).await?;
     say(json!({ "event": "signed-in", "user": user.id }));
 
     let (commands, mut events) = Client::start(session, user, Devices::Synthetic);
