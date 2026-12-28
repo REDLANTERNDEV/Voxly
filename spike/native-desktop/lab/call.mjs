@@ -375,14 +375,24 @@ try {
     await wait(700);
     return heard.some((event) => event.event === "video" && event.kind === "screen");
   });
-  const seen = (await nativeStats()).peers.find((peer) => peer.user === two.id).video_in;
+  // How many pictures the browser makes varies, so what counts is how many get here.
+  const sentAndSeen = async () => {
+    const [peers, stats] = await Promise.all([pageStats(two), nativeStats()]);
+    return [
+      peers.reduce((total, peer) => total + peer.sent, 0),
+      stats.peers.find((peer) => peer.user === two.id).video_in
+    ];
+  };
+  const [sentBefore, seenBefore] = await sentAndSeen();
   await wait(3000);
-  const watched = (await nativeStats()).peers.find((peer) => peer.user === two.id).video_in - seen;
+  const [sentAfter, seenAfter] = await sentAndSeen();
+  const [sent, watched] = [sentAfter - sentBefore, seenAfter - seenBefore];
   assert.ok(watched > 0, "no pictures of the browser's share arrived");
+  assert.ok(watched >= sent * 0.8, `only ${watched} of ${sent} pictures arrived`);
   tell(`unwatch ${two.id}`);
   await two.page.getByRole("button", { name: "Stop sharing", exact: true }).first().click();
   await wait(1500);
-  pass("a browser's share arrives", { fps: Math.round(watched / 3) });
+  pass("a browser's share arrives", { sent, watched });
 
   // Three cameras are all a channel takes. A refused share must not go live later,
   // with the next change of the microphone.

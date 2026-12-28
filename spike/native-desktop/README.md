@@ -88,7 +88,7 @@ as a share of the whole processor, with one other member in the call. These are 
 - A word came back three times when the other computer's speakers stood in the same room as the
   tester's microphone, and only in that direction. In a simulation of that loop the word came back
   too. Without the loop it was sent once. Still to be confirmed by separating the two.
-- A shared game (s&box) arrived with picture and sound.
+- Shared games (s&box, Counter-Strike 2) arrived; s&box was checked for picture and sound.
 - Not tried yet: several viewers at once, two rooms with speakers.
 
 ### On a Mac
@@ -142,7 +142,8 @@ Set `CHROMIUM` to a Chromium executable if Playwright's own is not installed. Th
 - A microphone or speaker changed during a call is not followed.
 - Voxly's own noise suppressor is not here, only WebRTC's.
 - The text fields only take typing, pasting and Backspace.
-- While s&box was shared, viewers saw the mouse pointer and the player did not. The program never
-  hides it, so the suspect is Windows Graphics Capture; that is not proven. Elsewhere, turning off
-  its cursor option did not help one project, and another moved whole screens to Desktop Duplication.
+- While s&box is shared, viewers see the mouse pointer and the player does not, whether the window
+  or the whole screen is shared. Today's app does the same. Counter-Strike 2, on the same engine, is fine in both apps and both ways. The suspect is
+  Windows Graphics Capture, which is not proven. Whole screens now use Desktop Duplication to find
+  out, and fall back when it is not available. Windows are still captured the old way.
 - On Windows, several viewers at once have not been tried.

@@ -35,6 +35,10 @@ pub fn sources() -> Vec<Source> {
     ]
 }
 
+pub fn start_preview(source: &Source, on_picture: OnPicture) -> Result<Running> {
+    start(source, on_picture, Box::new(|| {}))
+}
+
 pub fn start(_: &Source, mut on_picture: OnPicture, _: OnEnd) -> Result<Running> {
     let (running, stop) = Running::new();
     thread::Builder::new()

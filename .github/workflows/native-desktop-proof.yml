@@ -34,5 +34,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - run: cargo fmt --check
-      - run: cargo test --locked --release -p voxly-spike-peer -p voxly-spike-app
+      - run: cargo test --locked --release --workspace
       - run: cargo clippy --locked --release --all-targets -- -D warnings

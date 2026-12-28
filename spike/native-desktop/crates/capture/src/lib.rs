@@ -3,8 +3,12 @@
 //! Only what Windows offers for capture. Nothing is loaded into another program
 //! and no program's memory is read (ADR-0050).
 
+#[cfg(any(windows, test))]
+mod pointer;
 #[cfg(not(windows))]
 mod synthetic;
+#[cfg(windows)]
+mod windows_screen;
 #[cfg(windows)]
 mod windows_sound;
 #[cfg(windows)]
@@ -98,13 +102,23 @@ pub fn sources() -> Vec<Source> {
 }
 
 /// `on_picture` is called from a capture thread, and less often while nothing
-/// moves. An older Windows may call it more than 30 times a second. `on_end` is called once, when the source is gone.
+/// moves. An older Windows may call it more than 30 times a second. `on_end` is
+/// called once, when the source is gone.
 pub fn start_video(
     source: &Source,
     on_picture: impl FnMut(Picture<'_>) + Send + 'static,
     on_end: impl FnOnce() + Send + 'static,
 ) -> Result<Running> {
     platform_video::start(source, Box::new(on_picture), Box::new(on_end))
+}
+
+/// For the picker, until the first picture. A screen can only be duplicated once at
+/// a time, so this never takes it from a share.
+pub fn start_preview(
+    source: &Source,
+    on_picture: impl FnMut(Picture<'_>) + Send + 'static,
+) -> Result<Running> {
+    platform_video::start_preview(source, Box::new(on_picture))
 }
 
 /// Ten milliseconds at a time, stereo, 48 kHz. Quiet programs still get silence,

@@ -251,13 +251,9 @@ impl Drop for Watching {
 /// One picture of a source for the picker. A minimized window never gives one.
 pub fn preview(source: &Source) -> Option<Shown> {
     let (sender, first) = std::sync::mpsc::sync_channel(1);
-    let _running = capture::start_video(
-        source,
-        move |picture| {
-            let _ = sender.try_send(shrink(&picture));
-        },
-        || {},
-    )
+    let _running = capture::start_preview(source, move |picture| {
+        let _ = sender.try_send(shrink(&picture));
+    })
     .ok()?;
     let mut picture = first.recv_timeout(Duration::from_millis(1500)).ok()?;
     let (width, height) = (picture.width(), picture.height());

@@ -31,7 +31,7 @@ use windows_capture::{
     window::Window,
 };
 
-use crate::{OnEnd, OnPicture, Picture, Running, Source, SourceKind};
+use crate::{OnEnd, OnPicture, Picture, Running, Source, SourceKind, windows_screen};
 
 pub fn sources() -> Vec<Source> {
     let own = std::process::id();
@@ -188,6 +188,22 @@ impl GraphicsCaptureApiHandler for Handler {
 }
 
 pub fn start(source: &Source, on_picture: OnPicture, on_end: OnEnd) -> Result<Running> {
+    if source.kind == SourceKind::Window {
+        return start_graphics_capture(source, on_picture, on_end);
+    }
+    windows_screen::start(source.handle, on_picture, on_end)
+        .or_else(|(on_picture, on_end)| start_graphics_capture(source, on_picture, on_end))
+}
+
+pub fn start_preview(source: &Source, on_picture: OnPicture) -> Result<Running> {
+    start_graphics_capture(source, on_picture, Box::new(|| {}))
+}
+
+fn start_graphics_capture(
+    source: &Source,
+    on_picture: OnPicture,
+    on_end: OnEnd,
+) -> Result<Running> {
     match source.kind {
         SourceKind::Screen => begin(
             Monitor::from_raw_hmonitor(source.handle as _),
