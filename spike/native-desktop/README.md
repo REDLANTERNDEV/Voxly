@@ -72,6 +72,27 @@ The proof passes when its memory is at most half of today's and its CPU is no hi
 
 ## Results so far
 
+### On Windows 11
+
+One tester with two computers, a real Installation, December 2026. Read from Task Manager by eye,
+as a share of the whole processor, with one other member in the call. These are rough.
+
+| Situation     | Today's app     | This proof         |
+| ------------- | --------------- | ------------------ |
+| In a call     | 250 MB, 1 to 2% | 61 MB, 0.3%        |
+| While sharing | 400 MB, 1 to 2% | 86 MB, 0.7 to 1.4% |
+
+- Browser sign-in, clear voice both ways, and a shared browser window with its sound work.
+- No Edge process, sharing bar or yellow border.
+- A sound from another program did not reach the viewer.
+- A word came back three times when the other computer's speakers stood in the same room as the
+  tester's microphone, and only in that direction. In a simulation of that loop the word came back
+  too. Without the loop it was sent once. Still to be confirmed by separating the two.
+- A shared game (s&box) arrived with picture and sound.
+- Not tried yet: several viewers at once, two rooms with speakers.
+
+### On a Mac
+
 On an Apple M4, not Windows, with test devices and a synthetic 1080p source. These show that it
 works. They say nothing about the comparison with today's app.
 
@@ -121,4 +142,7 @@ Set `CHROMIUM` to a Chromium executable if Playwright's own is not installed. Th
 - A microphone or speaker changed during a call is not followed.
 - Voxly's own noise suppressor is not here, only WebRTC's.
 - The text fields only take typing, pasting and Backspace.
-- Nothing here has run on Windows yet. The capture code was only type-checked for it.
+- While s&box was shared, viewers saw the mouse pointer and the player did not. The program never
+  hides it, so the suspect is Windows Graphics Capture; that is not proven. Elsewhere, turning off
+  its cursor option did not help one project, and another moved whole screens to Desktop Duplication.
+- On Windows, several viewers at once have not been tried.
