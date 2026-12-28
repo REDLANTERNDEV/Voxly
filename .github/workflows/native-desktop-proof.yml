@@ -6,7 +6,7 @@ name: Native desktop proof
 on:
   workflow_dispatch:
   push:
-    branches: [spike/native-desktop]
+    branches: [spike/native-desktop, native-desktop]
     paths:
       - 'spike/native-desktop/**'
       - '.github/workflows/native-desktop-proof.yml'
