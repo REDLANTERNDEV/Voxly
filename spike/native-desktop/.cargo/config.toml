@@ -1,0 +1,7 @@
+# libwebrtc is a static C++ library built against the static MSVC runtime.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Its Objective-C categories are dropped by the linker without this.
+[target.'cfg(target_vendor = "apple")']
+rustflags = ["-C", "link-args=-ObjC"]

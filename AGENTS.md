@@ -110,6 +110,9 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | Which browser shortcuts and menu items the desktop turns off                        | `docs/desktop.md` — Browser shortcuts and menus                                                                                                     |
 | Who is granted the microphone and camera on the desktop                             | ADR-0045; `docs/desktop.md` — Windows microphone permissions and taskbar identity                                                                   |
 | What analytics may count, and what an app open may disclose                         | ADR-0048; `apps/web/src/lib/AGENTS.md` — Analytics                                                                                                  |
+| Whether the desktop draws its own interface, and what may still use a webview       | ADR-0049 (proposed); `spike/native-desktop/README.md`                                                                                               |
+| How a native desktop joins the mesh, captures a game, and why nothing is injected   | ADR-0050 (proposed)                                                                                                                                 |
+| What Game activity may name, who sees it, and why it starts on                      | ADR-0051 (proposed)                                                                                                                                 |
 
 ## Repository Map
 
@@ -122,6 +125,7 @@ docs              Public self-hosting and operator documentation
 docs/adr          Architecture decision records: why a design is what it is
 docs/designs      Feature designs: the problem, the stories, and what was ruled out
 CONTEXT.md        The domain glossary: agreed words, and what they are not called
+spike/native-desktop  Throwaway proof for ADR-0049; not a product, not released
 infra             Reverse-proxy and Coturn examples and helper scripts
 compose.yaml      Core application deployment, with the Music bot behind a profile
 compose.turn.yaml Optional Coturn deployment overlay

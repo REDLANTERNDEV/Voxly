@@ -181,8 +181,9 @@ _Avoid_: Answer, response, status, notification, toast
 ### Devices and access
 
 **Device**:
-One browser holding one session for a member. Shown to that member as something
-they can see and sign out. A member has as many as they have signed in.
+One browser or desktop app holding one session for a member. Shown to that
+member as something they can see and sign out. A member has as many as they have
+signed in.
 _Avoid_: Client, browser, login, terminal
 
 **Link code**:
@@ -245,6 +246,12 @@ Disturb or Invisible — for a set time or until they change it. It belongs to
 the Account, so every Device agrees, and it outranks what their connections
 measured (ADR-0035).
 _Avoid_: Presence, mood, custom status, availability
+
+**Game activity**:
+The recognised game a member's desktop app sees them playing, shown to the
+people they share a Server with. It says what they are doing, not whether they
+are here, and an unrecognised program is never one (ADR-0051).
+_Avoid_: Status, Presence, rich presence, now playing (that is a Track)
 
 **Idle**:
 Present but not at the keyboard, either because the member picked it or because

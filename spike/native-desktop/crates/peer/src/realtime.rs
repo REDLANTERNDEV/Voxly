@@ -1,0 +1,317 @@
+//! The part of Socket.IO that Voxly uses: one WebSocket, text events, and acks.
+//!
+//! Engine.IO 4 / Socket.IO 5 framing. The published Rust client has not moved
+//! since early 2025, and this is small enough to own.
+
+use std::{collections::HashMap, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::{Instant, sleep, timeout, timeout_at},
+};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
+};
+
+use crate::session::Session;
+
+const ACK_TIMEOUT: Duration = Duration::from_secs(10);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub enum RealtimeEvent {
+    /// Also after every reconnect: a channel has to be joined again.
+    Connected,
+    Disconnected,
+    /// The server will not have this session. Retrying cannot help.
+    Refused(String),
+    Message(String, Vec<Value>),
+}
+
+struct Outgoing {
+    name: String,
+    argument: Value,
+    ack: Option<oneshot::Sender<Value>>,
+}
+
+#[derive(Clone)]
+pub struct Realtime(mpsc::UnboundedSender<Outgoing>);
+
+impl Realtime {
+    pub fn connect(session: Session) -> (Self, mpsc::UnboundedReceiver<RealtimeEvent>) {
+        let (outgoing, commands) = mpsc::unbounded_channel();
+        let (events, incoming) = mpsc::unbounded_channel();
+        tokio::spawn(run(session, commands, events));
+        (Self(outgoing), incoming)
+    }
+
+    pub fn emit(&self, name: &str, argument: Value) {
+        let _ = self.0.send(Outgoing {
+            name: name.into(),
+            argument,
+            ack: None,
+        });
+    }
+
+    pub async fn request(&self, name: &str, argument: Value) -> Result<Value> {
+        let (ack, answer) = oneshot::channel();
+        self.0
+            .send(Outgoing {
+                name: name.into(),
+                argument,
+                ack: Some(ack),
+            })
+            .ok()
+            .context("The connection is closed")?;
+        timeout(ACK_TIMEOUT, answer)
+            .await
+            .with_context(|| format!("{name} was not answered"))?
+            .with_context(|| format!("{name} was interrupted"))
+    }
+}
+
+async fn run(
+    session: Session,
+    mut commands: mpsc::UnboundedReceiver<Outgoing>,
+    events: mpsc::UnboundedSender<RealtimeEvent>,
+) {
+    let mut wait = Duration::from_millis(500);
+    loop {
+        let started = Instant::now();
+        match serve(&session, &mut commands, &events).await {
+            Ok(End::Finished) => return,
+            Ok(End::Refused(reason)) => {
+                let _ = events.send(RealtimeEvent::Refused(reason));
+                return;
+            }
+            Err(error) => {
+                let reason = session.without_address(&format!("{error:#}"));
+                log::info!("realtime connection ended: {reason}");
+            }
+        }
+        if events.send(RealtimeEvent::Disconnected).is_err() {
+            return;
+        }
+        if started.elapsed() > Duration::from_secs(30) {
+            wait = Duration::from_millis(500);
+        }
+        sleep(wait).await;
+        // The server refuses what was meant for the old connection.
+        while commands.try_recv().is_ok() {}
+        wait = (wait * 2).min(Duration::from_secs(10));
+    }
+}
+
+enum End {
+    Finished,
+    Refused(String),
+}
+
+async fn serve(
+    session: &Session,
+    commands: &mut mpsc::UnboundedReceiver<Outgoing>,
+    events: &mpsc::UnboundedSender<RealtimeEvent>,
+) -> Result<End> {
+    let mut request = session.socket_url().as_str().into_client_request()?;
+    request
+        .headers_mut()
+        .insert("Origin", HeaderValue::from_str(&session.origin())?);
+    request
+        .headers_mut()
+        .insert("Cookie", HeaderValue::from_str(&session.cookie_header())?);
+    let (socket, _) = timeout(CONNECT_TIMEOUT, connect_async(request)).await??;
+    let (mut writer, mut reader) = socket.split();
+
+    let mut pending = HashMap::<u64, oneshot::Sender<Value>>::new();
+    let mut next_ack = 0_u64;
+    let mut silence = CONNECT_TIMEOUT;
+    let mut deadline = Instant::now() + silence;
+    let mut open = false;
+
+    loop {
+        tokio::select! {
+            command = commands.recv(), if open => {
+                let Some(command) = command else {
+                    let _ = writer.send(Message::text("41")).await;
+                    let _ = writer.close().await;
+                    return Ok(End::Finished);
+                };
+                let id = command.ack.map(|ack| {
+                    next_ack += 1;
+                    pending.insert(next_ack, ack);
+                    next_ack
+                });
+                writer.send(Message::text(encode_event(id, &command.name, &command.argument))).await?;
+            }
+            message = timeout_at(deadline, reader.next()) => {
+                let text = match message.context("The server went quiet")?.context("The server closed the connection")?? {
+                    Message::Text(text) => text,
+                    Message::Close(_) => bail!("The server closed the connection"),
+                    _ => continue,
+                };
+                deadline = Instant::now() + silence;
+                match decode(&text)? {
+                    Packet::Open { silence: allowed } => {
+                        silence = allowed;
+                        deadline = Instant::now() + silence;
+                        writer.send(Message::text("40")).await?;
+                    }
+                    Packet::Ping => writer.send(Message::text("3")).await?,
+                    Packet::Connected => {
+                        open = true;
+                        if events.send(RealtimeEvent::Connected).is_err() {
+                            return Ok(End::Finished);
+                        }
+                    }
+                    Packet::Refused(reason) => return Ok(End::Refused(reason)),
+                    Packet::Closed => bail!("The server ended the session"),
+                    Packet::Event(name, arguments) => {
+                        if events.send(RealtimeEvent::Message(name, arguments)).is_err() {
+                            return Ok(End::Finished);
+                        }
+                    }
+                    Packet::Ack(id, value) => {
+                        if let Some(ack) = pending.remove(&id) {
+                            let _ = ack.send(value);
+                        }
+                    }
+                    Packet::Ignored => {}
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Packet {
+    Open { silence: Duration },
+    Ping,
+    Connected,
+    Refused(String),
+    Closed,
+    Event(String, Vec<Value>),
+    Ack(u64, Value),
+    Ignored,
+}
+
+fn encode_event(id: Option<u64>, name: &str, argument: &Value) -> String {
+    let id = id.map(|id| id.to_string()).unwrap_or_default();
+    format!(
+        "42{id}{}",
+        Value::Array(vec![name.into(), argument.clone()])
+    )
+}
+
+fn decode(text: &str) -> Result<Packet> {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some('0') => {
+            let open: Value = serde_json::from_str(characters.as_str())?;
+            let part = |name: &str| open[name].as_u64().unwrap_or(25_000);
+            Ok(Packet::Open {
+                silence: Duration::from_millis(part("pingInterval") + part("pingTimeout")),
+            })
+        }
+        Some('1') => Ok(Packet::Closed),
+        Some('2') => Ok(Packet::Ping),
+        Some('4') => decode_message(characters.as_str()),
+        _ => Ok(Packet::Ignored),
+    }
+}
+
+fn decode_message(text: &str) -> Result<Packet> {
+    let kind = text.chars().next();
+    let rest = text.get(1..).unwrap_or_default();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (id, body) = rest.split_at(digits);
+    match kind {
+        Some('0') => Ok(Packet::Connected),
+        Some('1') => Ok(Packet::Closed),
+        Some('2') => {
+            let Value::Array(mut values) = serde_json::from_str(body)? else {
+                bail!("An event was not a list");
+            };
+            if values.is_empty() {
+                bail!("An event had no name");
+            }
+            let arguments = values.split_off(1);
+            let name = values[0]
+                .as_str()
+                .context("An event had no name")?
+                .to_owned();
+            Ok(Packet::Event(name, arguments))
+        }
+        Some('3') => {
+            let values: Vec<Value> = serde_json::from_str(body)?;
+            Ok(Packet::Ack(
+                id.parse()?,
+                values.into_iter().next().unwrap_or(Value::Null),
+            ))
+        }
+        Some('4') => {
+            let reason: Value = serde_json::from_str(rest).unwrap_or(Value::Null);
+            Ok(Packet::Refused(
+                reason["message"].as_str().unwrap_or("refused").to_owned(),
+            ))
+        }
+        _ => Ok(Packet::Ignored),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_every_packet_voxly_receives() {
+        assert_eq!(
+            decode(r#"0{"sid":"a","upgrades":[],"pingInterval":25000,"pingTimeout":20000}"#)
+                .unwrap(),
+            Packet::Open {
+                silence: Duration::from_secs(45)
+            }
+        );
+        assert_eq!(decode("2").unwrap(), Packet::Ping);
+        assert_eq!(decode(r#"40{"sid":"b"}"#).unwrap(), Packet::Connected);
+        assert_eq!(
+            decode(r#"44{"message":"unauthorized"}"#).unwrap(),
+            Packet::Refused("unauthorized".into())
+        );
+        assert_eq!(
+            decode(r#"42["voice:left",{"roomId":"r","userId":"u"}]"#).unwrap(),
+            Packet::Event(
+                "voice:left".into(),
+                vec![json!({ "roomId": "r", "userId": "u" })]
+            )
+        );
+        assert_eq!(
+            decode(r#"4312[{"ok":true}]"#).unwrap(),
+            Packet::Ack(12, json!({ "ok": true }))
+        );
+    }
+
+    #[test]
+    fn writes_events_with_and_without_an_ack() {
+        assert_eq!(
+            encode_event(None, "voice:leave", &json!("r")),
+            r#"42["voice:leave","r"]"#
+        );
+        assert_eq!(
+            encode_event(Some(7), "a", &json!({ "b": 1 })),
+            r#"427["a",{"b":1}]"#
+        );
+    }
+
+    #[test]
+    fn a_malformed_event_is_an_error_not_a_panic() {
+        for text in ["42", "42[]", "42[1]", "43[]", "4", ""] {
+            let _ = decode(text);
+        }
+        assert!(decode("42[]").is_err());
+    }
+}

@@ -1,0 +1,5 @@
+# GPUI 0.3.0 uses library features that became stable in 1.100.0.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

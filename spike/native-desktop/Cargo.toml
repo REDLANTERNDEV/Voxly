@@ -1,0 +1,16 @@
+[workspace]
+members = ["crates/capture", "crates/peer", "crates/app"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+version = "0.0.0"
+
+[profile.release]
+debug = "line-tables-only"
+
+# Video conversion is unusably slow without optimization.
+[profile.dev.package."*"]
+opt-level = 2
