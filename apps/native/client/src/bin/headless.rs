@@ -9,7 +9,7 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::oneshot,
 };
-use voxly_client::{Client, ClientCommand, ClientEvent, session::Session};
+use voxly_client::{Client, ClientCommand, ClientEvent, health::Socket, session::Session};
 use voxly_contract::signal::MediaKind;
 use voxly_media::{audio::Devices, video::Watching};
 use voxly_platform::capture;
@@ -54,6 +54,7 @@ async fn main() -> Result<()> {
 
     let (commands, mut events) = Client::start(session, user, Devices::Synthetic);
     let mut videos = std::collections::HashMap::new();
+    let mut socket = Socket::Connecting;
     loop {
         tokio::select! {
             line = lines.next_line() => {
@@ -93,9 +94,12 @@ async fn main() -> Result<()> {
             }
             event = events.recv() => match event {
                 None => break,
-                Some(ClientEvent::Rooms(rooms)) => say(json!({ "event": "rooms", "count": rooms.len() })),
+                Some(ClientEvent::Listed) => say(json!({ "event": "rooms" })),
                 Some(ClientEvent::Joined { room, muted, .. }) => say(json!({ "event": "joined", "room": room, "muted": muted })),
-                Some(ClientEvent::Left(reason)) => say(json!({ "event": "left", "reason": reason })),
+                Some(ClientEvent::Left(reason)) => {
+                    let reason = reason.map(|reason| format!("{reason:?}"));
+                    say(json!({ "event": "left", "reason": reason }));
+                }
                 Some(ClientEvent::PeerState { user, state }) => {
                     say(json!({ "event": "peer", "user": user, "state": format!("{state:?}") }));
                 }
@@ -114,7 +118,12 @@ async fn main() -> Result<()> {
                     }
                 }
                 Some(ClientEvent::Sharing(name)) => say(json!({ "event": "sharing", "name": name })),
-                Some(ClientEvent::Offline) => say(json!({ "event": "offline" })),
+                Some(ClientEvent::Connection(now)) => {
+                    if now.socket == Socket::Lost && socket != Socket::Lost {
+                        say(json!({ "event": "offline" }));
+                    }
+                    socket = now.socket;
+                }
                 Some(ClientEvent::Outdated(which)) => {
                     say(json!({ "event": "outdated", "text": which.to_string() }));
                     break;
@@ -124,7 +133,13 @@ async fn main() -> Result<()> {
                 }
                 Some(ClientEvent::SignOutFailed) => say(json!({ "event": "sign-out-failed" })),
                 Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
-                Some(ClientEvent::Members { .. }) => {}
+                Some(
+                    ClientEvent::Servers(_)
+                    | ClientEvent::Channels { .. }
+                    | ClientEvent::Late(_)
+                    | ClientEvent::NotJoined
+                    | ClientEvent::Members { .. },
+                ) => {}
             }
         }
     }

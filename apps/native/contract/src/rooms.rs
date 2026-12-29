@@ -1,4 +1,7 @@
-//! Channels and the categories they are in.
+//! Servers, their channels, and the categories those are in.
+//!
+//! None of these implements `Debug`: a channel's name must not reach the log, since the
+//! member may lose sight of the channel.
 
 use serde::Deserialize;
 
@@ -9,8 +12,16 @@ words! {
     }
 }
 
+/// A Server the Account is a member of.
+#[derive(Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct JoinedServer {
+    pub id: String,
+    pub name: String,
+}
+
 /// A channel as this member may see it.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RoomSummary {
@@ -29,7 +40,7 @@ pub struct RoomSummary {
     pub access_role_ids: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CategorySummary {

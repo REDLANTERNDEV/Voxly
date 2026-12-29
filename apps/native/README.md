@@ -6,9 +6,9 @@ The next desktop app, which draws its own interface instead of showing the web c
 a time after [the design](../../docs/designs/2026-12-29-native-desktop.md), and lives beside today's
 Voxly under its own name until nothing is missing from it.
 
-So far it remembers addresses, keeps a member signed in on Windows, and holds a call, in English and
-Turkish and in both themes. It has no tray, updates or chat. Errors during a call are still in
-English only.
+So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
+channels with who is in voice, and holds a call, in English and Turkish and in both themes. It has
+no tray, updates or chat. Errors during a call are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -120,7 +120,8 @@ encoded in software, once for each viewer.
   10-minute limits are not here.
 - Relay credentials are renewed for new connections and restarts. A call already running through
   the relay is not moved to the new ones.
-- An owner's mute and deafen work, but the window does not show them.
+- An owner's mute and deafen work and show beside the member's name, but not yet on the member's own
+  microphone and headset buttons.
 - Screen quality is fixed at the `high` profile. It does not step down for a slow viewer.
 - A microphone or speaker changed during a call is not followed.
 - Voxly's own noise suppressor is not here, only WebRTC's.

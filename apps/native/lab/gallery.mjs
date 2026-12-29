@@ -13,13 +13,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { root, wait } from "./server.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const folder = resolve(process.argv[2] ?? assert.fail("Name a folder for the pictures"));
 const web = (path) => import(join(root, "apps/web/dist-test/src", path));
 const size = { width: 1180, height: 860 };
@@ -39,7 +38,6 @@ const { UnsavedChangesBar } = await web("components/ui/UnsavedChangesBar.js");
 const { roleColors } = await import("@voxly/shared");
 
 const nothing = () => {};
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const div = (style, ...children) => h("div", { style }, ...children);
 const flex = { alignItems: "center", display: "flex", gap: 14 };
 /** Classes that style what is inside them, without their own box. */
@@ -269,9 +267,14 @@ function page(t) {
     ),
     row(
       "dialog",
-      ...["member.changeNickname", "channel.rename", "member.kick", "server.delete", "music.title"].map((key) =>
-        button("ghost", t(key))
-      )
+      ...[
+        "member.changeNickname",
+        "channel.rename",
+        "member.kick",
+        "server.delete",
+        "music.title",
+        "connection.reconnecting"
+      ].map((key) => button("ghost", t(key)))
     ),
     row("unsaved", div({ ...flex, gap: 46, marginLeft: 16 }, bar(false), bar(true), bar(false, true)))
   );
@@ -366,8 +369,8 @@ function opened(t) {
     h("label", { className: "form-field" }, h("span", null, label), h("input", { className: "input", autoFocus: true, defaultValue: value })); // prettier-ignore
   const back = (count) => Array(count).fill("shift-tab");
   return [
-    [h("div", null, menu, roles), [...back(11), "enter", "end", "up", "right", "end"]],
-    [popover, [...back(10), "enter", "end", "x", "escape"], ["tab", "enter", "escape"]],
+    [h("div", null, menu, roles), [...back(12), "enter", "end", "up", "right", "end"]],
+    [popover, [...back(11), "enter", "end", "x", "escape"], ["tab", "enter", "escape"]],
     [
       dialog(
         h("h2", null, t("member.changeNickname")),
@@ -375,7 +378,7 @@ function opened(t) {
         h("p", { className: "muted small" }, t("member.nicknameLength")),
         actions(t("member.changeNickname"), "primary")
       ),
-      [...back(9), "enter"]
+      [...back(10), "enter"]
     ],
     [
       dialog(
@@ -384,7 +387,7 @@ function opened(t) {
         h("p", { className: "error-text" }, t("channel.nameLength")),
         actions(t("common.save"), "primary")
       ),
-      [...back(8), "enter", "x", "enter"]
+      [...back(9), "enter", "x", "enter"]
     ],
     [
       dialog(
@@ -392,7 +395,7 @@ function opened(t) {
         h("p", null, t("member.kickCopy")),
         actions(t("member.kick"), "danger")
       ),
-      [...back(7), "enter"]
+      [...back(8), "enter"]
     ],
     [
       dialog(
@@ -401,7 +404,7 @@ function opened(t) {
         input(t("common.typeToConfirm"), ""),
         actions(t("server.delete"), "danger", true)
       ),
-      [...back(6), "enter"]
+      [...back(7), "enter"]
     ],
     [
       h(
@@ -419,6 +422,10 @@ function opened(t) {
           t("server.deleteCopy")
         )
       ),
+      [...back(6), "enter"]
+    ],
+    [
+      h("div", { className: "reconnect-overlay" }, h("div", { className: "reconnect-panel" }, t("server.deleteCopy"))),
       [...back(5), "enter"]
     ]
   ].map(([markup, keys, leave = ["escape", "escape"]]) => ({ html: renderToStaticMarkup(markup), keys, leave }));

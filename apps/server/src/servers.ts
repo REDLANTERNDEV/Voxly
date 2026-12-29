@@ -27,6 +27,7 @@ import {
   type CategorySummary,
   type AfkTimeoutMinutes,
   type RoomSummary,
+  type JoinedServersResponse,
   type RoomsResponse
 } from "@voxly/shared";
 import { audit, auditRoom } from "./audit.js";
@@ -145,7 +146,7 @@ export function registerServerRoutes(context: RouteContext) {
         // A deleted or converted choice reads as the top-channel default it now behaves as.
         welcomeRoomId: chosenWelcomeRoom(database, membership.id, membership.welcomeRoomId)
       }))
-    };
+    } satisfies JoinedServersResponse;
   });
 
   fastify.post("/api/servers", { config: authenticatedWriteLimit }, async (request, reply) => {

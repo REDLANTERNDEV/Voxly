@@ -5,7 +5,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{Folder, Instead, Server, http};
+use support::{Folder, Instead, Server, http, is_lost};
 use tokio::sync::mpsc;
 use voxly_client::{
     Client, ClientCommand, ClientEvent,
@@ -21,7 +21,7 @@ type Running = (
 async fn start(session: &Session) -> Running {
     let user = session.me().await.unwrap();
     let (commands, mut events) = Client::start(session.clone(), user, Devices::Synthetic);
-    until(&mut events, |event| matches!(event, ClientEvent::Rooms(_))).await;
+    until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
     (commands, events)
 }
 
@@ -58,8 +58,8 @@ async fn a_lost_connection_with_one_refusal_keeps_the_member_signed_in() {
     let refusal = http(401, "", &json!({ "error": "unauthorized" }));
     server.instead("GET /api/me", Instead::Say(refusal));
     server.close_sockets();
-    until(&mut events, |event| matches!(event, ClientEvent::Offline)).await;
-    until(&mut events, |event| matches!(event, ClientEvent::Rooms(_))).await;
+    until(&mut events, is_lost).await;
+    until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
     assert_eq!(folder.files().len(), 1);
 }
 

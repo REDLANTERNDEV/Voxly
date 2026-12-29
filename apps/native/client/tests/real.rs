@@ -187,7 +187,7 @@ async fn a_member_signs_in_and_stays_signed_in() {
             .await
             .unwrap()
     };
-    wait_for(|event| matches!(event, ClientEvent::Rooms(_))).await;
+    wait_for(|event| matches!(event, ClientEvent::Listed)).await;
     lab("revoke").await;
     lab("down").await;
     lab("up").await;

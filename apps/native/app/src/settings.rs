@@ -120,6 +120,17 @@ pub fn choices(cx: &App) -> Choices {
     cx.global::<Settings>().choices
 }
 
+/// By its code, for a script that drives the window.
+pub fn choose_by_code(code: &str, cx: &mut App) {
+    let now = choices(cx);
+    let language = Language::ALL.into_iter().find(|it| it.code() == code);
+    let choices = Choices {
+        language: language.or(now.language),
+        theme: Theme::of(code).unwrap_or(now.theme),
+    };
+    choose(choices, cx);
+}
+
 pub fn choose(choices: Choices, cx: &mut App) {
     let settings = cx.global_mut::<Settings>();
     settings.choices = choices;

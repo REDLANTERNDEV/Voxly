@@ -4,7 +4,7 @@ use gpui::{Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::look::{Colour, Look};
 
-fn mark(text: impl Into<SharedString>, colour: Colour) -> Div {
+pub fn mark(text: impl Into<SharedString>, colour: Colour) -> Div {
     div()
         .flex()
         .flex_none()

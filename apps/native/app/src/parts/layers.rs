@@ -15,7 +15,7 @@ use std::{
 use gpui::{
     AnyElement, AnyView, App, Bounds, BoxShadow, Context, DispatchPhase, Div, ElementId, Entity,
     FocusHandle, Global, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Role, Stateful, Window,
-    WindowId, canvas, div, prelude::*, px,
+    WindowId, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use super::{
@@ -43,6 +43,8 @@ pub enum Weight {
     Question,
     /// Something to read or work in, with a title and a close button.
     Titled,
+    /// Nothing else can be used, and it goes by itself.
+    Blocking,
 }
 
 #[derive(Clone)]
@@ -494,7 +496,16 @@ fn dialog(layer: &Layer, weight: Weight, top: bool, window: &Window, cx: &App) -
             460.,
             650.,
         ),
+        Weight::Blocking => (
+            look.reconnect_backdrop,
+            look.border,
+            12.,
+            look.shadow,
+            360.,
+            f32::MAX,
+        ),
     };
+    let padding = if weight == Weight::Blocking { 26. } else { 20. };
     let view = window.viewport_size();
     div()
         .absolute()
@@ -533,8 +544,15 @@ fn dialog(layer: &Layer, weight: Weight, top: bool, window: &Window, cx: &App) -
                 .w(px(width))
                 .max_w_full()
                 .max_h((view.height - px(32.)).min(px(height)))
-                .map(|panel| scrolls(panel, layer, 20., cx))
-                .bg(look.surface)
+                .map(|panel| scrolls(panel, layer, padding, cx))
+                .map(|panel| match weight {
+                    Weight::Blocking => panel.bg(linear_gradient(
+                        155.,
+                        linear_color_stop(look.surface_warm, 0.),
+                        linear_color_stop(look.surface, 1.),
+                    )),
+                    _ => panel.bg(look.surface),
+                })
                 .text_color(look.fg)
                 .border_1()
                 .border_color(border)

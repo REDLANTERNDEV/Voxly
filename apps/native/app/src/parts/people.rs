@@ -220,13 +220,17 @@ pub fn inviter(person: Option<(SharedString, Option<SharedString>)>, cx: &App) -
         }))
 }
 
-/// The mark and the name of Voxly, or of an Installation.
-pub fn brand(look: &Look, name: SharedString, below: Option<SharedString>, cx: &App) -> Div {
-    let mark: Icon = if look.bg == crate::web::look::LIGHT.bg {
+/// Voxly's mark, in the one of its two colours that can be seen.
+pub fn mark(look: &Look) -> Icon {
+    if look.bg == crate::web::look::LIGHT.bg {
         icons::BRAND_ON_LIGHT
     } else {
         icons::BRAND_ON_DARK
-    };
+    }
+}
+
+/// The mark and the name of Voxly, or of an Installation.
+pub fn brand(look: &Look, name: SharedString, below: Option<SharedString>, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
@@ -239,7 +243,7 @@ pub fn brand(look: &Look, name: SharedString, below: Option<SharedString>, cx: &
                 .border_1()
                 .border_color(look.rail_border)
                 .bg(look.rail_bg)
-                .child(img(mark.path()).size_full()),
+                .child(img(mark(look).path()).size_full()),
         )
         .child(
             div()

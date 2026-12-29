@@ -4,15 +4,20 @@
 
 pub mod address;
 mod client;
+pub mod health;
 pub mod installations;
 pub mod keep;
+pub mod known;
 pub mod link;
+mod lists;
+pub mod places;
 mod realtime;
 pub mod session;
 pub mod trouble;
 mod trust;
+pub mod workspace;
 
-pub use client::{Client, ClientCommand, ClientEvent};
+pub use client::{Client, ClientCommand, ClientEvent, Removed};
 
 /// Starts the log, without what the libraries below would write into it: the WebSocket one
 /// writes down its request, and that holds the session. No setting brings them back.

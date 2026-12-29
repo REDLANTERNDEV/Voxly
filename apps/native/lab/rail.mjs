@@ -1,0 +1,364 @@
+/**
+ * The list of Servers and channels against a real Voxly server. Everything is local and
+ * thrown away.
+ *
+ *   npm run build -w @voxly/server
+ *   node apps/native/lab/rail.mjs
+ *
+ * `app/src/app/real/tests.rs` holds the steps. This starts the server, changes it the way
+ * a browser would, and stands between it and Voxly Preview to count connections and hold
+ * answers back.
+ *
+ * With a folder, it takes pictures of the window and of the web client there instead:
+ *
+ *   npm run build -w @voxly/web
+ *   (cd apps/native && cargo build --locked -p voxly-app --features lab)
+ *   node apps/native/lab/rail.mjs <folder>
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, request as ask } from "node:http";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { chromium } from "@playwright/test";
+import { io } from "socket.io-client";
+import { freePort, healthy, root, serve, wait } from "./server.mjs";
+
+const pictures = process.argv[2] && resolve(process.argv[2]);
+const folder = await mkdtemp(join(tmpdir(), "voxly-native-rail-"));
+const file = join(folder, "lab.sqlite");
+const secret = randomBytes(32).toString("hex");
+const [port, front] = [await freePort(), await freePort()];
+const base = `http://127.0.0.1:${front}`;
+
+/** Marks what this script asks itself, so that the rest is Voxly Preview. */
+const own = { "x-lab": "1" };
+const isNative = ({ headers }) => !headers["x-lab"] && !headers["user-agent"]?.includes("Mozilla");
+const sockets = new Set();
+let held;
+
+const between = createServer((request, response) => {
+  const { headers, method, url } = request;
+  const passed = ask({ port, host: "127.0.0.1", method, path: url, headers }, async (answer) => {
+    const parts = await answer.toArray();
+    // What the server said by now, delivered later.
+    if (held && isNative(request) && url === held.path) {
+      held.asked();
+      await held.release;
+    }
+    response.writeHead(answer.statusCode, answer.headers).end(Buffer.concat(parts));
+  });
+  passed.on("error", () => response.destroy());
+  request.pipe(passed);
+});
+between.on("upgrade", (request, socket) => {
+  const lines = [`${request.method} ${request.url} HTTP/1.1`];
+  const { rawHeaders } = request;
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    lines.push(`${rawHeaders[index]}: ${rawHeaders[index + 1]}`);
+  }
+  const passed = connect(port, "127.0.0.1", () => passed.write(`${lines.join("\r\n")}\r\n\r\n`));
+  if (isNative(request)) sockets.add(socket);
+  const end = () => {
+    sockets.delete(socket);
+    socket.destroy();
+    passed.destroy();
+  };
+  for (const side of [socket, passed]) side.on("error", end).on("close", end);
+  socket.pipe(passed).pipe(socket);
+});
+
+let server;
+async function start() {
+  server = serve({ port, base, file, secret });
+  await healthy(base);
+}
+async function stop() {
+  server.kill();
+  await once(server, "exit");
+}
+
+/** Someone who uses a browser. */
+function member() {
+  const cookies = new Map();
+  const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  const call = async (method, path, body) => {
+    const answer = await fetch(`${base}${path}`, {
+      method,
+      headers: { ...own, origin: base, cookie: cookie(), ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    assert.ok(answer.ok, `${method} ${path}: HTTP ${answer.status}`);
+    for (const line of answer.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
+      cookies.set(name, value);
+    }
+    return answer.status === 204 ? undefined : answer.json();
+  };
+  return { call, cookie, cookies };
+}
+
+/** In voice without sound: the server only knows what a member says of themselves. */
+const voices = [];
+async function enter(who, room, media = {}) {
+  const socket = io(base, {
+    transports: ["websocket"],
+    forceNew: true,
+    extraHeaders: { ...own, origin: base, cookie: who.cookie() }
+  });
+  voices.push(socket);
+  await once(socket, "connect");
+  const quiet = { mic: true, camera: false, screen: false, deafened: false, speaking: false };
+  const joined = await socket.emitWithAck("voice:join", { roomId: room, media: { ...quiet, ...media } });
+  assert.ok(joined.ok, JSON.stringify(joined));
+  return socket;
+}
+
+const owner = member();
+const native = member();
+const people = [];
+const known = {};
+const at = (server, path = "") => `/api/servers/${known[server]}${path}`;
+
+async function invite(who, server, nickname) {
+  const { invite } = await owner.call("POST", at(server, "/invites"), { label: "Lab" });
+  return who.call("POST", "/api/invites/accept", { inviteToken: invite.token, ...(nickname ? { nickname } : {}) });
+}
+async function room(server, name, kind = "text", more = {}) {
+  const { room } = await owner.call("POST", at(server, "/rooms"), { name, kind, ...more });
+  known[name] = room.id;
+}
+async function category(server, name) {
+  const { category } = await owner.call("POST", at(server, "/categories"), { name });
+  known[name] = category.id;
+}
+const only = (...users) => ({ access: { isPrivate: true, listed: false, userIds: users } });
+const listed = (...users) => ({ access: { isPrivate: true, listed: true, userIds: users } });
+
+async function begin() {
+  await start();
+  await owner.call("POST", "/api/bootstrap/owner", { bootstrapToken: secret, nickname: "Olive" });
+  const { servers } = await owner.call("GET", "/api/servers");
+  known.first = servers[0].id;
+  await owner.call("PATCH", at("first"), { name: "Friends" });
+  const { rooms } = await owner.call("GET", at("first", "/rooms"));
+  for (const { id, kind, isAfk } of rooms) known[isAfk ? "afk" : kind] = id;
+  const answer = await invite(native, "first", "Native");
+  native.id = answer.user.userId ?? answer.user.id;
+  for (const nickname of ["Ferhunde", "Şule", "A member with quite a long name"]) {
+    const who = member();
+    people.push(who);
+    const { user } = await invite(who, "first", nickname);
+    who.id = user.userId ?? user.id;
+  }
+  const { server } = await owner.call("POST", "/api/servers", { name: "Club" });
+  known.club = server.id;
+  await invite(native, "club");
+  // Hidden from the start, and with someone in it.
+  await category("first", "Archive");
+  await room("first", "hidden-vault", "voice", only(people[0].id));
+  await room("first", "hidden-notes", "text", only(people[0].id));
+}
+
+/** What the steps in Rust ask for, by path. */
+const actions = {
+  code: async () => (await native.call("POST", "/api/devices/links", {})).code,
+  approve: async () => {
+    while (!(await native.call("GET", "/api/devices/links/waiting")).waiting) await wait(50);
+    await native.call("POST", "/api/devices/links/approve", { approve: true });
+  },
+  "hidden-ids": async () => [known["hidden-vault"], known["hidden-notes"]].join(" "),
+  "enter-hidden": () => enter(people[0], known["hidden-vault"]),
+  "create-channel": () => room("first", "fresh"),
+  "rename-channel": () => owner.call("PATCH", at("first", `/rooms/${known.fresh}`), { name: "renamed" }),
+  "create-category": () => category("first", "Games"),
+  "rename-category": () => owner.call("PATCH", at("first", `/categories/${known.Games}`), { name: "Play" }),
+  /** The new channel into the new category, and that above everything else. */
+  "move-channel": async () => {
+    const { rooms, categories } = await owner.call("GET", at("first", "/rooms"));
+    const rest = [{ id: null }, ...categories.filter(({ id }) => id !== known.Games)];
+    const groups = rest.map(({ id }) => ({
+      categoryId: id,
+      roomIds: rooms.filter((room) => room.categoryId === id && room.id !== known.fresh).map((room) => room.id)
+    }));
+    groups.unshift({ categoryId: known.Games, roomIds: [known.fresh] });
+    await owner.call("PATCH", at("first", "/layout"), { groups });
+  },
+  "delete-category": () => owner.call("DELETE", at("first", `/categories/${known.Games}`)),
+  "delete-channel": () => owner.call("DELETE", at("first", `/rooms/${known.fresh}`)),
+  "create-diary": () => room("first", "diary", "text", only(native.id)),
+  "diary-id": () => known.diary,
+  "hide-diary": () => owner.call("PUT", at("first", `/rooms/${known.diary}/access`), only().access),
+  "list-club-room": () => room("club", "backstage", "voice", listed()),
+  "kick-from-club": () => owner.call("POST", at("club", `/members/${native.id}/kick`)),
+  "return-to-club": () => invite(native, "club"),
+  "club-id": () => known.club,
+  /** The next answer about the Club's channels stays here. */
+  hold: () => {
+    held = { path: at("club", "/rooms") };
+    held.release = new Promise((done) => (held.let = done));
+    held.came = new Promise((done) => (held.asked = done));
+  },
+  held: () => held.came,
+  release: async () => {
+    held.let();
+    held = undefined;
+    await wait(500);
+  },
+  down: stop,
+  /** Something changes that no event will tell of. */
+  "up-changed": async () => {
+    const sqlite = new DatabaseSync(file, { timeout: 5000 });
+    sqlite.prepare("update rooms set name = 'while-away' where id = ?").run(known.text);
+    sqlite.close();
+    await start();
+  },
+  connections: () => sockets.size
+};
+
+const helper = createServer(async (request, response) => {
+  try {
+    const answer = await actions[request.url.slice(1)]();
+    response.end(["string", "number"].includes(typeof answer) ? String(answer) : "");
+  } catch (error) {
+    console.error(request.url, error);
+    response.writeHead(500).end();
+  }
+});
+
+let browser;
+let app;
+
+/** The same member in the real window and in the web client, with something of everything. */
+async function compare() {
+  await mkdir(pictures, { recursive: true });
+  await category("first", "Games");
+  for (const name of ["Projects", "Empty", "Plans"]) await category("club", name);
+  await room("first", "announcements");
+  await room("first", "a-channel-with-a-name-too-long-for-the-rail");
+  await room("first", "diary", "text", only(native.id));
+  await room("first", "chess", "text", { categoryId: known.Games });
+  await room("first", "Table one", "voice", { categoryId: known.Games });
+  await invite(people[2], "club");
+  await room("club", "Board room", "voice", { categoryId: known.Projects, ...listed(people[2].id) });
+  await room("club", "blueprints", "text", { categoryId: known.Plans });
+  const { server } = await owner.call("POST", "/api/servers", { name: "ışık" });
+  known.third = server.id;
+  await invite(native, "third");
+  const { rooms } = await owner.call("GET", at("club", "/rooms"));
+  await enter(owner, rooms.find((room) => room.kind === "voice" && !room.isAfk).id);
+  await enter(people[0], known.voice, { screen: true, camera: true });
+  await enter(people[1], known.voice, { mic: false, deafened: true });
+  await enter(people[2], known["Board room"], { mic: false });
+
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]
+  });
+  const binary = join(root, "apps/native/target", process.env.PROFILE ?? "debug", "voxly-preview");
+  app = spawn(binary, [base, "--synthetic", "--lab"], { stdio: ["pipe", "ignore", "inherit"] });
+  const tell = (line) => app.stdin.write(`${line}\n`);
+  await wait(2500);
+  tell(`code ${await actions.code()}`);
+  await actions.approve();
+  while (!sockets.size) await wait(100);
+  await wait(1500);
+  tell(`server ${known.club}`);
+  await wait(500);
+  tell(`fold ${known.Plans}`);
+
+  const views = [];
+  for (const theme of ["light", "dark"]) {
+    for (const language of ["en", "tr"]) views.push([theme, language]);
+  }
+  const pages = [];
+  for (const [theme, language] of views) {
+    const context = await browser.newContext({
+      viewport: { width: 1180, height: 760 },
+      deviceScaleFactor: 2,
+      reducedMotion: "reduce",
+      permissions: ["microphone"]
+    });
+    await context.addCookies([...native.cookies].map(([name, value]) => ({ name, value, url: base })));
+    await context.addInitScript(
+      ([theme, language]) => {
+        localStorage.setItem("voxly:theme", theme);
+        localStorage.setItem("voxly:language", language);
+      },
+      [theme, language]
+    );
+    context.setDefaultTimeout(8000);
+    const page = await context.newPage();
+    await page.goto(`${base}/app/server/${known.club}/text/${rooms.find((room) => room.kind === "text").id}`);
+    await page.locator(".channel-category-head", { hasText: /plans/i }).getByRole("button").first().click();
+    pages.push({ page, name: `${theme}-${language}` });
+  }
+  const both = async (state) => {
+    await wait(1200);
+    for (const [index, { page, name }] of pages.entries()) {
+      const [theme, language] = views[index];
+      await page.mouse.move(700, 500);
+      await page.locator(".rail").evaluate((rail) => rail.scrollTo(0, 0));
+      await page.screenshot({ path: join(pictures, `${state}-${name}-web.png`) });
+      tell(`theme ${theme}`);
+      tell(`language ${language}`);
+      await wait(400);
+      tell(`picture ${join(pictures, `${state}-${name}-native.png`)}`);
+      await wait(400);
+    }
+  };
+  await both("other");
+  for (const { page } of pages) await page.goto(`${base}/app/server/${known.first}/text/${known.text}`);
+  tell(`server ${known.first}`);
+  tell(`open ${known.text}`);
+  await both("text");
+  tell(`open ${known.voice}`);
+  await wait(1500);
+  await both("call");
+  tell("leave");
+  await wait(500);
+  tell(`open ${known.text}`);
+  await stop();
+  await wait(5000);
+  await both("lost");
+  tell("quit");
+  await once(app, "exit");
+  assert.deepEqual([app.exitCode, app.signalCode], [0, null]);
+}
+
+try {
+  await new Promise((done) => between.listen(front, "127.0.0.1", done));
+  await begin();
+  if (pictures) {
+    await compare();
+  } else {
+    await new Promise((done) => helper.listen(0, "127.0.0.1", done));
+    const steps = spawn(
+      "cargo",
+      ["test", "--locked", "-p", "voxly-app", "--", "--ignored", "--nocapture", "against_a_real_server"],
+      {
+        cwd: join(root, "apps/native"),
+        env: { ...process.env, VOXLY_LAB: base, VOXLY_LAB_HELPER: `127.0.0.1:${helper.address().port}` },
+        stdio: "inherit"
+      }
+    );
+    const [code] = await once(steps, "exit");
+    process.exitCode = code ?? 1;
+  }
+} finally {
+  for (const socket of voices) socket.disconnect();
+  await browser?.close().catch(() => {});
+  if (app?.exitCode === null) app.kill();
+  server?.kill();
+  for (const one of [helper, between]) {
+    one.close();
+    one.closeAllConnections();
+  }
+  for (const socket of sockets) socket.destroy();
+  await rm(folder, { recursive: true, force: true });
+}

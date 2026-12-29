@@ -154,7 +154,13 @@ own! {
     ALLOW_BROWSER: "In your browser, press “{button}” and allow it.",
         "Tarayıcında “{button}” düğmesine bas ve izin ver.";
     SIGNED_OUT: "You signed out on this computer.", "Bu bilgisayarda oturumunu kapattın.";
-    CHOOSE_CHANNEL: "Choose a voice channel to join.", "Katılmak için bir ses kanalı seç.";
+    LISTS_LATE: "Your channels are taking a while. Voxly keeps trying.",
+        "Kanalların gelmesi uzun sürüyor. Voxly denemeye devam ediyor.";
+    NO_SERVERS_HELP: "Use an Invite in your browser, and the server appears here.",
+        "Tarayıcında bir davet kullan; sunucu burada görünür.";
+    NO_CHANNELS: "There is no channel to open here yet.", "Burada açılacak bir kanal henüz yok.";
+    MESSAGES_LATER: "Voxly Preview cannot show messages yet. Read and write them in your browser.",
+        "Voxly Preview henüz mesajları gösteremiyor. Mesajları tarayıcında oku ve yaz.";
     WINDOWS: "Games and windows", "Oyunlar ve pencereler";
     SCREENS: "Whole screens", "Tüm ekranlar";
     SHARE_SOUND: "Share sound", "Sesi paylaş";

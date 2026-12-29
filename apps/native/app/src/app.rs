@@ -1,22 +1,29 @@
-//! The window: sign in, choose a voice channel, talk, watch, and share from Voxly's own picker.
+//! The window: an Installation with its Servers and channels, the call, and the way in.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+mod dock;
+mod page;
+mod rail;
+mod reconnect;
+
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, ObjectFit,
-    RenderImage, Role, SharedString, Task, Window, div, img, prelude::*, px, relative,
+    Pixels, RenderImage, Role, SharedString, Size, Task, Window, div, img, prelude::*, px,
+    relative, size,
 };
 use tokio::{
     runtime::Handle,
     sync::{mpsc, oneshot},
 };
 use voxly_client::{
-    Client, ClientCommand, ClientEvent, address::Address, installations::Installations, keep::Keep,
+    Client, ClientCommand, ClientEvent, Removed, address::Address, installations::Installations,
+    keep::Keep, places::Places, workspace::Workspace,
 };
 use voxly_contract::{
-    rooms::RoomSummary,
+    rooms::RoomKind,
     signal::MediaKind,
-    voice::{VoiceMediaState, VoiceMemberState, VoiceModerationState},
+    voice::{VoiceForceLeaveReason, VoiceMemberState},
 };
 use voxly_media::{
     audio::Devices,
@@ -28,18 +35,25 @@ use voxly_platform::capture::{self, Source, SourceKind};
 use crate::{
     entry::{Current, Entered, Entry, Outcome, said},
     lab,
-    look::{Colour, Icon, Look},
+    look::{Icon, Look},
     parts::{
-        buttons::{Button, IconButton, State, Tone},
+        buttons::{Button, Tone},
         dialogs::Question,
-        layers, marks,
+        layers,
         people::{Avatar, Whose},
+        scrolled::Scrolled,
         switches::Toggle,
     },
     settings::{self, Said, fonts, look, say},
-    web::{icons, look::SCENE, words},
+    web::{look::SCENE, words},
     words::{self as own, Word, fill},
 };
+
+/// Between the panels of the window, and around them a little more.
+const GAP: f32 = 8.;
+
+/// The window gets no smaller than this.
+pub const SMALLEST: Size<Pixels> = size(px(920.), px(560.));
 
 type Viewed = (String, MediaKind);
 
@@ -63,23 +77,26 @@ pub struct Start {
     pub link: Option<String>,
     pub keep: Arc<Keep>,
     pub saved: Installations,
+    /// The file for the channels used last.
+    pub places: Option<PathBuf>,
 }
 
 impl Start {
     /// A script neither finds nor leaves anything on this computer.
     pub fn new(lab: bool) -> Self {
-        let (keep, saved) = if lab {
-            (Keep::nowhere(), Installations::default())
+        let (keep, saved, places) = if lab {
+            (Keep::nowhere(), Installations::default(), None)
         } else {
-            let folder = voxly_platform::data_folder();
-            let file = folder.map(|folder| folder.join("installations.json"));
-            (Keep::here(), Installations::read(file))
+            let file = |name| voxly_platform::data_folder().map(|folder| folder.join(name));
+            let saved = Installations::read(file("installations.json"));
+            (Keep::here(), saved, file("places.json"))
         };
         Self {
             address: None,
             link: None,
             keep,
             saved,
+            places,
         }
     }
 }
@@ -99,10 +116,16 @@ pub struct Voxly {
     nickname: SharedString,
     commands: Option<mpsc::UnboundedSender<ClientCommand>>,
     hearing: Option<Task<()>>,
-    rooms: Vec<RoomSummary>,
-    members: HashMap<String, Vec<VoiceMemberState>>,
-    joined: Option<String>,
-    offline: bool,
+    /// The open Installation's Servers and channels, as this Account sees them.
+    workspace: Workspace,
+    /// Where the last used channels are kept.
+    places: Option<PathBuf>,
+    servers: Scrolled,
+    channels: Scrolled,
+    /// Counts the Calls in the rail.
+    second: Option<Task<()>>,
+    /// The voice channel that the member is asked about, who is in another.
+    moving: Option<String>,
     muted: bool,
     deafened: bool,
     sharing: Option<String>,
@@ -148,13 +171,22 @@ impl Voxly {
             window,
             |this, _, outcome: &Outcome, window, cx| match outcome {
                 Outcome::Entered(entered) => this.enter(entered, window, cx),
-                Outcome::Back => this.go_back(window, cx),
+                Outcome::Back => {
+                    this.save_places(cx);
+                    this.go_back(window, cx);
+                }
+                Outcome::Forget(address) => this.forget_places(address, None),
             },
         )
         .detach();
         if lab {
             Self::follow_lab(&runtime, window, cx);
         }
+        cx.on_app_quit(|this, _| {
+            this.workspace.settle();
+            std::future::ready(())
+        })
+        .detach();
         Self {
             runtime,
             devices,
@@ -166,10 +198,12 @@ impl Voxly {
             nickname: SharedString::default(),
             commands: None,
             hearing: None,
-            rooms: Vec::new(),
-            members: HashMap::new(),
-            joined: None,
-            offline: false,
+            workspace: Workspace::new(Places::default()),
+            places: start.places,
+            servers: Scrolled::default(),
+            channels: Scrolled::default(),
+            second: None,
+            moving: None,
             muted: false,
             deafened: false,
             sharing: None,
@@ -198,6 +232,10 @@ impl Voxly {
         self.own = user.id.clone();
         self.nickname = user.nickname.clone().into();
         self.open = Some(session.address().clone());
+        let is_remembered = self.entry.read(cx).remembers(session.address());
+        let file = self.places.clone().filter(|_| is_remembered);
+        let places = Places::read(file, session.address(), &user.id);
+        self.workspace = Workspace::new(places);
         self.said = entered.said.map(|word| (word.into(), false));
         let _runtime = self.runtime.enter();
         let (commands, mut events) = Client::start(session, user, self.devices);
@@ -215,20 +253,40 @@ impl Voxly {
         self.go_back(window, cx);
     }
 
+    /// The address may have been remembered since it was opened.
+    fn save_places(&mut self, cx: &App) {
+        if let (Some(path), Some(address)) = (&self.places, &self.open)
+            && !self.workspace.saves_places()
+            && self.entry.read(cx).remembers(address)
+        {
+            self.workspace
+                .save_places_in(path.clone(), address, &self.own);
+        }
+    }
+
+    /// Everything of that address, or of one Account there.
+    fn forget_places(&mut self, address: &Address, account: Option<&str>) {
+        if self.open.as_ref() == Some(address) {
+            self.workspace.stop_saving_places();
+        }
+        if let Some(path) = &self.places {
+            Places::forget(path, address, account);
+        }
+    }
+
     /// Ends the call with it. Without anyone to command it, the client leaves by itself.
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commands = None;
         self.hearing = None;
         self.open = None;
-        self.rooms.clear();
-        self.members.clear();
-        self.joined = None;
-        self.offline = false;
+        // Nothing of one Account is there for the next.
+        self.workspace = Workspace::new(Places::default());
         self.sharing = None;
         self.stats = None;
         self.said = None;
         self.signing_out = false;
-        layers::close(&SIGN_OUT.into(), window, cx);
+        self.close_questions(window, cx);
+        self.show_connection(window, cx);
         self.close_picker(window, cx);
         let viewed: Vec<_> = self.screens.keys().cloned().collect();
         for viewed in viewed {
@@ -257,24 +315,46 @@ impl Voxly {
     fn current(&self) -> Option<Current> {
         Some(Current {
             address: self.open.clone()?,
-            in_call: self.joined.is_some(),
+            in_call: self.workspace.joined().is_some(),
         })
+    }
+
+    /// They are about the open Installation, and are asked nowhere else.
+    fn close_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        layers::close(&SIGN_OUT.into(), window, cx);
+        self.close_move(window, cx);
     }
 
     fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_picker(window, cx);
+        self.close_questions(window, cx);
         self.looking_around = true;
         let current = self.current();
         self.entry.update(cx, |entry, cx| {
             entry.set_current(current, cx);
             entry.show_home(window, cx);
         });
+        self.show_connection(window, cx);
         cx.notify();
     }
 
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.looking_around = false;
         window.focus(&self.home, cx);
+        self.show_connection(window, cx);
+        cx.notify();
+    }
+
+    /// The side buttons of a mouse. They turn the page and not what lies over it.
+    fn turn(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.looking_around || self.picker.is_some() || layers::any(cx) {
+            return;
+        }
+        if back {
+            self.workspace.go_back();
+        } else {
+            self.workspace.go_forward();
+        }
         cx.notify();
     }
 
@@ -317,13 +397,23 @@ impl Voxly {
     }
 
     fn event(&mut self, event: ClientEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.hear(&event);
+        self.check_move(window, cx);
         match event {
-            ClientEvent::Rooms(rooms) => {
-                self.rooms = rooms;
-                self.offline = false;
+            ClientEvent::Servers(_)
+            | ClientEvent::Channels { .. }
+            | ClientEvent::Listed
+            | ClientEvent::NotJoined
+            | ClientEvent::Late(_) => {}
+            ClientEvent::Connection(_) => {
+                if !self.workspace.is_live() {
+                    // Nothing can be shared now, as the dock says.
+                    self.close_picker(window, cx);
+                }
+                self.show_connection(window, cx);
             }
-            ClientEvent::Members { room, members } => {
-                if self.joined.as_ref() == Some(&room) {
+            ClientEvent::Members { room, members, .. } => {
+                if self.workspace.joined() == Some(&room) {
                     // Cameras open by themselves; a share waits to be watched.
                     for member in members
                         .iter()
@@ -336,29 +426,21 @@ impl Voxly {
                         });
                     }
                 }
-                self.members.insert(room, members);
             }
             ClientEvent::Joined {
-                room,
-                muted,
-                deafened,
+                muted, deafened, ..
             } => {
-                self.joined = Some(room);
                 self.muted = muted;
                 self.deafened = deafened;
                 self.said = None;
                 self.tell_entry(cx);
             }
             ClientEvent::Left(reason) => {
-                self.joined = None;
                 self.stats = None;
-                self.picker = None;
+                self.close_picker(window, cx);
                 self.said = reason.map(|reason| {
-                    let said = move |cx: &App| {
-                        let said = say(words::VOICE_NOTICE_OWNER_DISCONNECT, cx);
-                        format!("{said} {reason}").into()
-                    };
-                    (said.into(), true)
+                    let (word, wrong) = why_removed(&reason);
+                    (word.into(), wrong)
                 });
                 self.tell_entry(cx);
             }
@@ -388,13 +470,15 @@ impl Voxly {
                 }
             }
             ClientEvent::Sharing(name) => self.sharing = name,
-            ClientEvent::Offline => self.offline = true,
             ClientEvent::Outdated(which) => {
                 self.is_over(window, cx, |entry, address, looking_around, window, cx| {
                     entry.outdated(address, which, looking_around, window, cx);
                 });
             }
             ClientEvent::SignedOut(why) => {
+                if let Some(address) = self.open.clone() {
+                    self.forget_places(&address, Some(&self.own.clone()));
+                }
                 self.is_over(window, cx, |entry, address, looking_around, window, cx| {
                     entry.signed_out(address, why, looking_around, window, cx);
                 });
@@ -413,7 +497,11 @@ impl Voxly {
 
     #[cfg(all(test, debug_assertions))]
     pub fn pretend_to_be_in_a_call(&mut self) {
-        self.joined = Some(String::new());
+        self.workspace.hear(&ClientEvent::Joined {
+            room: String::new(),
+            muted: false,
+            deafened: false,
+        });
     }
 
     /// Leaving for another Installation asks first while there is a call.
@@ -564,10 +652,23 @@ impl Voxly {
                         ["home"] => this.go_home(window, cx),
                         ["back"] => this.go_back(window, cx),
                         ["join"] => {
-                            if let Some(room) = this.rooms.first() {
-                                this.send(ClientCommand::Join(room.id.clone()));
+                            let rooms = this.workspace.channels();
+                            let mut rooms = rooms.into_iter().flat_map(|it| &it.rooms);
+                            let room = rooms.find(|room| {
+                                room.kind == RoomKind::Voice && !room.is_afk && room.can_enter
+                            });
+                            if let Some(room) = room.map(|room| room.id.clone()) {
+                                this.open_channel(&room, window, cx);
                             }
                         }
+                        ["server", id] => this.open_server(id, window, cx),
+                        ["open", id] => this.open_channel(id, window, cx),
+                        ["fold", id] => {
+                            this.workspace.fold(id, true);
+                            cx.notify();
+                        }
+                        ["leave"] => this.send(ClientCommand::Leave),
+                        ["theme" | "language", code] => settings::choose_by_code(code, cx),
                         ["picker"] => this.open_picker(window, cx),
                         ["choose", index] => this.choose(index.parse().unwrap_or(0), window, cx),
                         [verb @ ("watch" | "unwatch"), user] => this.send(ClientCommand::Watch {
@@ -592,194 +693,12 @@ impl Voxly {
         Some(said(look, text.now(cx), *wrong))
     }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let look = look(cx);
-        let rooms = self.rooms.iter().enumerate().map(|(index, room)| {
-            let id = room.id.clone();
-            let here = self.joined.as_ref() == Some(&room.id);
-            let members = self.members.get(&room.id).into_iter().flatten();
-            let people = members.map(|member| {
-                let avatar = Avatar {
-                    whose: Whose::Account {
-                        id: &member.user.user_id,
-                        name: &member.user.nickname,
-                    },
-                    size: 20.,
-                    speaking: member.media.speaking,
-                    presence: None,
-                    behind: look.rail_bg,
-                };
-                div()
-                    .pl(px(24.))
-                    .py(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(avatar.draw(look, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(SharedString::from(member.user.nickname.clone())),
-                    )
-                    .when(member.media.screen, |row| {
-                        row.child(marks::live(look, say(words::COMMON_LIVE, cx)))
-                    })
-            });
-            let people: Vec<_> = people.collect();
-            let label = SharedString::from(room.name.clone());
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .id(("room", index))
-                        .role(Role::Button)
-                        .aria_label(label.clone())
-                        .tab_index(0)
-                        .min_h(px(34.))
-                        .px(px(9.))
-                        .py(px(5.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(Colour::NONE)
-                        .cursor_pointer()
-                        .when(here, |row| {
-                            row.bg(look.selected_fill)
-                                .border_color(look.selected_border)
-                        })
-                        .hover(|style| style.bg(look.member_row_hover))
-                        .focus_visible(|style| style.border_color(look.accent))
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            if this.joined.as_ref() != Some(&id) {
-                                this.send(ClientCommand::Join(id.clone()));
-                            }
-                        }))
-                        .child(icons::VOLUME.draw(15., look.rail_muted))
-                        .child(div().flex_1().min_w_0().truncate().child(label)),
-                )
-                .children(people)
-        });
-        let rooms: Vec<_> = rooms.collect();
-        let title = self.open.as_ref();
-        let title = title.map(|address| self.entry.read(cx).title_of(address));
-        let title = SharedString::from(title.unwrap_or_default());
-        let avatar = Avatar {
-            whose: Whose::Account {
-                id: &self.own,
-                name: &self.nickname,
-            },
-            size: 28.,
-            speaking: false,
-            presence: None,
-            behind: look.rail_bg,
-        };
-        let who = fill(say(own::SIGNED_IN_AS, cx), "nickname", &self.nickname);
-        let who = div()
-            .id("who")
-            .role(Role::Label)
-            .aria_label(SharedString::from(who))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(avatar.draw(look, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .font_weight(FontWeight(590.))
-                            .truncate()
-                            .child(self.nickname.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(look.rail_muted)
-                            .truncate()
-                            .child(title),
-                    ),
-            );
-        let account = div()
-            .pt(px(10.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(who)
-            .child(
-                Button::new(
-                    look,
-                    "home",
-                    say(words::DESKTOP_SETTINGS_HOME, cx),
-                    Tone::Ghost,
-                    cx.listener(|this, _, window, cx| this.go_home(window, cx)),
-                )
-                .icon(icons::HOME)
-                .focus(&self.home),
-            )
-            .child(
-                Button::new(
-                    look,
-                    "sign-out",
-                    say(words::COMMON_LOGOUT, cx),
-                    Tone::Ghost,
-                    cx.listener(|this, _, window, cx| this.ask_sign_out(window, cx)),
-                )
-                .icon(icons::LEAVE)
-                .disabled(self.signing_out),
-            );
-        div()
-            .id("rooms")
-            .w(px(crate::web::look::SIDEBAR))
-            .flex_none()
-            .h_full()
-            .px(px(9.))
-            .py(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .overflow_y_scroll()
-            .bg(look.rail_bg)
-            .border_r_1()
-            .border_color(look.rail_border)
-            .text_color(look.rail_fg)
-            .child(
-                div()
-                    .px(px(9.))
-                    .py(px(6.))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight(590.))
-                    .text_color(look.rail_muted)
-                    .child(say(words::ROOM_VOICE_ROOMS, cx)),
-            )
-            .children(rooms)
-            .child(div().flex_1())
-            .child(account)
-            .into_any_element()
-    }
-
+    /// The member's own call.
     fn stage(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(room) = &self.joined else {
-            return div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(look(cx).muted)
-                .child(say(own::CHOOSE_CHANNEL, cx))
-                .into_any_element();
-        };
         let members = self
-            .members
-            .get(room)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .workspace
+            .joined()
+            .map_or(&[][..], |room| self.workspace.people(room));
         let shares: Vec<_> = self
             .screens
             .iter()
@@ -875,7 +794,11 @@ impl Voxly {
             .screens
             .contains_key(&(user.clone(), MediaKind::Screen));
         let (width, height) = if small { (200., 112.) } else { (340., 192.) };
-        let state = silenced(&member.moderation, &member.media);
+        let camera_on = |(_, word, _): &(Icon, Word, bool)| *word == words::STATUS_CAMERA_ON;
+        // The picture says that much.
+        let states = rail::statuses(member)
+            .into_iter()
+            .filter(|it| !camera_on(it));
         let avatar = Avatar {
             whose: Whose::Account {
                 id: &user,
@@ -894,7 +817,7 @@ impl Voxly {
             .overflow_hidden()
             .bg(SCENE.surface)
             .border_2()
-            .border_color(if member.media.speaking {
+            .border_color(if rail::is_heard(member) {
                 SCENE.speaking
             } else {
                 SCENE.border_soft
@@ -910,9 +833,14 @@ impl Voxly {
                 name_pill()
                     .left(px(8.))
                     .bottom(px(8.))
-                    .children(state.map(|(icon, word, colour)| {
+                    .children(states.enumerate().map(|(place, (icon, word, enforced))| {
+                        let colour = if enforced {
+                            SCENE.danger
+                        } else {
+                            SCENE.on_scene
+                        };
                         div()
-                            .id(("state", index))
+                            .id(SharedString::from(format!("state-{index}-{place}")))
                             .role(Role::Image)
                             .aria_label(say(word, cx))
                             .child(icon.draw(15., colour))
@@ -944,112 +872,6 @@ impl Voxly {
                 },
             )
             .into_any_element()
-    }
-
-    fn controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.joined.as_ref()?;
-        let look = look(cx);
-        let (muted, deafened) = (self.muted, self.deafened);
-        let (mic, mic_does) = if muted {
-            (icons::MIC_OFF, words::COMMON_UNMUTE_MIC)
-        } else {
-            (icons::MIC, words::COMMON_MUTE_MIC)
-        };
-        let (headset, headset_does) = if deafened {
-            (icons::HEADSET_OFF, words::COMMON_UNDEAFEN)
-        } else {
-            (icons::HEADSET, words::COMMON_DEAFEN)
-        };
-        // Pressed is the microphone being live, but the sound being off.
-        let state = |silenced: bool, pressed: bool| match (silenced, pressed) {
-            (true, pressed) => State::Silenced { pressed },
-            (false, true) => State::On,
-            (false, false) => State::Off,
-        };
-        let share = match &self.sharing {
-            Some(name) => {
-                let name: String = name.chars().take(32).collect();
-                IconButton::new(
-                    look,
-                    "share",
-                    format!("{}: {name}", say(words::COMMON_STOP_SCREEN_SHARE, cx)),
-                    icons::SCREEN_OFF,
-                    cx.listener(|this, _, _, _| this.send(ClientCommand::StopSharing)),
-                )
-                .state(State::On)
-            }
-            None => IconButton::new(
-                look,
-                "share",
-                say(words::COMMON_START_SCREEN_SHARE, cx),
-                icons::SCREEN,
-                cx.listener(|this, _, window, cx| this.open_picker(window, cx)),
-            )
-            .state(State::Off),
-        };
-        Some(
-            div()
-                .flex_none()
-                .h(px(66.))
-                .px(px(14.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(12.))
-                .bg(look.rail_bg)
-                .border_t_1()
-                .border_color(look.rail_border)
-                .child(
-                    IconButton::new(
-                        look,
-                        "mute",
-                        say(mic_does, cx),
-                        mic,
-                        cx.listener(|this, _, _, cx| {
-                            this.muted = !this.muted;
-                            this.send(ClientCommand::Mute(this.muted));
-                            cx.notify();
-                        }),
-                    )
-                    .state(state(muted, !muted))
-                    .large(),
-                )
-                .child(
-                    IconButton::new(
-                        look,
-                        "deafen",
-                        say(headset_does, cx),
-                        headset,
-                        cx.listener(|this, _, _, cx| {
-                            this.deafened = !this.deafened;
-                            this.send(ClientCommand::Deafen(this.deafened));
-                            cx.notify();
-                        }),
-                    )
-                    .state(state(deafened, deafened))
-                    .large(),
-                )
-                .child(share.large())
-                .child(Button::new(
-                    look,
-                    "numbers",
-                    say(own::NUMBERS, cx),
-                    Tone::Ghost,
-                    cx.listener(|this, _, _, cx| this.toggle_stats(cx)),
-                ))
-                .child(
-                    IconButton::new(
-                        look,
-                        "leave",
-                        say(words::COMMON_LEAVE, cx),
-                        icons::LEAVE,
-                        cx.listener(|this, _, _, _| this.send(ClientCommand::Leave)),
-                    )
-                    .state(State::Leave)
-                    .large(),
-                )
-                .into_any_element(),
-        )
     }
 
     fn picker_dialog(&self, choices: &[Choice], cx: &mut Context<Self>) -> AnyElement {
@@ -1184,7 +1006,8 @@ impl Voxly {
     /// For whoever looks into a bad call. The names in it are those of WebRTC.
     fn numbers(&self, stats: &[PeerStats], cx: &mut Context<Self>) -> AnyElement {
         let look = look(cx);
-        let members = self.joined.as_ref().and_then(|room| self.members.get(room));
+        let room = self.workspace.joined();
+        let members = room.map(|room| self.workspace.people(room));
         let lines = stats.iter().map(|peer| {
             let member = members
                 .into_iter()
@@ -1237,23 +1060,25 @@ impl Voxly {
     }
 }
 
-/// What shows that a member cannot speak or hear. Red only for what a moderator did: what
-/// members do themselves is neutral.
-fn silenced(by: &VoiceModerationState, own: &VoiceMediaState) -> Option<(Icon, Word, Colour)> {
-    if by.deafened {
-        Some((
-            icons::HEADSET_OFF,
-            words::MEMBER_OWNER_DEAFENED,
-            SCENE.danger,
-        ))
-    } else if by.muted {
-        Some((icons::MIC_OFF, words::MEMBER_OWNER_MUTED, SCENE.danger))
-    } else if own.deafened {
-        Some((icons::HEADSET_OFF, words::COMMON_DEAFENED, SCENE.on_scene))
-    } else if !own.mic {
-        Some((icons::MIC_OFF, words::COMMON_MUTED, SCENE.on_scene))
-    } else {
-        None
+/// In the web's words, and whether it is trouble. What somebody did is a plain fact.
+fn why_removed(reason: &Removed) -> (Word, bool) {
+    use VoiceForceLeaveReason as Reason;
+    match reason {
+        Removed::NotLetBack => (words::VOICE_ERROR_JOIN, true),
+        Removed::By(reason) => {
+            let word = match reason {
+                Reason::JoinedAnotherDevice => words::VOICE_NOTICE_JOINED_ANOTHER_DEVICE,
+                Reason::JoinedAnotherRoom => words::VOICE_NOTICE_JOINED_ANOTHER_ROOM,
+                Reason::OwnerDisconnect => words::VOICE_NOTICE_OWNER_DISCONNECT,
+                Reason::ServerAccessRevoked => words::VOICE_NOTICE_ACCESS_REVOKED,
+                Reason::RoomAccessRevoked => words::VOICE_NOTICE_CHANNEL_ACCESS_REVOKED,
+                Reason::RoomDeleted
+                | Reason::ServerDeleted
+                | Reason::SocketDisconnect
+                | Reason::Unknown(_) => words::VOICE_NOTICE_ROOM_GONE,
+            };
+            (word, false)
+        }
     }
 }
 
@@ -1290,34 +1115,7 @@ impl Render for Voxly {
         let page = if self.looking_around {
             self.entry.clone().into_any_element()
         } else {
-            div()
-                .size_full()
-                .flex()
-                .child(self.sidebar(cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .flex()
-                        .flex_col()
-                        .when(self.offline, |column| {
-                            column.child(
-                                div()
-                                    .p(px(8.))
-                                    .text_color(look.muted)
-                                    .child(say(words::VOICE_RECONNECTING, cx)),
-                            )
-                        })
-                        .child(self.stage(cx))
-                        .children(
-                            self.line(look, cx)
-                                .map(|line| div().px(px(16.)).py(px(8.)).child(line)),
-                        )
-                        .children(self.stats.as_ref().map(|stats| self.numbers(stats, cx)))
-                        .children(self.controls(cx)),
-                )
-                .into_any_element()
+            self.shell(window, cx)
         };
         let picker = self.picker.as_ref();
         let page = div()
@@ -1334,31 +1132,7 @@ impl Render for Voxly {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_what_a_moderator_did_is_red() {
-        let heard = VoiceMediaState {
-            mic: true,
-            ..Default::default()
-        };
-        let by = |muted, deafened| VoiceModerationState { muted, deafened };
-        let muted = VoiceMediaState::default();
-        let shown = |by, own| silenced(&by, own).map(|(_, word, colour)| (word, colour));
-        assert_eq!(shown(by(false, false), &heard), None);
-        assert_eq!(
-            shown(by(false, false), &muted),
-            Some((words::COMMON_MUTED, SCENE.on_scene))
-        );
-        assert_eq!(
-            shown(by(true, false), &muted),
-            Some((words::MEMBER_OWNER_MUTED, SCENE.danger))
-        );
-        assert_eq!(
-            shown(by(true, true), &muted),
-            Some((words::MEMBER_OWNER_DEAFENED, SCENE.danger))
-        );
-    }
-}
+// They read what GPUI records only with debug assertions.
+#[cfg(all(test, debug_assertions))]
+#[path = "app/tests.rs"]
+mod window;

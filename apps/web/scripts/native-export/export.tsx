@@ -204,6 +204,16 @@ const parts: Record<string, [selector: string, property: string]> = {
   member_row_hover: [".member-row:hover", "background"],
   message_hover: [".message:hover", "background"],
 
+  channel_hover: [".channel-item:hover", "background"],
+  category_empty: [".channel-category-empty", "border"],
+  server_voice_own: [".server-voice-badge.is-self", "background"],
+  server_voice_own_icon: [".server-voice-badge.is-self", "color"],
+  server_voice_others: [".server-voice-badge.is-occupied", "background"],
+  server_voice_others_icon: [".server-voice-badge.is-occupied", "color"],
+  reconnect_backdrop: [".reconnect-overlay", "background"],
+  rail_live: [".voice-live-trigger", "background"],
+  rail_live_text: [".voice-live-trigger", "color"],
+
   field: [".input", "background"],
   field_hint: [".input::placeholder", "color"],
 
@@ -331,7 +341,7 @@ function ruleColour(
   own: Record<string, string> = {}
 ): Rgba {
   const value = substitute(declared(rules, selector, property), new Map([...tokens, ...Object.entries(own)]));
-  const colours = splitTop(value, " ").filter((part) => !/^(-?[\d.]+(px)?|solid|inset)$/.test(part));
+  const colours = splitTop(value, " ").filter((part) => !/^(-?[\d.]+(px)?|solid|dashed|inset)$/.test(part));
   // `rgb(8 10 13 / 78%)` and `color-mix(…)` stay whole: their spaces are inside brackets.
   if (colours.length !== 1) throw new Error(`"${value}" for "${selector}" does not hold one colour`);
   return parseColor(colours[0]!);

@@ -31,23 +31,23 @@ use crate::look::{Colour, Look};
 type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// How a control is named, and where its focus mark goes.
-struct Control {
-    look: &'static Look,
-    id: ElementId,
-    role: Role,
-    name: SharedString,
+pub struct Control {
+    pub look: &'static Look,
+    pub id: ElementId,
+    pub role: Role,
+    pub name: SharedString,
     /// Of the control's own corners and border. The mark follows them from outside.
-    radius: f32,
-    border: f32,
-    disabled: bool,
-    focus: Focus,
+    pub radius: f32,
+    pub border: f32,
+    pub disabled: bool,
+    pub focus: Focus,
     /// Whoever wants to give it the focus has its handle. Otherwise it has its own.
-    handle: Option<FocusHandle>,
+    pub handle: Option<FocusHandle>,
 }
 
 /// The web marks the focused one of these in different ways.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Focus {
+pub enum Focus {
     /// A soft band, and a thin line inside it.
     Button,
     /// The same band inside the outline.
@@ -58,7 +58,7 @@ enum Focus {
 impl Control {
     /// Reached by Tab, pressed by a click, Enter, Space or a screen reader, and marked
     /// while the keyboard is in use. A disabled one is only shown and read out.
-    fn build(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    pub fn build(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let focus = self.handle.unwrap_or_else(|| {
             let own = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
             own.read(cx).clone()

@@ -27,10 +27,9 @@ use voxly_contract::{
     people::PublicUser,
     requests::{
         AuthorizationSecret, CancelAuthorization, ClaimLink, ClaimToken, CollectAuthorization,
-        CollectLink, ConfirmSession, DeviceSignInOutcome, GetConfig, GetHealth, GetMe, GetRooms,
-        LaunchId, LinkCode, RequestAuthorization, Route, SignOut,
+        CollectLink, ConfirmSession, DeviceSignInOutcome, GetConfig, GetHealth, GetMe, LaunchId,
+        LinkCode, RequestAuthorization, Route, SignOut,
     },
-    rooms::{RoomKind, RoomSummary},
     version::{Outdated, SPOKEN},
 };
 
@@ -422,7 +421,7 @@ impl Session {
     }
 
     /// `id` goes where the route's path has `:id`. An error names the path without it.
-    async fn ask_about<R: Route>(&self, id: &str, body: &R::Body) -> Result<R::Answer> {
+    pub(crate) async fn ask_about<R: Route>(&self, id: &str, body: &R::Body) -> Result<R::Answer> {
         let method = Method::from_bytes(R::METHOD.as_bytes())?;
         let body = Some(serde_json::to_value(body)?).filter(|body| !body.is_null());
         let path = R::PATH.replace(":id", id);
@@ -665,12 +664,6 @@ impl Session {
     pub async fn me(&self) -> Result<PublicUser> {
         Ok(self.ask::<GetMe>(&()).await?.user)
     }
-
-    pub async fn voice_rooms(&self) -> Result<Vec<RoomSummary>> {
-        let mut rooms = self.ask::<GetRooms>(&()).await?.rooms;
-        rooms.retain(|room| room.kind == RoomKind::Voice && !room.is_afk);
-        Ok(rooms)
-    }
 }
 
 /// Whether Voxly itself refused the session. A proxy's own 401 has none of these words.
@@ -681,6 +674,12 @@ pub(crate) fn refused(error: &anyhow::Error) -> Option<Why> {
         (401, "unauthorized") => Some(Why::Revoked),
         _ => None,
     }
+}
+
+/// Whether the server knows this member and still keeps what was asked from them.
+pub(crate) fn is_forbidden(error: &anyhow::Error) -> bool {
+    let answered = error.downcast_ref::<Answered>();
+    answered.is_some_and(|answered| matches!(answered.status, 403 | 404))
 }
 
 fn when(error: anyhow::Error, code: &str, trouble: Trouble) -> anyhow::Error {

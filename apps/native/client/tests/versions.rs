@@ -86,10 +86,7 @@ async fn answer(mut stream: TcpStream, asked: Arc<Mutex<Vec<String>>>, config: V
             "Set-Cookie: voxly_session=s; Path=/; HttpOnly\r\n",
         ),
         "GET /api/me" if text.contains("cookie: voxly_session=s") => (json!({ "user": user }), ""),
-        "GET /api/rooms" => (
-            json!({ "rooms": [], "categories": [], "uncategorizedPosition": 0 }),
-            "",
-        ),
+        "GET /api/servers" => (json!({ "servers": [] }), ""),
         other => panic!("nobody should ask for {other}"),
     };
     let body = body.to_string();
@@ -162,5 +159,5 @@ async fn a_server_that_was_updated_since_the_sign_in_is_noticed_on_connecting() 
         }
     });
     assert_eq!(told.await.unwrap(), Outdated::App);
-    assert!(!server.was_asked("GET /api/rooms"));
+    assert!(!server.was_asked("GET /api/servers"));
 }

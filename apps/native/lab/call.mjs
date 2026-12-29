@@ -14,18 +14,15 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { freePort, healthy, root, serve, wait } from "./server.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const profile = process.env.PROFILE ?? "release";
 const binary = join(root, "apps/native/target", profile, "headless");
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function until(what, check, limit = 20_000) {
   const end = Date.now() + limit;
@@ -38,10 +35,7 @@ async function until(what, check, limit = 20_000) {
   throw new Error(`Timed out: ${what}`);
 }
 
-const probe = createServer();
-await new Promise((done) => probe.listen(0, "127.0.0.1", done));
-const port = probe.address().port;
-await new Promise((done) => probe.close(done));
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const folder = await mkdtemp(join(tmpdir(), "voxly-native-lab-"));
 const secret = randomBytes(32).toString("hex");
@@ -52,25 +46,7 @@ let browser;
 const challenge = { TURNSTILE_SITE_KEY: "lab", TURNSTILE_SECRET_KEY: "lab" };
 
 function startServer(more = {}) {
-  const server = spawn(process.execPath, ["apps/server/dist/src/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      DATABASE_PATH: join(folder, "lab.sqlite"),
-      VOXLY_PUBLIC_URL: base,
-      WEB_DIST_PATH: join(root, "apps/web/dist"),
-      VOXLY_LOG: "false",
-      COOKIE_SECURE: "false",
-      ENABLE_HTTP_OWNER_BOOTSTRAP: "true",
-      OWNER_BOOTSTRAP_TOKEN: secret,
-      TURN_REALM: "",
-      TURN_STATIC_AUTH_SECRET: "",
-      ...more
-    },
-    stdio: "ignore"
-  });
+  const server = serve({ port, base, file: join(folder, "lab.sqlite"), secret, more });
   children.push(server);
   return server;
 }
@@ -213,14 +189,7 @@ function pass(name, detail) {
 
 try {
   let server = startServer();
-  const healthy = () =>
-    until("server", () =>
-      fetch(`${base}/api/config`).then(
-        (answer) => answer.ok,
-        () => false
-      )
-    );
-  await healthy();
+  await healthy(base);
   browser = await chromium.launch({
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
     args: [
@@ -271,7 +240,7 @@ try {
   server.kill();
   await once(server, "exit");
   server = startServer(challenge);
-  await healthy();
+  await healthy(base);
   const peer = spawn(binary, [base], {
     stdio: ["pipe", "pipe", "pipe"],
     env: { RUST_LOG: "warn,libwebrtc=off", ...process.env }
@@ -309,7 +278,7 @@ try {
   await next("rooms");
   pass("signed in through a browser, on a server with Turnstile");
 
-  // Two members are inside before the native app arrives, one comes after.
+  // Two members are inside before Voxly Preview arrives, one comes after.
   await Promise.all([enter(owner), enter(two)]);
   await wait(1500);
   tell(`join ${room.id}`);
@@ -334,10 +303,10 @@ try {
     const after = await Promise.all(viewers.map(pageStats));
     return after.every((peers, page) => peers.every((peer, index) => peer.energy > before[page][index].energy + 1e-5));
   };
-  await until("every browser hears everyone, the native app included", hearing);
+  await until("every browser hears everyone, Voxly Preview included", hearing);
   const first = await nativeStats();
   assert.equal(first.peers.length, 3);
-  const audible = await until("the native app hears all three", async () => {
+  const audible = await until("Voxly Preview hears all three", async () => {
     const samples = [];
     for (let round = 0; round < 8; round++) {
       samples.push((await nativeStats()).peers);
@@ -475,7 +444,7 @@ try {
   await wait(1500);
   assert.ok((await energy()) > during + 1e-5, "Sound stopped with the server");
   server = startServer();
-  await healthy();
+  await healthy(base);
   await next("rooms", 25_000);
   await wait(2000);
   await until("sound after the reconnect", hearing);
@@ -492,7 +461,7 @@ try {
 
   tell("leave");
   await next("left");
-  await until("the native app to be gone", async () => (await pageStats(owner)).length === 2);
+  await until("Voxly Preview to be gone", async () => (await pageStats(owner)).length === 2);
   pass("leaving is noticed", { signedInAs: signedIn.user === native.id });
   tell("quit");
   await until("exit", () => peer.exitCode !== null, 5000);

@@ -11,7 +11,8 @@
   },
   "POST /api/session/confirm": {},
   "POST /api/logout": {},
-  "GET /api/rooms": {
+  "GET /api/servers": { "answer": [{ "servers": [{ "id": "server-1", "name": "Friends" }] }] },
+  "GET /api/servers/:id/rooms": {
     "answer": [
       {
         "rooms": [

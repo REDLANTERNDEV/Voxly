@@ -341,10 +341,10 @@ async fn a_late_answer_does_not_undo_a_sign_out() {
     let session = server.sign_in(folder.keep()).await;
     server.pass(15.0);
     let (tell, told) = oneshot::channel();
-    server.instead("GET /api/rooms", Instead::Wait(told));
+    server.instead("GET /api/me", Instead::Wait(told));
     let asking = tokio::spawn({
         let session = session.clone();
-        async move { session.voice_rooms().await }
+        async move { session.me().await }
     });
     while server.rotations() == 0 {
         tokio::time::sleep(Duration::from_millis(5)).await;

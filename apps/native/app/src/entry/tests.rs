@@ -1,6 +1,6 @@
 //! The whole window against a mock server: what a member sees and presses.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use crate::{
 };
 
 #[path = "../../../client/tests/support/mod.rs"]
-mod support;
+pub mod support;
 
 use support::{Folder, Instead, Server, http};
 
@@ -27,14 +27,14 @@ const SELECT_ALL: &str = if cfg!(target_os = "macos") {
 };
 
 /// A computer, with what is saved on it from one start of the program to the next.
-struct Computer {
+pub struct Computer {
     runtime: Runtime,
-    folder: Folder,
-    server: Server,
+    pub folder: Folder,
+    pub server: Server,
 }
 
 impl Computer {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let runtime = Runtime::new().unwrap();
         let server = runtime.block_on(Server::start());
         Self {
@@ -44,16 +44,16 @@ impl Computer {
         }
     }
 
-    fn saved(&self) -> Installations {
+    pub fn saved(&self) -> Installations {
         Installations::read(Some(self.folder.file("installations.json")))
     }
 
-    fn sign_in(&self) {
+    pub fn sign_in(&self) {
         self.runtime
             .block_on(self.server.sign_in(self.folder.keep()));
     }
 
-    fn sessions(&self) -> usize {
+    pub fn sessions(&self) -> usize {
         let files = self.folder.files().into_iter();
         files
             .filter(|file| file.extension().is_some_and(|it| it == "session"))
@@ -61,7 +61,7 @@ impl Computer {
     }
 
     /// Starts the program.
-    fn open<'a>(
+    pub fn open<'a>(
         &self,
         link: Option<String>,
         cx: &'a mut TestAppContext,
@@ -77,6 +77,7 @@ impl Computer {
             link,
             keep: self.folder.keep(),
             saved: self.saved(),
+            places: Some(self.folder.file("places.json")),
         };
         let runtime = self.runtime.handle().clone();
         let (voxly, cx) = cx.add_window_view(|window, cx| {
@@ -90,7 +91,7 @@ impl Computer {
     }
 
     /// Types the address, and lets the program have it.
-    fn connect(&self, cx: &mut VisualTestContext) {
+    pub fn connect(&self, cx: &mut VisualTestContext) {
         go_to(cx, "Installation address");
         cx.simulate_input(&self.server.address);
         press(cx, "Connect");
@@ -102,7 +103,7 @@ impl Computer {
     }
 }
 
-fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
+pub fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
     cx.run_until_parked();
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree: Value = serde_json::from_str(&tree.unwrap()).unwrap();
@@ -111,7 +112,7 @@ fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
 }
 
 /// Whether something is said, or a control is there.
-fn shows(cx: &mut VisualTestContext, text: &str) -> bool {
+pub fn shows(cx: &mut VisualTestContext, text: &str) -> bool {
     let nodes = nodes(cx);
     nodes.iter().any(|aria| {
         let label = aria["label"].as_str().unwrap_or_default();
@@ -121,8 +122,11 @@ fn shows(cx: &mut VisualTestContext, text: &str) -> bool {
 
 /// The program and the mock server have clocks of their own.
 #[track_caller]
-fn wait_for(cx: &mut VisualTestContext, text: &str) {
-    for _ in 0..500 {
+pub fn wait_for(cx: &mut VisualTestContext, text: &str) {
+    // By the clock, since a round takes longer in a debug build. A server that falls silent is
+    // noticed after up to 7.5 seconds.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(15) {
         if shows(cx, text) {
             return;
         }
@@ -131,7 +135,7 @@ fn wait_for(cx: &mut VisualTestContext, text: &str) {
     panic!("“{text}” never came: {:#?}", nodes(cx));
 }
 
-fn focused(cx: &mut VisualTestContext) -> String {
+pub fn focused(cx: &mut VisualTestContext) -> String {
     cx.run_until_parked();
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree: Value = serde_json::from_str(&tree.unwrap()).unwrap();
@@ -143,7 +147,7 @@ fn focused(cx: &mut VisualTestContext) -> String {
 
 /// Everything here has to work by Tab and Enter, so that is how the tests get about.
 #[track_caller]
-fn go_to(cx: &mut VisualTestContext, label: &str) {
+pub fn go_to(cx: &mut VisualTestContext, label: &str) {
     for _ in 0..40 {
         if focused(cx) == label {
             return;
@@ -153,7 +157,7 @@ fn go_to(cx: &mut VisualTestContext, label: &str) {
     panic!("“{label}” cannot be reached: {:#?}", nodes(cx));
 }
 
-fn key(cx: &mut VisualTestContext, key: &'static str) {
+pub fn key(cx: &mut VisualTestContext, key: &'static str) {
     cx.simulate_keystrokes(key);
     cx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse(key).unwrap(),
@@ -162,14 +166,14 @@ fn key(cx: &mut VisualTestContext, key: &'static str) {
 }
 
 #[track_caller]
-fn press(cx: &mut VisualTestContext, label: &str) {
+pub fn press(cx: &mut VisualTestContext, label: &str) {
     go_to(cx, label);
     key(cx, "enter");
 }
 
 /// A row of a menu that has the focus.
 #[track_caller]
-fn choose(cx: &mut VisualTestContext, row: &str) {
+pub fn choose(cx: &mut VisualTestContext, row: &str) {
     for _ in 0..10 {
         if focused(cx) == row {
             return key(cx, "enter");
@@ -179,7 +183,7 @@ fn choose(cx: &mut VisualTestContext, row: &str) {
     panic!("no “{row}” in the menu: {:#?}", nodes(cx));
 }
 
-fn sign_in_with_code(cx: &mut VisualTestContext) {
+pub fn sign_in_with_code(cx: &mut VisualTestContext) {
     wait_for(cx, "Link code");
     go_to(cx, "Link code");
     cx.simulate_input("ABCD-EFGH");
@@ -355,6 +359,8 @@ fn a_session_that_ended_elsewhere_says_so_in_the_webs_words(cx: &mut TestAppCont
     computer.server.close_sockets();
     wait_for(cx, words::SESSION_REVOKED.to(Language::English));
     wait_for(cx, "Link code");
+    // It is still there to read once the page is.
+    assert!(shows(cx, words::SESSION_REVOKED.to(Language::English)));
     assert_eq!(computer.sessions(), 0);
 }
 
@@ -581,6 +587,7 @@ fn a_computer_that_cannot_protect_a_session_says_that_it_was_not_saved(cx: &mut 
             link: None,
             keep: voxly_client::keep::Keep::nowhere(),
             saved: Installations::default(),
+            places: None,
         };
         let runtime = computer.runtime.handle().clone();
         let (voxly, cx) = cx.add_window_view(|window, cx| {
@@ -618,4 +625,42 @@ fn what_is_pressed_with_the_mouse_works_too(cx: &mut TestAppContext) {
     let connect = cx.debug_bounds("focus").unwrap().center();
     cx.simulate_click(connect, Modifiers::default());
     wait_for(cx, "Link code");
+}
+
+/// The next one is told at Home, after what the member was doing.
+#[gpui::test]
+fn a_version_that_stopped_fitting_is_said_to_a_member_at_home(cx: &mut TestAppContext) {
+    let (computer, other) = (Computer::new(), Computer::new());
+    computer.sign_in();
+    let mut saved = computer.saved();
+    saved.remember(&computer.server.at(), "One").unwrap();
+    saved.remember(&other.server.at(), "Other").unwrap();
+    let help = "too old for this Voxly installation";
+
+    for elsewhere in [false, true] {
+        let (_, cx) = computer.open(None, cx);
+        press(cx, "Launch One");
+        wait_for(cx, "Log Out");
+        press(cx, "Home");
+        assert_eq!(focused(cx), "Back to One");
+        if elsewhere {
+            press(cx, "Launch Other");
+            wait_for(cx, "Link code");
+        }
+        let asked = computer.server.times_asked("GET /api/config");
+        computer.server.state_version(2);
+        computer.server.close_sockets();
+        if elsewhere {
+            while computer.server.times_asked("GET /api/config") == asked {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!shows(cx, help));
+            press(cx, "Choose another installation");
+        }
+        wait_for(cx, help);
+        assert!(!shows(cx, "Back to One"));
+        assert_ne!(focused(cx), "");
+        computer.server.state_version(1);
+    }
 }

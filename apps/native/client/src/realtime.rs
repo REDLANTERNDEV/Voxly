@@ -18,7 +18,7 @@ use tokio_tungstenite::{
 };
 use voxly_contract::{
     Unreadable,
-    events::{Acknowledged, ClientEvent},
+    events::{Acknowledged, AskVoiceSnapshot, ClientEvent},
 };
 
 use crate::session::Session;
@@ -39,7 +39,14 @@ struct Outgoing {
     name: &'static str,
     /// `Null` for an event that carries nothing.
     argument: Value,
-    ack: Option<oneshot::Sender<Value>>,
+    ack: Option<Ack>,
+}
+
+/// Where an acknowledgement goes.
+enum Ack {
+    Waiting(oneshot::Sender<Value>),
+    /// Among the events, under this name.
+    InOrder(&'static str),
 }
 
 #[derive(Clone)]
@@ -63,6 +70,17 @@ impl Realtime {
         }
     }
 
+    /// The answer is also an event of the same name. It arrives as one, in its place among
+    /// the others, so an older answer never follows newer news.
+    pub fn ask_who_is_in_voice(&self, room: &str) {
+        let name = AskVoiceSnapshot::NAME;
+        let _ = self.0.send(Outgoing {
+            name,
+            argument: room.into(),
+            ack: Some(Ack::InOrder(name)),
+        });
+    }
+
     pub async fn request<E: Acknowledged>(&self, sent: &E::Sent) -> Result<E::Answer> {
         let name = E::NAME;
         let (ack, answer) = oneshot::channel();
@@ -70,7 +88,7 @@ impl Realtime {
             .send(Outgoing {
                 name,
                 argument: serde_json::to_value(sent)?,
-                ack: Some(ack),
+                ack: Some(Ack::Waiting(ack)),
             })
             .ok()
             .context("The connection is closed")?;
@@ -138,7 +156,7 @@ async fn serve(
     let (socket, _) = timeout(CONNECT_TIMEOUT, connecting).await??;
     let (mut writer, mut reader) = socket.split();
 
-    let mut pending = HashMap::<u64, oneshot::Sender<Value>>::new();
+    let mut pending = HashMap::<u64, Ack>::new();
     let mut next_ack = 0_u64;
     let mut silence = CONNECT_TIMEOUT;
     let mut deadline = Instant::now() + silence;
@@ -146,12 +164,19 @@ async fn serve(
 
     loop {
         tokio::select! {
+            () = events.closed() => {
+                let _ = writer.send(Message::text("41")).await;
+                let _ = writer.close().await;
+                return Ok(End::Finished);
+            }
             command = commands.recv(), if open => {
                 let Some(command) = command else {
                     let _ = writer.send(Message::text("41")).await;
                     let _ = writer.close().await;
                     return Ok(End::Finished);
                 };
+                // Whoever stopped waiting for a server that says nothing.
+                pending.retain(|_, ack| !matches!(ack, Ack::Waiting(ack) if ack.is_closed()));
                 let id = command.ack.map(|ack| {
                     next_ack += 1;
                     pending.insert(next_ack, ack);
@@ -187,8 +212,13 @@ async fn serve(
                         }
                     }
                     Packet::Ack(id, value) => {
-                        if let Some(ack) = pending.remove(&id) {
-                            let _ = ack.send(value);
+                        match pending.remove(&id) {
+                            Some(Ack::Waiting(ack)) => drop(ack.send(value)),
+                            Some(Ack::InOrder(name)) => {
+                                let event = RealtimeEvent::Message(name.into(), vec![value]);
+                                let _ = events.send(event);
+                            }
+                            None => {}
                         }
                     }
                     Packet::Ignored => {}

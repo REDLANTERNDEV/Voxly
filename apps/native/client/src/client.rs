@@ -12,19 +12,19 @@ use std::{
 use anyhow::{Context, Result};
 use tokio::sync::{mpsc, oneshot};
 use voxly_contract::{
-    Answer, Refusal, Unreadable,
+    Answer, Refusal,
     events::{
-        self, AskVoiceSnapshot, JoinVoice, LeaveVoice, RtcSignalSent, SendRtcSignal, ServerEvent,
-        SetMediaState, SetVisualSubscriptions, VoiceSetMedia, VoiceSetVisualSubscriptions,
+        self, JoinVoice, LeaveVoice, RtcSignalSent, SendRtcSignal, ServerEvent, SetMediaState,
+        SetVisualSubscriptions, VoiceSetMedia, VoiceSetVisualSubscriptions,
     },
     people::{AccountDeletedReason, PublicUser},
     requests::{GetRtcConfig, RtcIceServer},
-    rooms::RoomSummary,
+    rooms::JoinedServer,
     signal::{MediaKind, PeerSignal, should_initiate_peer_connection},
     version::Outdated,
     voice::{
-        VisualTarget, VoiceJoinRequest, VoiceMediaChange, VoiceMediaState, VoiceMemberState,
-        VoiceSnapshot,
+        VisualTarget, VoiceForceLeaveReason, VoiceJoinRequest, VoiceMediaChange, VoiceMediaState,
+        VoiceMemberState, VoiceSnapshot,
     },
 };
 use voxly_media::{
@@ -43,6 +43,9 @@ use voxly_media::{
 use voxly_platform::capture::Source;
 
 use crate::{
+    health,
+    known::Channels,
+    lists::Lists,
     realtime::{Realtime, RealtimeEvent},
     session::{self, Session, Standing, Why},
 };
@@ -64,33 +67,55 @@ pub enum ClientCommand {
         kind: MediaKind,
         on: bool,
     },
-    Volume {
-        user: String,
-        kind: MediaKind,
-        gain: f32,
-    },
     Share {
         source: Source,
         sound: bool,
     },
     StopSharing,
+    /// Asks for a Server's channels again, unless the list has only just arrived.
+    Refresh(String),
     SignOut,
     Stats(oneshot::Sender<Vec<PeerStats>>),
 }
 
+/// How a call ended that the member did not leave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Removed {
+    By(VoiceForceLeaveReason),
+    /// The server refused the return after a lost connection.
+    NotLetBack,
+}
+
 pub enum ClientEvent {
-    Rooms(Vec<RoomSummary>),
+    /// The Servers, in the order of the rail. Whatever belongs to another one is gone.
+    Servers(Vec<JoinedServer>),
+    /// All the channels of one Server that the member may see.
+    Channels {
+        server: String,
+        channels: Channels,
+    },
+    /// Every list has arrived since the last connect.
+    Listed,
+    /// The channels of that Server did not arrive, or the Servers themselves. They are
+    /// asked for again.
+    Late(Option<String>),
     Members {
         room: String,
         members: Vec<VoiceMemberState>,
+        /// When the Call began, for those who may enter.
+        started: Option<Instant>,
     },
+    Connection(health::Connection),
     /// An owner's move is a join that keeps the member's own mute and deafen.
     Joined {
         room: String,
         muted: bool,
         deafened: bool,
     },
-    Left(Option<String>),
+    /// Without a reason, the member left by themselves or is on the way to another channel.
+    Left(Option<Removed>),
+    /// The channel asked for could not be joined.
+    NotJoined,
     PeerState {
         user: String,
         state: PeerConnectionState,
@@ -110,7 +135,6 @@ pub enum ClientEvent {
         kind: MediaKind,
     },
     Sharing(Option<String>),
-    Offline,
     /// This app and the server can no longer work together. The call is over.
     Outdated(Outdated),
     /// The session is over, here too. Nothing comes after this.
@@ -140,7 +164,6 @@ struct Call {
     /// The part of `watching` the server has accepted.
     subscribed: HashSet<(String, MediaKind)>,
     entered: Instant,
-    gains: HashMap<(String, MediaKind), f32>,
     muted: bool,
     deafened: bool,
     speaking: bool,
@@ -158,7 +181,7 @@ pub struct Client {
     events: mpsc::UnboundedSender<ClientEvent>,
     reports: mpsc::UnboundedSender<(String, u64, Report)>,
     generation: u64,
-    members: HashMap<String, Vec<VoiceMemberState>>,
+    lists: Lists,
     call: Option<Call>,
     /// When to try again after a reconnect that did not get through.
     recovery: Option<Instant>,
@@ -185,6 +208,8 @@ impl Client {
         let (reports, reported) = mpsc::unbounded_channel();
         let (standings, answers) = mpsc::unbounded_channel();
         let (realtime, messages) = Realtime::connect(session.clone());
+        let messages = health::watch(realtime.clone(), messages, events.clone());
+        let lists = Lists::new(session.clone(), realtime.clone(), events.clone());
         let client = Self {
             session,
             realtime,
@@ -195,7 +220,7 @@ impl Client {
             events,
             reports,
             generation: 0,
-            members: HashMap::new(),
+            lists,
             call: None,
             recovery: None,
             away: None,
@@ -217,6 +242,7 @@ impl Client {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
+            let lists_at = self.lists.wake();
             let result = tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => self.command(command).await,
@@ -236,7 +262,13 @@ impl Client {
                 }
                 () = tokio::time::sleep_until(self.recovery.unwrap_or_else(Instant::now).into()),
                     if self.recovery.is_some() => self.recover().await,
-                // Out of a call nothing wakes this task at all.
+                fetched = self.lists.next() => self.lists.take(fetched),
+                () = tokio::time::sleep_until(lists_at.unwrap_or_else(Instant::now).into()),
+                    if lists_at.is_some() => {
+                    self.lists.woke();
+                    Ok(())
+                }
+                // Out of a call nothing but a probe wakes this task at all.
                 _ = tick.tick(), if self.call.is_some() => self.tick().await,
             };
             if let Err(error) = result {
@@ -273,7 +305,13 @@ impl Client {
 
     async fn command(&mut self, command: ClientCommand) -> Result<()> {
         match command {
-            ClientCommand::Join(room) => self.join(room, false, false).await,
+            ClientCommand::Join(room) => {
+                let joined = self.join(room, false, false).await;
+                if joined.is_err() {
+                    self.tell(ClientEvent::NotJoined);
+                }
+                joined
+            }
             ClientCommand::Leave => {
                 self.leave(None);
                 Ok(())
@@ -299,15 +337,6 @@ impl Client {
                     self.drop_visual(&user, kind);
                 }
                 self.subscribe().await
-            }
-            ClientCommand::Volume { user, kind, gain } => {
-                let call = self.call.as_mut().context("There is no call")?;
-                if let Some(playing) = call.peers.get(&user).and_then(|peer| peer.sound.get(&kind))
-                {
-                    playing.set_gain(gain);
-                }
-                call.gains.insert((user, kind), gain);
-                Ok(())
             }
             ClientCommand::Share { source, sound } => {
                 let share = Share::start(&self.factory, source, sound)?;
@@ -336,6 +365,10 @@ impl Client {
                 Ok(())
             }
             ClientCommand::StopSharing => self.stop_sharing().await,
+            ClientCommand::Refresh(server) => {
+                self.lists.refresh(server);
+                Ok(())
+            }
             ClientCommand::SignOut => {
                 // The call goes on until the server has answered.
                 let session = self.session.clone();
@@ -385,15 +418,16 @@ impl Client {
             watching: HashSet::new(),
             subscribed: HashSet::new(),
             entered: Instant::now(),
-            gains: HashMap::new(),
             muted,
             deafened,
             speaking: false,
             last_loud: None,
         });
+        self.lists.known.set_joined(Some(room.clone()));
         self.apply_mute();
         if let Err(error) = self.enter().await {
             self.call = None;
+            self.lists.known.set_joined(None);
             // The server may have let this side in without the answer arriving.
             self.realtime.emit::<LeaveVoice>(&room);
             return Err(error);
@@ -412,27 +446,35 @@ impl Client {
     }
 
     /// Comes back after the socket did. The channel first: the server only waits so long.
+    /// What does not work yet is tried again, and the member reads of none of it: the
+    /// window shows how the connection is.
     async fn recover(&mut self) -> Result<()> {
         self.recovery = None;
-        let result = self.return_to_room().await;
-        if let Err(error) = &result {
+        if let Err(error) = self.catch_up().await {
             if let Some(outdated) = error.downcast_ref::<Outdated>() {
                 self.leave(None);
                 self.tell(ClientEvent::Outdated(*outdated));
                 return Ok(());
             }
             if error.is::<Refused>() {
-                self.leave(Some(error.to_string()));
+                log::info!("not let back into the call: {error}");
+                self.leave(Some(Removed::NotLetBack));
                 // Out of the call, the channels still have to load.
                 self.recovery = Some(Instant::now());
                 return Ok(());
             }
             self.recovery = Some(Instant::now() + RECOVERY_RETRY);
+            if session::refused(&error).is_some() {
+                return Err(error);
+            }
+            let text = self.session.without_address(&format!("{error:#}"));
+            log::info!("not everything is back yet: {text}");
         }
-        result
+        Ok(())
     }
 
-    async fn return_to_room(&mut self) -> Result<()> {
+    /// The call, the version the server has by now, and the lists.
+    async fn catch_up(&mut self) -> Result<()> {
         // The server may have been updated in between. Asked beside the return to the
         // call, which cannot wait for it.
         let session = self.session.clone();
@@ -445,20 +487,7 @@ impl Client {
         }
         returned?;
         checked?;
-        let rooms = self.session.voice_rooms().await?;
-        for room in &rooms {
-            // One channel's trouble is not a reason to come back again.
-            let shown = match self.realtime.request::<AskVoiceSnapshot>(&room.id).await {
-                Ok(snapshot) => self.snapshot(snapshot).await,
-                Err(error) if error.is::<Unreadable>() => Err(error),
-                Err(error) => return Err(error),
-            };
-            if let Err(error) = shown {
-                let text = self.session.without_address(&format!("{error:#}"));
-                self.tell(ClientEvent::Problem(text));
-            }
-        }
-        self.tell(ClientEvent::Rooms(rooms));
+        self.lists.fetch_all();
         Ok(())
     }
 
@@ -504,9 +533,10 @@ impl Client {
         Ok(())
     }
 
-    fn leave(&mut self, reason: Option<String>) {
+    fn leave(&mut self, reason: Option<Removed>) {
         let Some(call) = self.call.take() else { return };
         self.realtime.emit::<LeaveVoice>(&call.room);
+        self.lists.known.set_joined(None);
         for (user, kind) in &call.watching {
             self.tell(ClientEvent::VideoGone {
                 user: user.clone(),
@@ -544,14 +574,10 @@ impl Client {
     /// An owner's mute and deafen are the server's word; only this side can keep them.
     fn apply_mute(&self) {
         let Some(call) = &self.call else { return };
-        let moderation = self
-            .members
-            .get(&call.room)
-            .and_then(|members| {
-                members
-                    .iter()
-                    .find(|member| member.user.user_id == self.own)
-            })
+        let members = self.lists.known.people(&call.room);
+        let moderation = members
+            .iter()
+            .find(|member| member.user.user_id == self.own)
             .map(|member| member.moderation.clone())
             .unwrap_or_default();
         // An owner's deafen leaves the microphone alone; it has its own mute.
@@ -567,11 +593,7 @@ impl Client {
         let Some(call) = &self.call else {
             return Ok(());
         };
-        let members = self
-            .members
-            .get(&call.room)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+        let members = self.lists.known.people(&call.room);
         let ready: HashSet<_> = call
             .watching
             .iter()
@@ -701,9 +723,6 @@ impl Client {
                 track: MediaStreamTrack::Audio(track),
             } => {
                 let playing = call.audio.play(track, kind == MediaKind::Audio);
-                if let Some(gain) = call.gains.get(&(user.to_owned(), kind)) {
-                    playing.set_gain(*gain);
-                }
                 peer.sound.insert(kind, playing);
             }
             Report::Track {
@@ -776,7 +795,7 @@ impl Client {
             RealtimeEvent::Disconnected => {
                 self.recovery = None;
                 self.away.get_or_insert_default();
-                self.tell(ClientEvent::Offline);
+                self.lists.stop();
                 self.ask_standing();
             }
             RealtimeEvent::Message(name, arguments) => {
@@ -793,6 +812,7 @@ impl Client {
     }
 
     async fn server_event(&mut self, event: ServerEvent) -> Result<()> {
+        self.lists.hear(&event);
         let in_call = |room: &str| self.call.as_ref().is_some_and(|call| call.room == room);
         match event {
             ServerEvent::VoiceSnapshot(snapshot) => self.snapshot(snapshot).await?,
@@ -807,7 +827,7 @@ impl Client {
                 self.signed_out = Some(why);
             }
             ServerEvent::VoiceForceLeave(left) if in_call(&left.room_id) => {
-                self.leave(Some(left.reason.to_string()));
+                self.leave(Some(Removed::By(left.reason)));
             }
             // The server cannot move a member's connections, so a move is a request.
             ServerEvent::VoiceMoveTo(target) => {
@@ -857,12 +877,7 @@ impl Client {
     }
 
     async fn snapshot(&mut self, snapshot: VoiceSnapshot) -> Result<()> {
-        self.members
-            .insert(snapshot.room_id.clone(), snapshot.members.clone());
-        self.tell(ClientEvent::Members {
-            room: snapshot.room_id.clone(),
-            members: snapshot.members.clone(),
-        });
+        self.lists.set_voice(&snapshot);
         let Some(call) = self.call.as_mut() else {
             return Ok(());
         };

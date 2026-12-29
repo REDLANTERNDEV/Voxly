@@ -181,7 +181,7 @@ mod tests {
             sides,
             px(gap),
             size(px(200.), px(100.)),
-            size(px(860.), px(560.)),
+            crate::app::SMALLEST,
         );
         (side, at.x.into(), at.y.into())
     }
@@ -193,21 +193,21 @@ mod tests {
         assert_eq!(menu(300., 200.), (Below, 300., 200.));
         // Every corner, and beyond.
         assert_eq!(menu(0., 0.), (Below, 8., 8.));
-        assert_eq!(menu(859., 1.), (Below, 652., 8.));
+        assert_eq!(menu(919., 1.), (Below, 712., 8.));
         assert_eq!(menu(1., 559.), (Above, 8., 452.));
-        assert_eq!(menu(859., 559.), (Above, 652., 452.));
-        assert_eq!(menu(900., 600.), (Above, 652., 452.));
+        assert_eq!(menu(919., 559.), (Above, 712., 452.));
+        assert_eq!(menu(960., 600.), (Above, 712., 452.));
 
         let sub = |x, y| origin([x, y, 200., 34.], &[Right, Left, Below, Above], 8.);
         assert_eq!(sub(8., 8.), (Right, 216., 8.));
-        assert_eq!(sub(652., 8.), (Left, 444., 8.));
+        assert_eq!(sub(712., 8.), (Left, 504., 8.));
         assert_eq!(sub(8., 518.), (Right, 216., 452.));
-        assert_eq!(sub(652., 518.), (Left, 444., 452.));
+        assert_eq!(sub(712., 518.), (Left, 504., 452.));
         // As wide as the window: neither right nor left has room.
-        let wide = origin([8., 8., 844., 34.], &[Right, Left, Below, Above], 8.);
+        let wide = origin([8., 8., 904., 34.], &[Right, Left, Below, Above], 8.);
         assert_eq!(wide, (Below, 8., 50.));
         // No room anywhere: the side with the most, and over what it belongs to.
-        let tall = origin([8., 60., 844., 440.], &[Below, Above], 8.);
+        let tall = origin([8., 60., 904., 440.], &[Below, Above], 8.);
         assert_eq!(tall, (Below, 8., 452.));
     }
 }

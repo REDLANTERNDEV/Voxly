@@ -164,10 +164,15 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   program file, in `app/Cargo.toml`, and the user agent that a member sees among
   their Devices, in `client/src/session.rs`.
 - The data folder holds `settings.json`, the language and theme a member chose,
-  and `installations.json`, the addresses they remembered. A value this version
-  does not know is kept when it saves. Write such files with `files::replace`.
-  The single-instance name is reserved; nothing uses it yet, so two copies can
-  run and must not undo each other's work.
+  `installations.json`, the addresses they remembered, and `places.json`, the
+  last channel and the folded categories by Installation, Account and Server, as
+  IDs. `places.json` has only remembered addresses. An entry goes when the
+  address is forgotten or the session is over, and stays when the program closes
+  or the connection is lost. It is written change by change, because another
+  copy may have written the rest. A value this version does not know is kept
+  when it saves. Write such files with `files::replace`. The single-instance
+  name is reserved; nothing uses it yet, so two copies can run and must not undo
+  each other's work.
 - The `voxly:` link is shared, because Installations open nothing else. Preview
   registers it for the current Windows user only while a sign-in waits, ten
   minutes at most, then removes it. It also removes it at every start and end,
@@ -207,6 +212,40 @@ server's rules are in ADR-0014 to 0016, ADR-0031, ADR-0033 and
 - With Turnstile on, a Link code, Recovery and an Invite are used in the browser,
   which then opens this app. Never show Turnstile or ask for a Recovery code here.
 
+## Servers and Channels
+
+ADR-0037 and `apps/web/AGENTS.md` hold what a member may see. In `client`, `lists.rs` asks the
+server for the lists, `workspace.rs` holds what the window shows, `places.rs` remembers the last
+channel and the folded categories, and `health.rs` watches the connection. `app/src/app` draws
+them: `rail.rs`, `page.rs`, `dock.rs` and `reconnect.rs`.
+
+- The window keeps no list of its own. Every `ClientEvent` goes to `Workspace::hear` first, and
+  drawing reads from there.
+- What the member can no longer see goes with everything held for it: `Known::forget` is the one
+  place. Anything new that is kept for a channel, a Server or its members is dropped there too,
+  and a dialog that names one closes.
+- `Workspace` belongs to one Account at one Installation. Another gets a new one.
+- An event such as `server:roomsChanged` only says to ask again. Each question has a number, and
+  an answer to any but the newest is dropped, as is one for a Server that is gone.
+- The answer to `Realtime::ask_who_is_in_voice` arrives as an event in its place among the
+  others, so that an older one cannot undo a newer.
+- Join only when `Workspace::can_enter` says so. Joining begins with leaving, so a press without
+  a connection, or a second one, would end a call for nothing. Without a connection the only
+  call button left is the one that leaves.
+- A lost connection ends no session: after it, only `Session::standing` decides that. The
+  overlay comes after three seconds and never keeps the member from Home. What fails while the
+  client catches up goes to the log and is tried again: the window already says that it
+  reconnects.
+- A question about the open Installation closes on the way Home.
+- What a member's row in the rail and their tile in the call say comes from `rail::statuses` and
+  `rail::is_heard`, so that nobody looks different in two places.
+- A Listed voice channel shows who is there and says why it does not open. It gives no Call
+  length, no LIVE and no way in. Who speaks is shown to those in the call only.
+- A row's ID comes from what it is about. What marks a Server reaches over its button, so it is
+  drawn beside it, and a scrolled element cuts off what leaves it.
+- The web's reconnect overlay cannot be read in the light theme. Preview uses the theme's own
+  text there, and does not copy that.
+
 ## Calls
 
 - The desktop is an ordinary mesh peer: the same join, the same comparison of
@@ -234,6 +273,8 @@ server's rules are in ADR-0014 to 0016, ADR-0031, ADR-0033 and
   WebSocket library would write its request, and that holds the session.
 - A type that holds a session, cookie or launch secret does not implement
   `Debug`. List a new one in `client/tests/secrecy.rs`. Signals do, and carry connection passwords: never log one.
+- The types of a Server, a channel and a category have no `Debug` either: a member can lose
+  sight of a channel, and a log stays.
 - Installations are reached over HTTPS. Plain HTTP is for loopback only.
   Redirects are not followed.
 
@@ -264,6 +305,16 @@ wrote down, and throws it away. From the repository root:
 npm run build -w @voxly/server && node apps/native/lab/session.mjs
 ```
 
+After changing the lists or the rails, try them on a real server too. It creates, renames, moves
+and deletes channels, takes access away, holds an answer back and restarts, and searches the
+tree for screen readers and the loudest log for Hidden channels:
+
+```bash
+npm run build -w @voxly/server && node apps/native/lab/rail.mjs
+```
+
+The top of `lab/rail.mjs` explains how to take pictures of the window beside the web client's.
+
 After changing sign-in, realtime or media, run the live call test from the
 repository root. It puts the `headless` program in a call with three real
 Chromium members on a server of its own, and throws all of it away:
@@ -279,6 +330,8 @@ node apps/native/lab/call.mjs
   `apps/native/target/release/headless`, connections can go out through the
   router instead of staying on the Mac, and a share arrives too slowly to pass.
   Allow the program in the firewall settings; do not lower what the test asks.
+- If its browsers hear nobody, not even each other, the sound output of this computer may be stuck.
+  Point `CHROMIUM` at a script that starts Chromium with `--disable-audio-output`.
 - The top of `lab/call.mjs` explains how to drive the real window instead.
 
 To type-check the Windows code from another system, with that Rust target

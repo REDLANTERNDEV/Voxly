@@ -51,6 +51,25 @@ pub enum Outcome {
     Entered(Box<Entered>),
     /// Back to the Installation that is open already.
     Back,
+    /// The address was forgotten, or the session there is over. What is kept for whoever
+    /// was in goes too.
+    Forget(Address),
+}
+
+#[derive(Clone, Copy)]
+enum Ending {
+    SignedOut(Why),
+    Outdated(Outdated),
+}
+
+impl Ending {
+    /// And whether it is trouble, or what the member just asked for.
+    fn words(self) -> (Word, bool) {
+        match self {
+            Self::SignedOut(why) => because(why),
+            Self::Outdated(which) => (outdated(which).1, true),
+        }
+    }
 }
 
 pub struct Entered {
@@ -173,8 +192,8 @@ pub struct Entry {
     keep: Arc<Keep>,
     saved: Installations,
     current: Option<Current>,
-    /// Sessions that ended while the member was busy elsewhere, until they have been told.
-    ended: HashMap<Address, Why>,
+    /// What ended while the member was busy elsewhere, until they have been told.
+    ended: HashMap<Address, Ending>,
     page: Page,
     going: Option<Going>,
     running: Option<Running>,
@@ -283,7 +302,7 @@ impl Entry {
         // One at a time: the next is told when Home is shown again.
         let ended = self.ended.keys().next().cloned();
         let why = ended.and_then(|address| self.ended.remove(&address));
-        self.said = why.map(because);
+        self.said = why.map(Ending::words);
         self.show(Page::Home, window, cx);
     }
 
@@ -302,14 +321,25 @@ impl Entry {
             self.said = Some(because(why));
             return;
         }
+        self.ended_meanwhile(address, Ending::SignedOut(why), window, cx);
+    }
+
+    /// It takes nothing from a member who is looking around here.
+    fn ended_meanwhile(
+        &mut self,
+        address: Address,
+        ending: Ending,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if matches!(self.page, Page::Home) {
-            self.said = Some(because(why));
+            self.said = Some(ending.words());
             if self.first.is_focused(window) {
                 // It was on the way back, which is gone.
                 self.focus_first(window, cx);
             }
         } else {
-            self.ended.insert(address, why);
+            self.ended.insert(address, ending);
         }
         cx.notify();
     }
@@ -325,8 +355,7 @@ impl Entry {
     ) {
         self.current = None;
         if looking_around {
-            // It says so again when the member opens it.
-            return cx.notify();
+            return self.ended_meanwhile(address, Ending::Outdated(which), window, cx);
         }
         self.running = None;
         self.said = None;
@@ -441,7 +470,10 @@ impl Entry {
                 let trouble = Trouble::of(&error);
                 log::info!("the installation did not open: {trouble}");
                 let page = match trouble {
-                    Trouble::Outdated(which) => Page::Outdated(which),
+                    Trouble::Outdated(which) => {
+                        self.ended.remove(&going.address);
+                        Page::Outdated(which)
+                    }
                     _ => Page::Unreachable,
                 };
                 return self.show(page, window, cx);
@@ -464,6 +496,13 @@ impl Entry {
                 codes,
             } => {
                 let ended = self.ended.remove(session.address());
+                if why.is_some() {
+                    cx.emit(Outcome::Forget(session.address().clone()));
+                }
+                let ended = match ended {
+                    Some(Ending::SignedOut(why)) => Some(why),
+                    _ => None,
+                };
                 if let Some(why) = why.or(ended) {
                     self.said = Some(because(why));
                 }
@@ -758,7 +797,9 @@ impl Entry {
             typed: None,
             act: std::rc::Rc::new(move |window, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    this.change(|saved| saved.forget(&address), cx);
+                    if this.change(|saved| saved.forget(&address), cx) {
+                        cx.emit(Outcome::Forget(address.clone()));
+                    }
                     // The row that had the focus is gone.
                     this.focus_first(window, cx);
                 });
@@ -1412,4 +1453,4 @@ fn heading_of(title: SharedString, level: usize, cx: &App) -> impl IntoElement +
 
 // They read what GPUI records only with debug assertions.
 #[cfg(all(test, debug_assertions))]
-mod tests;
+pub mod tests;

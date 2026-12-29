@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     people::PublicUser,
-    rooms::{CategorySummary, RoomSummary},
+    rooms::{CategorySummary, JoinedServer, RoomSummary},
 };
 
 /// Read before anything else, and by itself: the rest may have changed.
@@ -53,6 +53,13 @@ pub enum HealthStatus {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CurrentUserResponse {
     pub user: PublicUser,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct JoinedServersResponse {
+    /// In the order the rail shows them.
+    pub servers: Vec<JoinedServer>,
 }
 
 #[derive(Deserialize)]
@@ -202,7 +209,8 @@ routes! {
     "GET" "/api/me" => GetMe(()) -> CurrentUserResponse,
     "POST" "/api/session/confirm" => ConfirmSession(()) -> (),
     "POST" "/api/logout" => SignOut(()) -> (),
-    "GET" "/api/rooms" => GetRooms(()) -> RoomsResponse,
+    "GET" "/api/servers" => GetServers(()) -> JoinedServersResponse,
+    "GET" "/api/servers/:id/rooms" => GetServerRooms(()) -> RoomsResponse,
     "GET" "/api/rtc/config" => GetRtcConfig(()) -> RtcConfigResponse,
     "POST" "/api/devices/links/claim" => ClaimLink(LinkCode) -> DeviceLinkClaim,
     "POST" "/api/devices/links/collect" => CollectLink(ClaimToken) -> DeviceSignInOutcome,

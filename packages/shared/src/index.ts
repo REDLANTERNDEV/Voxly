@@ -2474,6 +2474,17 @@ export interface RoomsResponse {
   uncategorizedPosition: number;
 }
 
+/** What the desktop app reads of a Server the Account is a member of. */
+export interface JoinedServer {
+  id: string;
+  name: string;
+}
+
+/** In the order the rail shows them. */
+export interface JoinedServersResponse {
+  servers: JoinedServer[];
+}
+
 export interface RtcIceServer {
   urls: string | string[];
   username?: string;
@@ -2516,7 +2527,8 @@ export interface DesktopRequests {
   /** Says that the cookie of a rotated session arrived (ADR-0033). */
   "POST /api/session/confirm": { answer: undefined };
   "POST /api/logout": { answer: undefined };
-  "GET /api/rooms": { answer: RoomsResponse };
+  "GET /api/servers": { answer: JoinedServersResponse };
+  "GET /api/servers/:id/rooms": { answer: RoomsResponse };
   "GET /api/rtc/config": { answer: RtcConfigResponse };
   "POST /api/devices/links/claim": { body: { code: string }; answer: DeviceLinkClaim };
   "POST /api/devices/links/collect": { body: { claimToken: string }; answer: DeviceSignInOutcome };

@@ -27,7 +27,7 @@ use tokio_tungstenite::{
         handshake::server::{ErrorResponse, Request as Handshake, Response},
     },
 };
-use voxly_client::{address::Address, keep::Keep, session::Session};
+use voxly_client::{ClientEvent, address::Address, health::Socket, keep::Keep, session::Session};
 use voxly_platform::locker::Locker;
 
 pub struct Folder(PathBuf);
@@ -197,6 +197,49 @@ pub struct Request {
     pub head: String,
 }
 
+/// One Server's channels, as the server would show them to this member.
+#[derive(Default)]
+struct World {
+    /// ID, name and `RoomsResponse`, in the order of the rail.
+    servers: Vec<(String, String, Value)>,
+    /// `VoiceSnapshot` by channel.
+    voice: BTreeMap<String, Value>,
+}
+
+/// A channel anyone may enter, with the ID `id` and the name `id` in capitals.
+pub fn room(server: &str, id: &str, kind: &str, position: i64) -> Value {
+    json!({
+        "id": id, "serverId": server, "name": id.to_uppercase(), "kind": kind,
+        "position": position, "categoryId": null, "isAfk": false, "isPrivate": false,
+        "listed": false, "canEnter": true,
+    })
+}
+
+/// The same, with some of it changed.
+pub fn with(mut room: Value, changes: Value) -> Value {
+    for (name, value) in changes.as_object().unwrap() {
+        room[name] = value.clone();
+    }
+    room
+}
+
+pub fn channels(rooms: &[Value], categories: &[Value]) -> Value {
+    json!({ "rooms": rooms, "categories": categories, "uncategorizedPosition": 0 })
+}
+
+/// Somebody in a voice channel, with a live microphone.
+pub fn in_voice(user: &str) -> Value {
+    json!({
+        "user": { "userId": user, "nickname": user.to_uppercase(), "role": "member" },
+        "media": { "mic": true, "camera": false, "screen": false, "deafened": false, "speaking": false },
+        "moderation": { "muted": false, "deafened": false },
+    })
+}
+
+pub fn is_lost(event: &ClientEvent) -> bool {
+    matches!(event, ClientEvent::Connection(now) if now.socket == Socket::Lost)
+}
+
 /// What the server does with the next request for a route instead of answering it.
 pub enum Instead {
     /// Acts on it, and then the answer gets lost.
@@ -214,7 +257,14 @@ pub struct Server {
     asked: Arc<Mutex<Vec<Request>>>,
     instead: Arc<Mutex<VecDeque<(String, Instead)>>>,
     turnstile: Arc<Mutex<bool>>,
+    contract: Arc<Mutex<u32>>,
+    join_refusal: Arc<Mutex<Option<&'static str>>>,
     outcome: Arc<Mutex<&'static str>>,
+    world: Arc<Mutex<World>>,
+    /// Asks for a sign of life are left without an answer.
+    silent: Arc<Mutex<bool>>,
+    /// What clients sent over their sockets, by name and argument.
+    heard: Arc<Mutex<Vec<(String, Value)>>>,
     /// What every open socket is sent. Nothing at all closes it.
     sockets: broadcast::Sender<Option<String>>,
 }
@@ -228,7 +278,12 @@ impl Server {
             asked: Arc::default(),
             instead: Arc::default(),
             turnstile: Arc::default(),
+            contract: Arc::new(Mutex::new(1)),
+            join_refusal: Arc::default(),
             outcome: Arc::new(Mutex::new("approved")),
+            world: Arc::default(),
+            silent: Arc::default(),
+            heard: Arc::default(),
             sockets: broadcast::channel(16).0,
         };
         let this = server.clone();
@@ -262,8 +317,74 @@ impl Server {
         *self.turnstile.lock() = true;
     }
 
+    /// The contract version from now on.
+    pub fn state_version(&self, version: u32) {
+        *self.contract.lock() = version;
+    }
+
+    pub fn refuse_to_let_in(&self, why: &'static str) {
+        *self.join_refusal.lock() = Some(why);
+    }
+
     pub fn answer_claims(&self, status: &'static str) {
         *self.outcome.lock() = status;
+    }
+
+    /// Adds a Server or replaces what is in it, and tells nobody.
+    pub fn set_channels(&self, id: &str, name: &str, channels: Value) {
+        let servers = &mut self.world.lock().servers;
+        let new = (id.to_owned(), name.to_owned(), channels);
+        match servers.iter_mut().find(|server| server.0 == id) {
+            Some(server) => *server = new,
+            None => servers.push(new),
+        }
+    }
+
+    pub fn remove_server(&self, id: &str) {
+        self.world.lock().servers.retain(|server| server.0 != id);
+    }
+
+    /// Who is in a voice channel, for whoever asks from now on.
+    pub fn set_voice(&self, room: &str, members: &[Value], length: Option<u32>) -> Value {
+        let mut snapshot =
+            json!({ "roomId": room, "viewerInVoiceRoom": false, "members": members });
+        if let Some(length) = length {
+            snapshot["callLengthMs"] = length.into();
+        }
+        self.world
+            .lock()
+            .voice
+            .insert(room.into(), snapshot.clone());
+        snapshot
+    }
+
+    pub fn fall_silent(&self, silent: bool) {
+        *self.silent.lock() = silent;
+    }
+
+    pub fn times_heard(&self, event: &str) -> usize {
+        let heard = self.heard.lock();
+        heard.iter().filter(|(name, _)| name == event).count()
+    }
+
+    /// The answer to an event that wants one.
+    fn acknowledge(&self, name: &str, argument: &Value) -> Option<Value> {
+        let accepted = json!([{ "ok": true, "state": in_voice("u") }]);
+        match name {
+            "connection:probe" => (!*self.silent.lock()).then(|| json!([])),
+            "voice:snapshot" => {
+                let room = argument.as_str().unwrap();
+                let nobody = json!({ "roomId": room, "viewerInVoiceRoom": false, "members": [] });
+                let known = self.world.lock().voice.get(room).cloned();
+                Some(json!([known.unwrap_or(nobody)]))
+            }
+            "voice:join" => Some(match *self.join_refusal.lock() {
+                Some(why) => json!([{ "ok": false, "error": why }]),
+                None => accepted,
+            }),
+            "voice:setMediaState" => Some(accepted),
+            _ => None,
+        }
     }
 
     /// To every open socket.
@@ -360,6 +481,18 @@ impl Server {
         loop {
             tokio::select! {
                 message = socket.next() => match message {
+                    Some(Ok(Message::Text(text))) => {
+                        let Some(event) = text.strip_prefix("42") else { continue };
+                        let digits = event.bytes().take_while(u8::is_ascii_digit).count();
+                        let (id, event) = event.split_at(digits);
+                        let event: Value = serde_json::from_str(event).unwrap();
+                        let name = event[0].as_str().unwrap().to_owned();
+                        let answer = self.acknowledge(&name, &event[1]);
+                        self.heard.lock().push((name, event[1].clone()));
+                        if let Some(answer) = answer.filter(|_| !id.is_empty()) {
+                            let _ = socket.send(Message::text(format!("43{id}{answer}"))).await;
+                        }
+                    }
                     Some(Ok(_)) => {}
                     _ => return,
                 },
@@ -376,7 +509,8 @@ impl Server {
         let Ok(read) = stream.peek(&mut seen).await else {
             return;
         };
-        if seen[..read].starts_with(b"GET /socket.io/") && self.instead.lock().is_empty() {
+        let other = |(route, _): &(String, _)| !route.starts_with("GET /socket.io/");
+        if seen[..read].starts_with(b"GET /socket.io/") && self.instead.lock().iter().all(other) {
             return self.socket(stream).await;
         }
         let mut request = Vec::new();
@@ -442,8 +576,14 @@ impl Server {
             "GET /api/health" => http(200, "", &json!({ "status": "ok" })),
             "GET /api/config" => {
                 let key = self.turnstile.lock().then(|| json!({ "siteKey": "k" }));
-                http(200, "", &json!({ "contractVersion": 1, "turnstile": key }))
+                let version = *self.contract.lock();
+                http(
+                    200,
+                    "",
+                    &json!({ "contractVersion": version, "turnstile": key }),
+                )
             }
+            "GET /api/rtc/config" => http(200, "", &json!({ "iceServers": [] })),
             "POST /api/devices/links/claim" if *self.turnstile.lock() => {
                 http(403, "", &json!({ "error": "turnstile_failed" }))
             }
@@ -484,20 +624,32 @@ impl Server {
                 });
                 http(204, &gone.collect::<String>(), &Value::Null)
             }
-            "GET /api/me" | "POST /api/session/confirm" | "GET /api/rooms" => {
-                match rules.authenticate(cookies) {
-                    Ok(headers) if route == "GET /api/me" => {
-                        http(200, &headers, &json!({ "user": user }))
-                    }
-                    Ok(headers) if route == "GET /api/rooms" => http(
-                        200,
-                        &headers,
-                        &json!({ "rooms": [], "categories": [], "uncategorizedPosition": 0 }),
-                    ),
-                    Ok(headers) => http(204, &headers, &Value::Null),
-                    Err(code) => http(401, "", &json!({ "error": code })),
+            "GET /api/me" | "POST /api/session/confirm" => match rules.authenticate(cookies) {
+                Ok(headers) if route == "GET /api/me" => {
+                    http(200, &headers, &json!({ "user": user }))
                 }
-            }
+                Ok(headers) => http(204, &headers, &Value::Null),
+                Err(code) => http(401, "", &json!({ "error": code })),
+            },
+            _ if route.starts_with("GET /api/servers") => match rules.authenticate(cookies) {
+                Ok(headers) => {
+                    let servers = &self.world.lock().servers;
+                    if route == "GET /api/servers" {
+                        let known = servers.iter();
+                        let known = known.map(|(id, name, _)| json!({ "id": id, "name": name }));
+                        let known: Vec<_> = known.collect();
+                        return http(200, &headers, &json!({ "servers": known }));
+                    }
+                    let asked = servers
+                        .iter()
+                        .find(|(id, ..)| route == format!("GET /api/servers/{id}/rooms"));
+                    match asked {
+                        Some((_, _, channels)) => http(200, &headers, channels),
+                        None => http(403, &headers, &json!({ "error": "server_forbidden" })),
+                    }
+                }
+                Err(code) => http(401, "", &json!({ "error": code })),
+            },
             other => panic!("nobody should ask for {other}"),
         }
     }

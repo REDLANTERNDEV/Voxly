@@ -16,25 +16,20 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { freePort, healthy, root, serve } from "./server.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const folder = await mkdtemp(join(tmpdir(), "voxly-native-session-"));
 const file = join(folder, "lab.sqlite");
 const secret = randomBytes(32).toString("hex");
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
 
 async function listen(server) {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return server.address().port;
 }
-
-const probe = createServer();
-const port = await listen(probe);
-await new Promise((done) => probe.close(done));
-const base = `http://127.0.0.1:${port}`;
 
 let server;
 async function start(more = {}) {
@@ -42,36 +37,8 @@ async function start(more = {}) {
     server.kill();
     await once(server, "exit");
   }
-  server = spawn(process.execPath, ["apps/server/dist/src/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      DATABASE_PATH: file,
-      VOXLY_PUBLIC_URL: base,
-      WEB_DIST_PATH: join(root, "apps/web/dist"),
-      VOXLY_LOG: "false",
-      COOKIE_SECURE: "false",
-      ENABLE_HTTP_OWNER_BOOTSTRAP: "true",
-      OWNER_BOOTSTRAP_TOKEN: secret,
-      TURN_REALM: "",
-      TURN_STATIC_AUTH_SECRET: "",
-      ...more
-    },
-    stdio: "ignore"
-  });
-  for (let tries = 0; tries < 100; tries++) {
-    if (
-      await fetch(`${base}/api/health`).then(
-        (answer) => answer.ok,
-        () => false
-      )
-    )
-      return;
-    await wait(100);
-  }
-  throw new Error("The server did not start");
+  server = serve({ port, base, file, secret, more });
+  await healthy(base);
 }
 
 /** The member's browser, already signed in. */

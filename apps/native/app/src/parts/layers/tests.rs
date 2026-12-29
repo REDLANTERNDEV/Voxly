@@ -5,12 +5,13 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui::{
     Bounds, Entity, Keystroke, Modifiers, MouseButton, OperatingSystem, Pixels, PlatformInfo,
-    PlatformTarget, Point, Size, Task, TestAppContext, VisualTestContext, div, point, px, size,
+    PlatformTarget, Point, Task, TestAppContext, VisualTestContext, div, point, px, size,
 };
 use serde_json::Value;
 
 use super::*;
 use crate::{
+    app::SMALLEST,
     listen_to_keys,
     parts::{
         buttons::{Button, Tone},
@@ -22,8 +23,6 @@ use crate::{
     settings::{self, look},
     web::words,
 };
-
-const SMALLEST: Size<Pixels> = size(px(860.), px(560.));
 
 fn plain(text: &'static str) -> settings::Said {
     settings::Said::from(move |_: &App| text.into())

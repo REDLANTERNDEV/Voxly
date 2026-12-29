@@ -84,7 +84,8 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(860.), px(560.))),
+            // Any narrower and the web client would have its layout for phones.
+            window_min_size: Some(app::SMALLEST),
             titlebar: Some(TitlebarOptions {
                 title: Some(identity::NAME.into()),
                 ..Default::default()

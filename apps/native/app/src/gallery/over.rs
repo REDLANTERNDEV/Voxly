@@ -12,7 +12,7 @@ use crate::{
         buttons::{Button, IconButton, Tone},
         dialogs::{Question, Rename, Titled},
         field::{Field, Kind},
-        layers::{self, Layer},
+        layers::{self, Layer, Weight},
         menu::{Item, Menu, Row},
         place::Place,
         unsaved::{Saving, Unsaved, UnsavedBar},
@@ -171,6 +171,15 @@ impl Over {
                         let text = cx.new(|_| Text(words::SERVER_DELETE_COPY));
                         Titled::dialog("music", words::MUSIC_TITLE, text, cx).open(window, cx);
                     }),
+                    opener(
+                        "blocking",
+                        words::CONNECTION_RECONNECTING,
+                        |_, window, cx| {
+                            let (key, title) = ("blocking", words::CONNECTION_RECONNECTING);
+                            let text = cx.new(|_| Text(words::SERVER_DELETE_COPY));
+                            Layer::dialog(key, title, Weight::Blocking, text, cx).open(window, cx);
+                        },
+                    ),
                 ],
             ),
             row(look, "unsaved", bars),

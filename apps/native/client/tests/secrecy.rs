@@ -8,13 +8,18 @@ use std::{io::Write, sync::Arc, time::Duration};
 use log::LevelFilter;
 use parking_lot::Mutex;
 use serde_json::json;
-use support::{Folder, Instead, Server, http};
+use support::{Folder, Instead, Server, channels, http, in_voice, is_lost, room};
 use tokio::sync::mpsc;
 use voxly_client::{
     Client, ClientEvent,
     keep::Keep,
+    known::Channels,
     session::{Claim, Opened, Session, Standing},
     start_log,
+};
+use voxly_contract::{
+    requests::{GetServers, RoomsResponse},
+    rooms::{CategorySummary, JoinedServer, RoomSummary},
 };
 use voxly_media::audio::Devices;
 
@@ -31,6 +36,14 @@ macro_rules! says_nothing {
 }
 
 says_nothing!(Session, Claim, Opened, Standing, Keep);
+// The member may lose sight of a channel, and the log stays.
+says_nothing!(
+    RoomSummary,
+    CategorySummary,
+    JoinedServer,
+    Channels,
+    RoomsResponse
+);
 
 #[derive(Clone, Default)]
 struct Written(Arc<Mutex<Vec<u8>>>);
@@ -68,10 +81,28 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     log::trace!("the log is at its loudest");
 
     let (server, folder) = (Server::start().await, Folder::new());
+    let hall = json!({ "id": "hall", "serverId": "a", "name": "The hall", "position": 1 });
+    let secret = [
+        room("a", "vault", "voice", 0),
+        room("a", "diary", "text", 1),
+    ];
+    server.set_channels("a", "Hideout", channels(&secret, &[hall]));
+    server.set_voice("vault", &[in_voice("mallory")], Some(1000));
     let session = server.sign_in(folder.keep()).await;
     let user = session.me().await.unwrap();
     let (_commands, mut events) = Client::start(session.clone(), user, Devices::Synthetic);
-    until(&mut events, |event| matches!(event, ClientEvent::Rooms(_))).await;
+    until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
+    // The channels are hidden from the member, one of them by being deleted.
+    server.set_channels("a", "Hideout", channels(&[], &[]));
+    let deleted = json!({ "serverId": "a", "deletedRoomId": "vault" });
+    server.send("server:roomsChanged", deleted);
+    let is_empty = |event: &ClientEvent| matches!(event, ClientEvent::Channels { channels, .. } if channels.categories.is_empty());
+    until(&mut events, is_empty).await;
+    server.send("voice:snapshot", json!({ "roomId": "vault", "members": 3 }));
+    server.send(
+        "server:accessRevoked",
+        json!({ "serverId": "a", "reason": "kicked" }),
+    );
     server.pass(15.0);
     session.me().await.unwrap();
     let kept = std::fs::read(&folder.files()[0]).unwrap();
@@ -85,19 +116,19 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     server.pass(15.0);
     session.me().await.unwrap();
     std::fs::remove_dir(&in_the_way).unwrap();
-    for route in ["GET /api/me", "GET /api/rooms"] {
+    for route in ["GET /api/me", "GET /api/servers"] {
         server.instead(route, Instead::Lose);
         server.instead(
             route,
             Instead::Say("HTTP/1.1 200 OK\r\n\r\n{\"user\":3".into()),
         );
     }
-    let _ = session.voice_rooms().await;
-    let _ = session.voice_rooms().await;
+    let _ = session.ask::<GetServers>(&()).await;
+    let _ = session.ask::<GetServers>(&()).await;
     let _ = session.me().await;
     let _ = session.me().await;
     server.close_sockets();
-    until(&mut events, |event| matches!(event, ClientEvent::Rooms(_))).await;
+    until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
     server.revoke();
     server.close_sockets();
     until(&mut events, |event| {
@@ -108,6 +139,10 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     let mut secrets = server.tokens();
     assert!(secrets.len() >= 3);
     let more = ["ABCD-EFGH", "claim-token", "voxly_session", "Deniz"];
+    let names = [
+        "vault", "VAULT", "diary", "DIARY", "hall", "Hideout", "mallory", "MALLORY",
+    ];
+    secrets.extend(names.map(String::from));
     secrets.extend(more.map(String::from));
     secrets.push(server.address.replace("http://", ""));
     let written = written.0.lock().clone();
@@ -132,14 +167,14 @@ async fn a_server_that_points_elsewhere_is_not_followed() {
         let headers = format!("Location: {}{path}\r\n", elsewhere.address);
         Instead::Say(http(307, &headers, &json!({})))
     };
-    let requests = ["/api/me", "/api/config", "/api/rooms", "/api/health"];
+    let requests = ["/api/me", "/api/config", "/api/servers", "/api/health"];
     for path in requests {
         server.instead(&format!("GET {path}"), to(path));
     }
     server.instead("POST /api/logout", to("/api/logout"));
     assert!(session.me().await.is_err());
     assert!(session.claim("ABCD-EFGH").await.is_err());
-    assert!(session.voice_rooms().await.is_err());
+    assert!(session.ask::<GetServers>(&()).await.is_err());
     assert!(session.sign_out().await.is_err());
     assert!(Session::open(server.at(), Keep::nowhere()).await.is_err());
 
@@ -147,7 +182,7 @@ async fn a_server_that_points_elsewhere_is_not_followed() {
     let socket = "GET /socket.io/?EIO=4&transport=websocket";
     server.instead(socket, to("/socket.io/"));
     let (_commands, mut events) = Client::start(session, user, Devices::Synthetic);
-    until(&mut events, |event| matches!(event, ClientEvent::Offline)).await;
+    until(&mut events, is_lost).await;
     assert_eq!(server.times_asked(socket), 1);
     assert!(elsewhere.heads().is_empty());
     // And every request that was made named its own origin.
