@@ -30,3 +30,10 @@ voxly-platform = { path = "../platform" }
 
 [dev-dependencies]
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+# For the mock server, which the client's tests share.
+futures-util = "0.3"
+parking_lot = "0.12"
+sha2 = "0.11"
+tokio = { version = "1", features = ["net", "macros"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+uuid = { version = "1", features = ["v4"] }

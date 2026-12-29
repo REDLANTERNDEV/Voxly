@@ -1,23 +1,37 @@
 //! What Voxly asks of the operating system. Windows code stays behind this crate, so
 //! macOS and Linux can follow.
 
+use std::path::PathBuf;
+
 pub mod appearance;
 pub mod capture;
+pub mod files;
 pub mod identity;
 pub mod links;
+pub mod locker;
 
 /// The languages the member chose for their computer, such as `tr-TR`, the preferred first.
 pub fn languages() -> Vec<String> {
     sys_locale::get_locales().collect()
 }
 
-/// Where this program keeps its own files for the member. It may not exist yet.
-pub fn data_folder() -> Option<std::path::PathBuf> {
+/// Where this program keeps the member's choices. A Windows domain may carry them to
+/// the member's other computers. It may not exist yet.
+pub fn data_folder() -> Option<PathBuf> {
+    folder("APPDATA")
+}
+
+/// Where this program keeps what belongs to this computer alone. It may not exist yet.
+pub fn local_folder() -> Option<PathBuf> {
+    folder("LOCALAPPDATA")
+}
+
+fn folder(on_windows: &str) -> Option<PathBuf> {
     let variable = |name| std::env::var_os(name).filter(|value| !value.is_empty());
     let base = if cfg!(windows) {
-        variable("APPDATA")?.into()
+        variable(on_windows)?.into()
     } else {
-        let home = std::path::PathBuf::from(variable("HOME")?);
+        let home = PathBuf::from(variable("HOME")?);
         if cfg!(target_os = "macos") {
             home.join("Library/Application Support")
         } else {

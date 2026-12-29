@@ -17,7 +17,7 @@ use voxly_contract::{
         self, AskVoiceSnapshot, JoinVoice, LeaveVoice, RtcSignalSent, SendRtcSignal, ServerEvent,
         SetMediaState, SetVisualSubscriptions, VoiceSetMedia, VoiceSetVisualSubscriptions,
     },
-    people::PublicUser,
+    people::{AccountDeletedReason, PublicUser},
     requests::{GetRtcConfig, RtcIceServer},
     rooms::RoomSummary,
     signal::{MediaKind, PeerSignal, should_initiate_peer_connection},
@@ -44,7 +44,7 @@ use voxly_platform::capture::Source;
 
 use crate::{
     realtime::{Realtime, RealtimeEvent},
-    session::Session,
+    session::{self, Session, Standing, Why},
 };
 
 const SPEAKING_LEVEL: f32 = 0.012;
@@ -74,6 +74,7 @@ pub enum ClientCommand {
         sound: bool,
     },
     StopSharing,
+    SignOut,
     Stats(oneshot::Sender<Vec<PeerStats>>),
 }
 
@@ -112,7 +113,10 @@ pub enum ClientEvent {
     Offline,
     /// This app and the server can no longer work together. The call is over.
     Outdated(Outdated),
-    SignedOut,
+    /// The session is over, here too. Nothing comes after this.
+    SignedOut(Why),
+    /// The server could not be asked, so the member is still signed in.
+    SignOutFailed,
     Problem(String),
 }
 
@@ -161,6 +165,10 @@ pub struct Client {
     /// From a lost socket until the channel is joined again. The server refuses
     /// signals in between, so each member's last request waits here.
     away: Option<HashMap<String, (u64, PeerSignal)>>,
+    /// Where the answer goes when the server is asked whether the session still stands.
+    standings: mpsc::UnboundedSender<Standing>,
+    asking: bool,
+    signed_out: Option<Why>,
 }
 
 impl Client {
@@ -175,6 +183,7 @@ impl Client {
         let (commands, queue) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
         let (reports, reported) = mpsc::unbounded_channel();
+        let (standings, answers) = mpsc::unbounded_channel();
         let (realtime, messages) = Realtime::connect(session.clone());
         let client = Self {
             session,
@@ -190,8 +199,11 @@ impl Client {
             call: None,
             recovery: None,
             away: None,
+            standings,
+            asking: false,
+            signed_out: None,
         };
-        tokio::spawn(client.run(queue, messages, reported));
+        tokio::spawn(client.run(queue, messages, reported, answers));
         (commands, incoming)
     }
 
@@ -200,6 +212,7 @@ impl Client {
         mut commands: mpsc::UnboundedReceiver<ClientCommand>,
         mut messages: mpsc::UnboundedReceiver<RealtimeEvent>,
         mut reports: mpsc::UnboundedReceiver<(String, u64, Report)>,
+        mut answers: mpsc::UnboundedReceiver<Standing>,
     ) {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -214,19 +227,44 @@ impl Client {
                     None => break,
                 },
                 Some((user, generation, report)) = reports.recv() => self.report(&user, generation, report),
+                Some(standing) = answers.recv() => {
+                    self.asking = false;
+                    if let Standing::Over(why) = standing {
+                        self.signed_out = Some(why);
+                    }
+                    Ok(())
+                }
                 () = tokio::time::sleep_until(self.recovery.unwrap_or_else(Instant::now).into()),
                     if self.recovery.is_some() => self.recover().await,
                 // Out of a call nothing wakes this task at all.
                 _ = tick.tick(), if self.call.is_some() => self.tick().await,
             };
             if let Err(error) = result {
-                let text = self.session.without_address(&format!("{error:#}"));
-                self.tell(ClientEvent::Problem(text));
+                if session::refused(&error).is_some() {
+                    self.ask_standing();
+                } else {
+                    let text = self.session.without_address(&format!("{error:#}"));
+                    self.tell(ClientEvent::Problem(text));
+                }
+            }
+            if self.signed_out.is_some() {
+                break;
             }
         }
         self.leave(None);
+        if let Some(why) = self.signed_out {
+            self.tell(ClientEvent::SignedOut(why));
+        }
         // Give the leave a moment to go out before the socket goes with this task.
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    /// Beside everything else: a lost connection has to come back meanwhile.
+    fn ask_standing(&mut self) {
+        if !std::mem::replace(&mut self.asking, true) {
+            let (session, answer) = (self.session.clone(), self.standings.clone());
+            tokio::spawn(async move { answer.send(session.standing().await) });
+        }
     }
 
     fn tell(&self, event: ClientEvent) {
@@ -298,6 +336,21 @@ impl Client {
                 Ok(())
             }
             ClientCommand::StopSharing => self.stop_sharing().await,
+            ClientCommand::SignOut => {
+                // The call goes on until the server has answered.
+                let session = self.session.clone();
+                let (answer, events) = (self.standings.clone(), self.events.clone());
+                tokio::spawn(async move {
+                    if let Err(error) = session.sign_out().await {
+                        let text = session.without_address(&format!("{error:#}"));
+                        log::info!("signing out did not reach the server: {text}");
+                        let _ = events.send(ClientEvent::SignOutFailed);
+                    } else {
+                        let _ = answer.send(Standing::Over(Why::ByMember));
+                    }
+                });
+                Ok(())
+            }
             ClientCommand::Stats(answer) => {
                 let _ = answer.send(self.stats().await);
                 Ok(())
@@ -724,11 +777,7 @@ impl Client {
                 self.recovery = None;
                 self.away.get_or_insert_default();
                 self.tell(ClientEvent::Offline);
-            }
-            RealtimeEvent::Refused(reason) => {
-                log::info!("the server refused this session: {reason}");
-                self.leave(None);
-                self.tell(ClientEvent::SignedOut);
+                self.ask_standing();
             }
             RealtimeEvent::Message(name, arguments) => {
                 let payload = arguments.into_iter().next().unwrap_or_default();
@@ -747,6 +796,16 @@ impl Client {
         let in_call = |room: &str| self.call.as_ref().is_some_and(|call| call.room == room);
         match event {
             ServerEvent::VoiceSnapshot(snapshot) => self.snapshot(snapshot).await?,
+            // The server ends the connection next, and would then only say "refused".
+            ServerEvent::AccountDeleted(deleted) => {
+                let why = match deleted.reason {
+                    AccountDeletedReason::RequestApproved => Why::DeletionApproved,
+                    AccountDeletedReason::OwnerInitiated => Why::DeletedByOwner,
+                    AccountDeletedReason::Unknown(_) => Why::Revoked,
+                };
+                self.session.end(why);
+                self.signed_out = Some(why);
+            }
             ServerEvent::VoiceForceLeave(left) if in_call(&left.room_id) => {
                 self.leave(Some(left.reason.to_string()));
             }

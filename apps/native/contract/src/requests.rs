@@ -16,6 +16,37 @@ use crate::{
 pub struct ContractStatement {
     /// Not stated by an Installation older than the first desktop app that asks.
     pub contract_version: Option<u32>,
+    /// Set when some steps ask for Turnstile, which runs in browsers only. A shape this
+    /// app does not know counts as unset, so that it never hides the version above.
+    #[serde(default, deserialize_with = "if_known")]
+    pub turnstile: Option<Turnstile>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Turnstile {
+    pub site_key: String,
+}
+
+fn if_known<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Turnstile>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct HealthResponse {
+    pub status: HealthStatus,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum HealthStatus {
+    Ok,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +143,12 @@ pub struct AuthorizationSecret {
     pub secret: String,
 }
 
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Cancelled {
+    pub ok: bool,
+}
+
 /// The session itself arrives as a cookie.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -160,13 +197,35 @@ macro_rules! routes {
 }
 
 routes! {
+    "GET" "/api/health" => GetHealth(()) -> HealthResponse,
     "GET" "/api/config" => GetConfig(()) -> ContractStatement,
     "GET" "/api/me" => GetMe(()) -> CurrentUserResponse,
     "POST" "/api/session/confirm" => ConfirmSession(()) -> (),
+    "POST" "/api/logout" => SignOut(()) -> (),
     "GET" "/api/rooms" => GetRooms(()) -> RoomsResponse,
     "GET" "/api/rtc/config" => GetRtcConfig(()) -> RtcConfigResponse,
     "POST" "/api/devices/links/claim" => ClaimLink(LinkCode) -> DeviceLinkClaim,
     "POST" "/api/devices/links/collect" => CollectLink(ClaimToken) -> DeviceSignInOutcome,
     "POST" "/api/devices/desktop-authorizations" => RequestAuthorization(LaunchId) -> DesktopAuthorization,
     "POST" "/api/devices/desktop-authorizations/:id/collect" => CollectAuthorization(AuthorizationSecret) -> DeviceSignInOutcome,
+    "POST" "/api/devices/desktop-authorizations/:id/cancel" => CancelAuthorization(AuthorizationSecret) -> Cancelled,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_shape_of_turnstile_does_not_hide_the_version() {
+        let read = |text| serde_json::from_str::<ContractStatement>(text).unwrap();
+        let changed = read(r#"{ "contractVersion": 9, "turnstile": ["one", "two"] }"#);
+        assert_eq!(changed.contract_version, Some(9));
+        assert!(changed.turnstile.is_none());
+        assert!(
+            read(r#"{ "turnstile": { "siteKey": "k", "more": 1 } }"#)
+                .turnstile
+                .is_some()
+        );
+        assert!(read(r#"{ "turnstile": null }"#).turnstile.is_none());
+    }
 }

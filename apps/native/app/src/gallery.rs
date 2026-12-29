@@ -230,6 +230,19 @@ impl Gallery {
             nothing,
         )
         .icon(icons::COPY);
+        // Too long for where it is.
+        let cut = Button::new(
+            look,
+            "cut",
+            word(words::DESKTOP_SETTINGS_STARTUP),
+            Tone::Ghost,
+            nothing,
+        );
+        let cut = div().w(px(150.)).child(cut);
+        let buttons = buttons
+            .chain([with_icon])
+            .map(IntoElement::into_any_element)
+            .chain([cut.into_any_element()]);
         let states = [
             ("plain", State::Plain, icons::GEAR),
             ("on", State::On, icons::MIC),
@@ -337,7 +350,7 @@ impl Gallery {
             },
         );
         vec![
-            row(look, "button", buttons.chain([with_icon])),
+            row(look, "button", buttons),
             row(look, "icon button", icon_buttons(false)),
             row(look, "in the dock", icon_buttons(true)),
             row(look, "switch, checkbox", toggles),

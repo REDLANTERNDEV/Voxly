@@ -3,20 +3,19 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Div, Entity, FontWeight, ObjectFit, RenderImage, Role,
-    SharedString, Task, Window, div, img, prelude::*, px, relative,
+    AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, ObjectFit,
+    RenderImage, Role, SharedString, Task, Window, div, img, prelude::*, px, relative,
 };
 use tokio::{
     runtime::Handle,
     sync::{mpsc, oneshot},
-    task::AbortHandle,
 };
-use voxly_client::{Client, ClientCommand, ClientEvent, session::Session};
+use voxly_client::{
+    Client, ClientCommand, ClientEvent, address::Address, installations::Installations, keep::Keep,
+};
 use voxly_contract::{
-    people::PublicUser,
     rooms::RoomSummary,
     signal::MediaKind,
-    version::Outdated,
     voice::{VoiceMediaState, VoiceMemberState, VoiceModerationState},
 };
 use voxly_media::{
@@ -24,24 +23,22 @@ use voxly_media::{
     stats::PeerStats,
     video::{Shown, Watching, preview},
 };
-use voxly_platform::{
-    capture::{self, Source, SourceKind},
-    links::Listening,
-};
+use voxly_platform::capture::{self, Source, SourceKind};
 
 use crate::{
+    entry::{Current, Entered, Entry, Outcome, said},
     lab,
     look::{Colour, Icon, Look},
     parts::{
-        buttons::{Button, IconButton, Segments, State, Tone},
-        field::{Field, Kind, Submitted},
+        buttons::{Button, IconButton, State, Tone},
+        dialogs::Question,
         layers, marks,
         people::{Avatar, Whose},
         switches::Toggle,
     },
-    settings::{self, Choices, Theme, fonts, look, say},
+    settings::{self, Said, fonts, look, say},
     web::{icons, look::SCENE, words},
-    words::{self as own, Language, Word, fill, outdated},
+    words::{self as own, Word, fill},
 };
 
 type Viewed = (String, MediaKind);
@@ -56,31 +53,52 @@ struct Choice {
     picture: Option<Arc<RenderImage>>,
 }
 
-enum Page {
-    SignIn(Step),
-    /// This app and the Installation cannot work together.
-    Outdated(Outdated),
-    Rooms,
+/// The question before it.
+const SIGN_OUT: &str = "sign-out-question";
+
+/// Where the window goes first, and what this computer remembers.
+pub struct Start {
+    pub address: Option<String>,
+    /// A `voxly:` link that started the program.
+    pub link: Option<String>,
+    pub keep: Arc<Keep>,
+    pub saved: Installations,
 }
 
-enum Step {
-    Form,
-    Checking,
-    /// The browser was opened, and has not opened this program back yet.
-    Browser,
-    /// The number both sides show.
-    Compare(String),
+impl Start {
+    /// A script neither finds nor leaves anything on this computer.
+    pub fn new(lab: bool) -> Self {
+        let (keep, saved) = if lab {
+            (Keep::nowhere(), Installations::default())
+        } else {
+            let folder = voxly_platform::data_folder();
+            let file = folder.map(|folder| folder.join("installations.json"));
+            (Keep::here(), Installations::read(file))
+        };
+        Self {
+            address: None,
+            link: None,
+            keep,
+            saved,
+        }
+    }
 }
 
 pub struct Voxly {
     runtime: Handle,
     devices: Devices,
-    address: Entity<Field>,
-    code: Entity<Field>,
-    page: Page,
-    signing: Option<AbortHandle>,
+    entry: Entity<Entry>,
+    /// The entry is shown. The call goes on meanwhile.
+    looking_around: bool,
+    home: FocusHandle,
+    /// The Installation that is open.
+    open: Option<Address>,
     own: String,
+    /// The member's own nickname. A browser may have been signed in as somebody else than
+    /// they thought, so the window says who it is.
+    nickname: SharedString,
     commands: Option<mpsc::UnboundedSender<ClientCommand>>,
+    hearing: Option<Task<()>>,
     rooms: Vec<RoomSummary>,
     members: HashMap<String, Vec<VoiceMemberState>>,
     joined: Option<String>,
@@ -93,7 +111,10 @@ pub struct Voxly {
     picker: Option<Vec<Choice>>,
     scan: Option<Task<()>>,
     stats: Option<Vec<PeerStats>>,
-    problem: Option<SharedString>,
+    /// What went wrong, or else what happened.
+    said: Option<(Said, bool)>,
+    /// The server has been asked to, and has not answered.
+    signing_out: bool,
     /// How many times the window was drawn, for the lab.
     #[cfg(feature = "lab")]
     drawn: u32,
@@ -107,7 +128,7 @@ fn to_image(shown: Shown) -> Option<Arc<RenderImage>> {
 
 impl Voxly {
     pub fn new(
-        address: String,
+        start: Start,
         devices: Devices,
         lab: bool,
         runtime: Handle,
@@ -117,40 +138,34 @@ impl Voxly {
         settings::follow(window, cx);
         cx.observe_window_activation(window, |_, window, cx| settings::came_back(window, cx))
             .detach();
-        let address = cx.new(|cx| {
-            let example = |_: &App| "chat.example.com".into();
-            let mut field = Field::new(Kind::Line, own::ADDRESS, window, cx).hint_with(example);
-            field.set(&address, cx);
-            field
+        let entry = cx.new(|cx| {
+            let mut entry = Entry::new(runtime.clone(), lab, start.keep, start.saved, window, cx);
+            entry.start(start.address.as_deref(), start.link.as_deref(), window, cx);
+            entry
         });
-        let code = cx.new(|cx| {
-            let from = |cx: &App| {
-                let place = say(words::SETTINGS_ACCOUNT, cx);
-                fill(say(own::CODE_HINT, cx), "place", place).into()
-            };
-            Field::new(Kind::Line, words::LINK_CODE_LABEL, window, cx).hint_with(from)
-        });
-        cx.subscribe_in(&address, window, |this, _, _: &Submitted, window, cx| {
-            this.code.update(cx, |code, cx| code.focus(window, cx));
-        })
+        cx.subscribe_in(
+            &entry,
+            window,
+            |this, _, outcome: &Outcome, window, cx| match outcome {
+                Outcome::Entered(entered) => this.enter(entered, window, cx),
+                Outcome::Back => this.go_back(window, cx),
+            },
+        )
         .detach();
-        cx.subscribe_in(&code, window, |this, _, _: &Submitted, window, cx| {
-            this.sign_in(window, cx)
-        })
-        .detach();
-        code.update(cx, |code, cx| code.focus(window, cx));
         if lab {
             Self::follow_lab(&runtime, window, cx);
         }
         Self {
             runtime,
             devices,
-            address,
-            code,
-            page: Page::SignIn(Step::Form),
-            signing: None,
+            entry,
+            looking_around: true,
+            home: cx.focus_handle(),
+            open: None,
             own: String::new(),
+            nickname: SharedString::default(),
             commands: None,
+            hearing: None,
             rooms: Vec::new(),
             members: HashMap::new(),
             joined: None,
@@ -163,7 +178,8 @@ impl Voxly {
             picker: None,
             scan: None,
             stats: None,
-            problem: None,
+            said: None,
+            signing_out: false,
             #[cfg(feature = "lab")]
             drawn: 0,
         }
@@ -175,110 +191,18 @@ impl Voxly {
         }
     }
 
-    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let code = self.code.read(cx).trimmed().to_string();
-        self.sign_in_with(async move { Ok(code) }, None, window, cx);
-    }
-
-    /// For a server that wants a browser's proof before it takes a Link code.
-    fn sign_in_by_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = match Session::new(self.address.read(cx).trimmed()) {
-            Ok(session) => session,
-            Err(error) => {
-                self.problem = Some(format!("{error:#}").into());
-                return cx.notify();
-            }
-        };
-        let page = format!("{}/desktop/sign-in", session.origin());
-        let (ready, opening) = oneshot::channel();
-        let link = async move {
-            // Before the browser asks for an approval that could not be used.
-            session.check_version().await?;
-            let listening = Listening::start()?;
-            let _ = ready.send(page);
-            listening.link().await
-        };
-        self.sign_in_with(link, Some(opening), window, cx);
-    }
-
-    fn sign_in_with(
-        &mut self,
-        code: impl Future<Output = anyhow::Result<String>> + Send + 'static,
-        opening: Option<oneshot::Receiver<String>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.page, Page::SignIn(Step::Form)) {
-            return;
-        }
-        let address = self.address.read(cx).trimmed().to_string();
-        self.problem = None;
-        self.page = Page::SignIn(Step::Checking);
-        cx.notify();
-
-        let (claimed, number) = oneshot::channel::<String>();
-        let signing = self.runtime.spawn(async move {
-            let session = Session::new(&address)?;
-            let claim = session.claim(&code.await?).await?;
-            let _ = claimed.send(claim.confirmation.clone());
-            let user = session.collect(claim).await?;
-            anyhow::Ok((session, user))
-        });
-        self.signing = Some(signing.abort_handle());
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(opening) = opening
-                && let Ok(page) = opening.await
-            {
-                let _ = this.update(cx, |this, cx| {
-                    cx.open_url(&page);
-                    this.page = Page::SignIn(Step::Browser);
-                    cx.notify();
-                });
-            }
-            if let Ok(number) = number.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.page = Page::SignIn(Step::Compare(number));
-                    cx.notify();
-                });
-            }
-            let result = signing.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.signing = None;
-                let failed = match result {
-                    Ok(Ok((session, user))) => return this.enter(session, user, window, cx),
-                    Ok(Err(error)) => {
-                        if let Some(which) = error.downcast_ref::<Outdated>() {
-                            this.page = Page::Outdated(*which);
-                            return cx.notify();
-                        }
-                        Some(format!("{error:#}").into())
-                    }
-                    Err(error) if error.is_cancelled() => None,
-                    Err(error) => Some(error.to_string().into()),
-                };
-                this.problem = failed;
-                this.page = Page::SignIn(Step::Form);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn enter(
-        &mut self,
-        session: Session,
-        user: PublicUser,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Only now does the Installation that was open before give way.
+    fn enter(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(window, cx);
+        let (session, user) = (entered.session.clone(), entered.user.clone());
         self.own = user.id.clone();
-        self.code.update(cx, |code, cx| code.set("", cx));
+        self.nickname = user.nickname.clone().into();
+        self.open = Some(session.address().clone());
+        self.said = entered.said.map(|word| (word.into(), false));
         let _runtime = self.runtime.enter();
         let (commands, mut events) = Client::start(session, user, self.devices);
         self.commands = Some(commands);
-        self.page = Page::Rooms;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        self.hearing = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
                 if this
                     .update_in(cx, |this, window, cx| this.event(event, window, cx))
@@ -287,8 +211,109 @@ impl Voxly {
                     return;
                 }
             }
+        }));
+        self.go_back(window, cx);
+    }
+
+    /// Ends the call with it. Without anyone to command it, the client leaves by itself.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commands = None;
+        self.hearing = None;
+        self.open = None;
+        self.rooms.clear();
+        self.members.clear();
+        self.joined = None;
+        self.offline = false;
+        self.sharing = None;
+        self.stats = None;
+        self.said = None;
+        self.signing_out = false;
+        layers::close(&SIGN_OUT.into(), window, cx);
+        self.close_picker(window, cx);
+        let viewed: Vec<_> = self.screens.keys().cloned().collect();
+        for viewed in viewed {
+            self.close_screen(&viewed, window);
+        }
+        cx.notify();
+    }
+
+    /// The open Installation has ended by itself. `tell` says why to the entry, and
+    /// whether the member was looking around there already.
+    fn is_over(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        tell: impl FnOnce(&mut Entry, Address, bool, &mut Window, &mut Context<Entry>),
+    ) {
+        let looking_around = std::mem::replace(&mut self.looking_around, true);
+        if let Some(address) = self.open.clone() {
+            self.close(window, cx);
+            self.entry.update(cx, |entry, cx| {
+                tell(entry, address, looking_around, window, cx);
+            });
+        }
+    }
+
+    fn current(&self) -> Option<Current> {
+        Some(Current {
+            address: self.open.clone()?,
+            in_call: self.joined.is_some(),
         })
-        .detach();
+    }
+
+    fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_picker(window, cx);
+        self.looking_around = true;
+        let current = self.current();
+        self.entry.update(cx, |entry, cx| {
+            entry.set_current(current, cx);
+            entry.show_home(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.looking_around = false;
+        window.focus(&self.home, cx);
+        cx.notify();
+    }
+
+    fn ask_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(address) = self.open.clone() else {
+            return;
+        };
+        let (this, entry) = (cx.weak_entity(), self.entry.clone());
+        let nickname = self.nickname.clone();
+        let question = Question {
+            title: words::AUTH_SIGN_OUT_TITLE.into(),
+            copy: (move |cx: &App| {
+                let entry = entry.read(cx);
+                // The nickname last, since anything may be in one.
+                let help = say(own::SIGN_OUT_HELP, cx);
+                let help = fill(help, "name", &entry.title_of(&address));
+                let help = fill(&help, "nickname", &nickname);
+                if entry.remembers(&address) {
+                    format!("{help} {}", say(own::ADDRESS_STAYS, cx)).into()
+                } else {
+                    help.into()
+                }
+            })
+            .into(),
+            confirm: words::COMMON_LOGOUT.into(),
+            tone: Tone::Danger,
+            typed: None,
+            act: std::rc::Rc::new(move |_, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.signing_out = true;
+                    this.send(ClientCommand::SignOut);
+                    cx.notify();
+                });
+            }),
+        };
+        question
+            .dialog(SIGN_OUT, window, cx)
+            .otherwise(&self.home)
+            .open(window, cx);
     }
 
     fn event(&mut self, event: ClientEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -321,15 +346,21 @@ impl Voxly {
                 self.joined = Some(room);
                 self.muted = muted;
                 self.deafened = deafened;
+                self.said = None;
+                self.tell_entry(cx);
             }
             ClientEvent::Left(reason) => {
                 self.joined = None;
                 self.stats = None;
                 self.picker = None;
-                self.problem = reason.map(|reason| {
-                    let said = say(words::VOICE_NOTICE_OWNER_DISCONNECT, cx);
-                    format!("{said} {reason}").into()
+                self.said = reason.map(|reason| {
+                    let said = move |cx: &App| {
+                        let said = say(words::VOICE_NOTICE_OWNER_DISCONNECT, cx);
+                        format!("{said} {reason}").into()
+                    };
+                    (said.into(), true)
                 });
+                self.tell_entry(cx);
             }
             ClientEvent::PeerState { state, .. } => {
                 log::info!("a connection is now {state:?}")
@@ -359,21 +390,37 @@ impl Voxly {
             ClientEvent::Sharing(name) => self.sharing = name,
             ClientEvent::Offline => self.offline = true,
             ClientEvent::Outdated(which) => {
-                self.commands = None;
-                self.problem = None;
-                self.page = Page::Outdated(which);
+                self.is_over(window, cx, |entry, address, looking_around, window, cx| {
+                    entry.outdated(address, which, looking_around, window, cx);
+                });
             }
-            ClientEvent::SignedOut => {
-                self.commands = None;
-                self.problem = Some(say(own::SIGNED_OUT, cx).into());
-                self.page = Page::SignIn(Step::Form);
+            ClientEvent::SignedOut(why) => {
+                self.is_over(window, cx, |entry, address, looking_around, window, cx| {
+                    entry.signed_out(address, why, looking_around, window, cx);
+                });
+            }
+            ClientEvent::SignOutFailed => {
+                self.signing_out = false;
+                self.said = Some((own::SIGN_OUT_FAILED.into(), true));
             }
             ClientEvent::Problem(text) => {
                 log::warn!("{text}");
-                self.problem = Some(text.into());
+                self.said = Some(((move |_: &App| text.clone().into()).into(), true));
             }
         }
         cx.notify();
+    }
+
+    #[cfg(all(test, debug_assertions))]
+    pub fn pretend_to_be_in_a_call(&mut self) {
+        self.joined = Some(String::new());
+    }
+
+    /// Leaving for another Installation asks first while there is a call.
+    fn tell_entry(&mut self, cx: &mut Context<Self>) {
+        let current = self.current();
+        self.entry
+            .update(cx, |entry, cx| entry.set_current(current, cx));
     }
 
     fn close_screen(&mut self, viewed: &Viewed, window: &mut Window) {
@@ -511,10 +558,11 @@ impl Voxly {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let words: Vec<&str> = line.split_whitespace().collect();
                     match words.as_slice() {
-                        ["code", code] => {
-                            this.code.update(cx, |field, cx| field.set(code, cx));
-                            this.sign_in(window, cx);
-                        }
+                        ["code", code] => this.entry.update(cx, |entry, cx| {
+                            entry.use_code((*code).into(), window, cx);
+                        }),
+                        ["home"] => this.go_home(window, cx),
+                        ["back"] => this.go_back(window, cx),
                         ["join"] => {
                             if let Some(room) = this.rooms.first() {
                                 this.send(ClientCommand::Join(room.id.clone()));
@@ -539,131 +587,9 @@ impl Voxly {
         .detach();
     }
 
-    fn sign_in_page(&self, step: &Step, cx: &mut Context<Self>) -> AnyElement {
-        let look = look(cx);
-        let waiting = |word: Word, cx: &App| div().text_color(look.muted).child(say(word, cx));
-        let cancel = Button::new(
-            look,
-            "cancel-sign-in",
-            say(words::COMMON_CANCEL, cx),
-            Tone::Ghost,
-            cx.listener(|this, _, _, _| {
-                if let Some(signing) = &this.signing {
-                    signing.abort();
-                }
-            }),
-        );
-        let card = card(look).child(heading(words::DESKTOP_SIGN_IN_START_TITLE, cx));
-        let card = match step {
-            Step::Compare(number) => card
-                .child(say(words::LINK_CONFIRMATION_HINT, cx))
-                .child(
-                    div()
-                        .py(px(16.))
-                        .flex()
-                        .justify_center()
-                        .text_size(px(30.))
-                        .font_family(fonts(cx).code.clone())
-                        .font_weight(FontWeight::BOLD)
-                        .child(SharedString::from(number.clone())),
-                )
-                .child(waiting(words::LINK_WAITING_TITLE, cx))
-                .child(cancel),
-            Step::Browser => {
-                let button = say(words::DESKTOP_OPEN, cx);
-                card.child(fill(say(own::ALLOW_BROWSER, cx), "button", button))
-                    .child(waiting(words::DESKTOP_SIGN_IN_WAITING, cx))
-                    .child(cancel)
-            }
-            Step::Form | Step::Checking => {
-                let checking = matches!(step, Step::Checking);
-                card.child(self.address.clone())
-                    // Only Windows can hand the browser's link back to this program.
-                    .children(cfg!(windows).then(|| {
-                        Button::new(
-                            look,
-                            "browser",
-                            say(words::DESKTOP_SIGN_IN_TITLE, cx),
-                            Tone::Primary,
-                            cx.listener(|this, _, window, cx| this.sign_in_by_browser(window, cx)),
-                        )
-                        .disabled(checking)
-                    }))
-                    .child(self.code.clone())
-                    .child(
-                        Button::new(
-                            look,
-                            "sign-in",
-                            say(
-                                match step {
-                                    Step::Checking => words::COMMON_CHECKING,
-                                    _ if cfg!(windows) => words::DESKTOP_SIGN_IN_USE_CODE,
-                                    _ => words::LINK_CONTINUE,
-                                },
-                                cx,
-                            ),
-                            if cfg!(windows) {
-                                Tone::Ghost
-                            } else {
-                                Tone::Primary
-                            },
-                            cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
-                        )
-                        .disabled(checking),
-                    )
-            }
-        };
-        centered()
-            .child(card)
-            .children(self.problem_line(look))
-            .child(appearance(look, cx))
-            .into_any_element()
-    }
-
-    fn outdated_page(&self, which: Outdated, cx: &mut Context<Self>) -> AnyElement {
-        let look = look(cx);
-        let (title, help) = outdated(which);
-        let card = card(look)
-            .id("outdated")
-            .role(Role::Alert)
-            .aria_label(format!("{}. {}", say(title, cx), say(help, cx)))
-            .child(heading(title, cx))
-            .child(say(help, cx))
-            .child(Button::new(
-                look,
-                "use-browser",
-                say(own::OPEN_BROWSER, cx),
-                Tone::Primary,
-                cx.listener(|this, _, _, cx| {
-                    if let Ok(session) = Session::new(this.address.read(cx).trimmed()) {
-                        cx.open_url(&session.origin());
-                    }
-                }),
-            ))
-            .child(Button::new(
-                look,
-                "back",
-                say(words::INVITE_BACK, cx),
-                Tone::Ghost,
-                cx.listener(|this, _, _, cx| {
-                    this.page = Page::SignIn(Step::Form);
-                    cx.notify();
-                }),
-            ));
-        centered().child(card).into_any_element()
-    }
-
-    fn problem_line(&self, look: &Look) -> Option<AnyElement> {
-        let text = self.problem.clone()?;
-        Some(
-            div()
-                .id("problem")
-                .role(Role::Alert)
-                .aria_label(text.clone())
-                .text_color(look.danger)
-                .child(text)
-                .into_any_element(),
-        )
+    fn line(&self, look: &Look, cx: &App) -> Option<AnyElement> {
+        let (text, wrong) = self.said.as_ref()?;
+        Some(said(look, text.now(cx), *wrong))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -739,6 +665,75 @@ impl Voxly {
                 .children(people)
         });
         let rooms: Vec<_> = rooms.collect();
+        let title = self.open.as_ref();
+        let title = title.map(|address| self.entry.read(cx).title_of(address));
+        let title = SharedString::from(title.unwrap_or_default());
+        let avatar = Avatar {
+            whose: Whose::Account {
+                id: &self.own,
+                name: &self.nickname,
+            },
+            size: 28.,
+            speaking: false,
+            presence: None,
+            behind: look.rail_bg,
+        };
+        let who = fill(say(own::SIGNED_IN_AS, cx), "nickname", &self.nickname);
+        let who = div()
+            .id("who")
+            .role(Role::Label)
+            .aria_label(SharedString::from(who))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(avatar.draw(look, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .font_weight(FontWeight(590.))
+                            .truncate()
+                            .child(self.nickname.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(look.rail_muted)
+                            .truncate()
+                            .child(title),
+                    ),
+            );
+        let account = div()
+            .pt(px(10.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(who)
+            .child(
+                Button::new(
+                    look,
+                    "home",
+                    say(words::DESKTOP_SETTINGS_HOME, cx),
+                    Tone::Ghost,
+                    cx.listener(|this, _, window, cx| this.go_home(window, cx)),
+                )
+                .icon(icons::HOME)
+                .focus(&self.home),
+            )
+            .child(
+                Button::new(
+                    look,
+                    "sign-out",
+                    say(words::COMMON_LOGOUT, cx),
+                    Tone::Ghost,
+                    cx.listener(|this, _, window, cx| this.ask_sign_out(window, cx)),
+                )
+                .icon(icons::LEAVE)
+                .disabled(self.signing_out),
+            );
         div()
             .id("rooms")
             .w(px(crate::web::look::SIDEBAR))
@@ -764,6 +759,8 @@ impl Voxly {
                     .child(say(words::ROOM_VOICE_ROOMS, cx)),
             )
             .children(rooms)
+            .child(div().flex_1())
+            .child(account)
             .into_any_element()
     }
 
@@ -1240,51 +1237,6 @@ impl Voxly {
     }
 }
 
-/// The language and theme. They move to the settings when there are some.
-fn appearance(look: &'static Look, cx: &App) -> impl IntoElement + use<> {
-    let choices = settings::choices(cx);
-    let now = settings::language(cx);
-    let themes = Theme::ALL.map(|theme| (theme, say(theme.word(), cx).into(), now));
-    let languages = Language::ALL.map(|language| {
-        // Each by its own name, so it can be found by someone who reads no other.
-        (
-            Some(language),
-            words::LANGUAGE_NAMES.to(language).into(),
-            language,
-        )
-    });
-    let auto = (None, say(words::COMMON_AUTO, cx).into(), now);
-    div()
-        .w(px(420.))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(Segments::new(
-            look,
-            "language",
-            say(words::COMMON_LANGUAGE, cx),
-            [auto].into_iter().chain(languages),
-            choices.language,
-            move |language, _, cx| {
-                settings::choose(
-                    Choices {
-                        language,
-                        ..choices
-                    },
-                    cx,
-                )
-            },
-        ))
-        .child(Segments::new(
-            look,
-            "theme",
-            say(words::COMMON_APPEARANCE, cx),
-            themes,
-            choices.theme,
-            move |theme, _, cx| settings::choose(Choices { theme, ..choices }, cx),
-        ))
-}
-
 /// What shows that a member cannot speak or hear. Red only for what a moderator did: what
 /// members do themselves is neutral.
 fn silenced(by: &VoiceModerationState, own: &VoiceMediaState) -> Option<(Icon, Word, Colour)> {
@@ -1317,42 +1269,6 @@ fn name_pill() -> Div {
         .bg(SCENE.tile_pill)
 }
 
-fn centered() -> Div {
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(16.))
-}
-
-fn card(look: &Look) -> Div {
-    div()
-        .w(px(420.))
-        .p(px(22.))
-        .flex()
-        .flex_col()
-        .gap(px(18.))
-        .rounded(px(10.))
-        .bg(look.surface)
-        .border_1()
-        .border_color(look.border)
-}
-
-fn heading(title: Word, cx: &App) -> impl IntoElement + use<> {
-    div()
-        .id("title")
-        .role(Role::Heading)
-        .aria_level(1)
-        .aria_label(say(title, cx))
-        .font_family(fonts(cx).heading.clone())
-        .text_size(px(20.))
-        .line_height(relative(1.2))
-        .font_weight(FontWeight(610.))
-        .child(say(title, cx))
-}
-
 fn picture(image: Option<&Arc<RenderImage>>, fit: ObjectFit) -> AnyElement {
     match image {
         Some(image) => img(image.clone())
@@ -1371,10 +1287,10 @@ impl Render for Voxly {
             self.drawn += 1;
         }
         let look = look(cx);
-        let page = match &self.page {
-            Page::SignIn(step) => self.sign_in_page(step, cx),
-            Page::Outdated(which) => self.outdated_page(*which, cx),
-            Page::Rooms => div()
+        let page = if self.looking_around {
+            self.entry.clone().into_any_element()
+        } else {
+            div()
                 .size_full()
                 .flex()
                 .child(self.sidebar(cx))
@@ -1395,13 +1311,13 @@ impl Render for Voxly {
                         })
                         .child(self.stage(cx))
                         .children(
-                            self.problem_line(look)
+                            self.line(look, cx)
                                 .map(|line| div().px(px(16.)).py(px(8.)).child(line)),
                         )
                         .children(self.stats.as_ref().map(|stats| self.numbers(stats, cx)))
                         .children(self.controls(cx)),
                 )
-                .into_any_element(),
+                .into_any_element()
         };
         let picker = self.picker.as_ref();
         let page = div()

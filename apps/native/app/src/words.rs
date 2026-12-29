@@ -83,9 +83,77 @@ own! {
     ADDRESS: "Installation address", "Kurulum adresi";
     CODE_HINT: "From “{place}” on a signed-in device",
         "Girişli bir cihazdaki “{place}” bölümünden";
+    CONNECT_TITLE: "Connect to Voxly", "Voxly’ye bağlan";
+    CONNECT: "Connect", "Bağlan";
+    HOME_EMPTY: "Add your installation address to get started.",
+        "Başlamak için kurulum adresini ekle.";
+    SAVED: "Saved installations", "Kayıtlı kurulumlar";
+    NAME: "Name (optional)", "Ad (isteğe bağlı)";
+    REMEMBER: "Remember installation", "Kurulumu hatırla";
+    DEFAULT: "Default", "Varsayılan";
+    LAUNCH: "Launch", "Aç";
+    LAUNCH_ONE: "Launch {name}", "Aç: {name}";
+    MORE_FOR: "More for {name}", "{name} için diğer işlemler";
+    RENAME: "Rename", "Yeniden adlandır";
+    RENAME_TITLE: "Rename installation", "Kurulumu yeniden adlandır";
+    SAVE_NAME: "Save name", "Adı kaydet";
+    MAKE_DEFAULT: "Make default", "Varsayılan yap";
+    REMOVE_DEFAULT: "Remove default", "Varsayılanı kaldır";
+    FORGET: "Forget address", "Adresi unut";
+    FORGET_TITLE: "Forget this address?", "Bu adres unutulsun mu?";
+    FORGET_HELP: "{name} goes from this list. You stay signed in: when you add the address again, it opens without a new sign-in. To end the sign-in, open it and choose “{button}”.",
+        "{name} bu listeden kalkar. Oturumun açık kalır: adresi yeniden eklersen yeni bir giriş gerekmeden açılır. Oturumu sonlandırmak için onu aç ve “{button}” seçeneğini kullan.";
+    SIGNED_IN_AS: "Signed in as {nickname}", "{nickname} olarak giriş yapıldı";
+    SIGN_OUT_HELP: "You are signed in to {name} as {nickname}. This ends that on this computer, and your call if you are in one. To return you have to sign in again.",
+        "{name} kurulumunda {nickname} olarak giriş yaptın. Bu, bu bilgisayardaki oturumunu ve varsa görüşmeni sonlandırır. Geri dönmek için yeniden giriş yapman gerekir.";
+    ADDRESS_STAYS: "The address stays in Home.", "Adres Ana sayfada kalır.";
+    SIGN_OUT_FAILED: "The installation could not be reached, so you are still signed in. Try again.",
+        "Kuruluma ulaşılamadı, bu yüzden oturumun hâlâ açık. Yeniden dene.";
+    NOT_KEPT: "This computer cannot store your sign-in safely, so it was not saved. You will have to sign in again after you close Voxly Preview.",
+        "Bu bilgisayar girişini güvenle saklayamıyor, bu yüzden kaydedilmedi. Voxly Preview’i kapattıktan sonra yeniden giriş yapman gerekecek.";
+    OPENING: "Opening your installation…", "Kurulumun açılıyor…";
+    UNREACHABLE: "Could not connect to {name}", "{name} ile bağlantı kurulamadı";
+    UNREACHABLE_HELP: "Check the address and your connection, then retry. If you were signed in there, you still are.",
+        "Adresi ve bağlantını kontrol edip yeniden dene. Orada oturumun açıksa açık kalır.";
+    CHOOSE_ANOTHER: "Choose another installation", "Başka bir kurulum seç";
+    BACK_TO: "Back to {name}", "Geri dön: {name}";
+    LINK_TITLE: "Open this address?", "Bu adres açılsın mı?";
+    LINK_HELP: "A link asked Voxly to open {address}, which you have not saved. Open it only if you just chose to open Voxly from that site.",
+        "Bir bağlantı Voxly’den kaydetmediğin {address} adresini açmasını istedi. Yalnızca o siteden Voxly’yi açmayı az önce seçtiysen aç.";
+    OPEN: "Open", "Aç";
+    CALL_TITLE: "End the current call?", "Mevcut görüşme sonlandırılsın mı?";
+    CALL_HELP: "Opening another installation ends your call, camera and screen sharing here. You stay signed in to {name}.",
+        "Başka bir kurulum açmak buradaki görüşmeni, kameranı ve ekran paylaşımını sonlandırır. {name} kurulumundaki oturumun açık kalır.";
+    CALL_CONFIRM: "End the call", "Görüşmeyi sonlandır";
+    BAD_ADDRESS: "That is not an address Voxly can open. Enter one such as chat.example.com.",
+        "Voxly bu adresi açamaz. chat.example.com gibi bir adres gir.";
+    NEEDS_HTTPS: "Use HTTPS. HTTP is allowed only for localhost, 127.0.0.1, or [::1].",
+        "HTTPS kullan. HTTP yalnızca localhost, 127.0.0.1 veya [::1] için kabul edilir.";
+    BAD_NAME: "Use a name of up to 80 characters without control characters.",
+        "Kontrol karakteri içermeyen, en fazla 80 karakterlik bir ad kullan.";
+    TOO_MANY: "You can remember up to 32 installations.", "En fazla 32 kurulum hatırlanabilir.";
+    TOO_OFTEN: "Too many attempts. Wait a minute, then try again.",
+        "Çok fazla deneme oldu. Bir dakika bekleyip yeniden dene.";
+    NO_CODES: "This installation asks for a check that only a browser can do, so a Link code cannot be used here.",
+        "Bu kurulum yalnızca bir tarayıcının yapabildiği bir doğrulama istiyor, bu yüzden burada bağlama kodu kullanılamaz.";
+    BAD_LINK: "That link does not start a sign-in. Open the app from a browser where you are signed in.",
+        "Bu bağlantı bir giriş başlatmıyor. Uygulamayı oturumunun açık olduğu bir tarayıcıdan aç.";
+    LINK_ELSEWHERE: "Your browser opened another Voxly address. Start again from this one.",
+        "Tarayıcın başka bir Voxly adresini açtı. Bu adresten yeniden başla.";
+    BROWSER_UNSUPPORTED: "Signing in with your browser works only on Windows for now.",
+        "Tarayıcıyla giriş şimdilik yalnızca Windows’ta çalışıyor.";
+    BROWSER_TAKEN: "Another program already opens Voxly links for you, so your browser cannot return here.",
+        "Voxly bağlantılarını senin için zaten başka bir program açıyor, bu yüzden tarayıcın buraya dönemez.";
+    BROWSER_LATE: "Your browser did not come back in time. Start again.",
+        "Tarayıcın zamanında geri dönmedi. Yeniden başla.";
+    UNREADABLE: "This computer could not open your saved sign-in. Sign in again.",
+        "Bu bilgisayar kayıtlı girişini açamadı. Yeniden giriş yap.";
+    JOIN: "New here? Use your Invite in your browser", "Yeni misin? Davetini tarayıcında kullan";
+    RETURN_BROWSER: "Finish this in your browser. When you are signed in there, open Settings, then “{place}”, and press “{button}”.",
+        "Bunu tarayıcında tamamla. Orada oturumun açılınca Ayarlar’ı, ardından “{place}” bölümünü açıp “{button}” düğmesine bas.";
     ALLOW_BROWSER: "In your browser, press “{button}” and allow it.",
         "Tarayıcında “{button}” düğmesine bas ve izin ver.";
-    SIGNED_OUT: "This device was signed out.", "Bu cihazın oturumu kapatıldı.";
+    SIGNED_OUT: "You signed out on this computer.", "Bu bilgisayarda oturumunu kapattın.";
     CHOOSE_CHANNEL: "Choose a voice channel to join.", "Katılmak için bir ses kanalı seç.";
     WINDOWS: "Games and windows", "Oyunlar ve pencereler";
     SCREENS: "Whole screens", "Tüm ekranlar";

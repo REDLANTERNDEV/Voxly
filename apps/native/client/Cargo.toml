@@ -13,8 +13,11 @@ jiff = "1"
 log = "0.4"
 parking_lot = "0.12"
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-std", "io-util"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 url = "2"
@@ -22,3 +25,10 @@ uuid = { version = "1", features = ["v4"] }
 voxly-contract = { path = "../contract" }
 voxly-media = { path = "../media" }
 voxly-platform = { path = "../platform" }
+
+[dev-dependencies]
+# A certificate nobody vouches for, made while the test runs.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio = { version = "1", features = ["test-util"] }
+# With the one cryptography library the app has: with two, rustls would not choose.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }

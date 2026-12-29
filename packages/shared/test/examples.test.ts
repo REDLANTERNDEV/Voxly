@@ -486,5 +486,10 @@ describe("a change on this side only", () => {
 });
 
 it("states the contract version this source has", () => {
-  assert.deepEqual(load().requests["GET /api/config"].answer, [{ contractVersion: shared.contractVersion }, {}]);
+  const statements = load().requests["GET /api/config"].answer as { contractVersion?: number }[];
+  assert.deepEqual(
+    statements.map((statement) => statement.contractVersion),
+    // The others show an Installation that states none.
+    [shared.contractVersion, undefined, undefined]
+  );
 });

@@ -1,5 +1,8 @@
 {
-  "GET /api/config": { "answer": [{ "contractVersion": 1 }, {}] },
+  "GET /api/health": { "answer": [{ "status": "ok" }] },
+  "GET /api/config": {
+    "answer": [{ "contractVersion": 1, "turnstile": null }, { "turnstile": { "siteKey": "example" } }, {}]
+  },
   "GET /api/me": {
     "answer": [
       { "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
@@ -7,6 +10,7 @@
     ]
   },
   "POST /api/session/confirm": {},
+  "POST /api/logout": {},
   "GET /api/rooms": {
     "answer": [
       {
@@ -84,5 +88,9 @@
       { "status": "refused" },
       { "status": "expired" }
     ]
+  },
+  "POST /api/devices/desktop-authorizations/:id/cancel": {
+    "body": [{ "secret": "example-secret" }],
+    "answer": [{ "ok": true }]
   }
 }

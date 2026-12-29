@@ -30,7 +30,7 @@ fn kind(name: Option<&str>) -> MediaKind {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    env_logger::init();
+    voxly_client::start_log(env_logger::Builder::from_default_env());
     let address = std::env::args()
         .nth(1)
         .context("usage: headless <address>")?;
@@ -75,6 +75,7 @@ async fn main() -> Result<()> {
                         sound: true,
                     },
                     ["unshare"] => ClientCommand::StopSharing,
+                    ["sign-out"] => ClientCommand::SignOut,
                     ["stats"] => {
                         let (answer, stats) = oneshot::channel();
                         let _ = commands.send(ClientCommand::Stats(answer));
@@ -118,7 +119,10 @@ async fn main() -> Result<()> {
                     say(json!({ "event": "outdated", "text": which.to_string() }));
                     break;
                 }
-                Some(ClientEvent::SignedOut) => say(json!({ "event": "signed-out" })),
+                Some(ClientEvent::SignedOut(why)) => {
+                    say(json!({ "event": "signed-out", "why": format!("{why:?}") }));
+                }
+                Some(ClientEvent::SignOutFailed) => say(json!({ "event": "sign-out-failed" })),
                 Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
                 Some(ClientEvent::Members { .. }) => {}
             }

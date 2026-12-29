@@ -158,7 +158,13 @@ impl Render for Asking {
             .flex_col()
             .gap(px(12.))
             .child(title(look, name.now(cx), large(window), cx))
-            .child(copy.now(cx))
+            .child(
+                div()
+                    .id("copy")
+                    .role(Role::Label)
+                    .aria_label(copy.now(cx))
+                    .child(copy.now(cx)),
+            )
             .children(self.typed.clone())
             .child(actions([cancel, confirm]))
     }

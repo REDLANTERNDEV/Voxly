@@ -6,8 +6,9 @@ The next desktop app, which draws its own interface instead of showing the web c
 a time after [the design](../../docs/designs/2026-12-29-native-desktop.md), and lives beside today's
 Voxly under its own name until nothing is missing from it.
 
-So far it signs in and holds a call, in English and Turkish and in both themes. It has no saved
-sign-in, tray, updates or chat. Some errors are still in English only.
+So far it remembers addresses, keeps a member signed in on Windows, and holds a call, in English and
+Turkish and in both themes. It has no tray, updates or chat. Errors during a call are still in
+English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -23,12 +24,12 @@ Windows SDK, then run `cargo build --locked --release -p voxly-app` in this fold
 
 ## Check it on Windows 11
 
-Start `voxly-preview.exe`, enter your Voxly address, and choose **Sign in with your browser**. A
-page opens in the browser, where you have to be signed in. Press **Open in desktop**, allow it,
-compare the number, and approve. A Link code from **Account & devices** works too, unless the
-server uses Turnstile. The program forgets the sign-in when it closes; remove its Device afterwards.
+Start `voxly-preview.exe`, enter your Voxly address, press **Connect**, and choose **Sign in with
+browser**. A page opens in the browser, where you have to be signed in. Press **Open in desktop**,
+allow it, compare the number, and approve. A Link code from **Account & devices** works too, unless
+the server uses Turnstile. The bottom left says as whom you are signed in, and **Log Out** ends the sign-in when you are done.
 
-The installed Voxly normally opens that link. While the program waits for it, three minutes at most,
+The installed Voxly normally opens that link. While the program waits for it, ten minutes at most,
 it registers itself for your Windows user, and then removes that again. The installed app's own
 registration is not touched. If the program is killed while it waits, start it once more to clean up.
 
@@ -43,8 +44,14 @@ Use three other members in browsers, on other computers if you can.
 6. **Task Manager** shows one `voxly-preview` process and no WebView2 or Edge process under it.
 7. **Picker.** Windows have names and previews. A minimized window has no preview,
    and shows viewers nothing until you restore it.
-8. **Beside the installed Voxly.** With both open, each has its own taskbar button and name. After
-   Preview has signed in, a `voxly:` link opens the installed app again.
+8. **Staying signed in.** Close the program and start it again, then restart Windows and start it
+   once more. Both times it opens your Installation without a new sign-in. The files in
+   `%LOCALAPPDATA%\app.voxly.preview\sessions` show nothing readable. Ending the program in Task
+   Manager does not sign you out either.
+9. **From the browser.** **Lost every device?** and **New here?** open the browser. **Open in app**
+   under **Account & devices** there brings you back signed in. Try it with Turnstile on too.
+10. **Beside the installed Voxly.** With both open, each has its own taskbar button and name. After
+    Preview has signed in, a `voxly:` link opens the installed app again.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.
@@ -117,7 +124,7 @@ encoded in software, once for each viewer.
 - Screen quality is fixed at the `high` profile. It does not step down for a slow viewer.
 - A microphone or speaker changed during a call is not followed.
 - Voxly's own noise suppressor is not here, only WebRTC's.
-- The text fields only take typing, pasting and Backspace.
+- Only Windows keeps a sign-in. Elsewhere the program says that it was not saved.
 - While s&box is shared, viewers see the mouse pointer and the player does not, whether the window
   or the whole screen is shared. Today's app does the same. Counter-Strike 2, on the same engine, is fine in both apps and both ways. The suspect is
   Windows Graphics Capture, which is not proven. Whole screens now use Desktop Duplication to find

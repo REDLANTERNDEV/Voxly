@@ -11,6 +11,7 @@ import {
   memberSettingsPermissions,
   type ClientToServerEvents,
   type ContractStatement,
+  type HealthResponse,
   type CurrentUserResponse,
   type PresenceUser,
   type RtcConfigResponse,
@@ -331,17 +332,19 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
     // balancer probes need a signal that the process can still reach SQLite,
     // not merely that the event loop is alive.
     one<{ ok: number }>(database.sqlite, "select 1 as ok");
-    return { status: "ok" };
+    return { status: "ok" } satisfies HealthResponse;
   });
 
   server.get("/api/config", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
     return {
       // Read by the desktop app, whose interface does not arrive with this Installation (ADR-0049).
-      ...({ contractVersion } satisfies Required<ContractStatement>),
+      ...({
+        contractVersion,
+        turnstile: options.turnstile ? { siteKey: options.turnstile.siteKey } : null
+      } satisfies Required<ContractStatement>),
       clientVersion,
       publicUrl: normalizePublicUrl(options.publicUrl),
-      turnstile: options.turnstile ? { siteKey: options.turnstile.siteKey } : null,
       // Public by definition: the browser has to load this script itself.
       analytics: options.analytics
         ? {

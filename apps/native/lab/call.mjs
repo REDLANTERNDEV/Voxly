@@ -162,6 +162,11 @@ async function drive({ owner, two, three, native, enter }) {
   await native.post("/api/devices/links/approve", { approve: true });
   await wait(9000);
   await step("idle");
+  tell("home");
+  await wait(500);
+  tell(`picture ${join(pictures, "home.png")}`);
+  await wait(500);
+  tell("back");
   await Promise.all([owner, two, three].map(enter));
   tell("join");
   await wait(3000);

@@ -4,7 +4,10 @@ use std::{fs, path::PathBuf, rc::Rc};
 
 use gpui::{App, Global, SharedString, Window, WindowAppearance};
 use serde_json::Value;
-use voxly_platform::appearance::{self, TitleBar};
+use voxly_platform::{
+    appearance::{self, TitleBar},
+    files,
+};
 
 use crate::{
     look::{Fonts, Look},
@@ -123,14 +126,7 @@ pub fn choose(choices: Choices, cx: &mut App) {
     if let Some(file) = &settings.file {
         let mut all = saved(Some(file));
         choices.write(&mut all);
-        // Into place at once, so a crash leaves the old file or the new one.
-        let half = file.with_extension("new");
-        let done = file
-            .parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&half, all.to_string()))
-            .and_then(|()| fs::rename(&half, file));
-        if let Err(error) = done {
+        if let Err(error) = files::replace(file, all.to_string().as_bytes()) {
             log::warn!("the settings could not be saved: {error}");
         }
     }

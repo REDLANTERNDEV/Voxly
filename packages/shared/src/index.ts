@@ -2456,6 +2456,12 @@ export const contractVersion = 1;
 export interface ContractStatement {
   /** Left out only by Installations older than this field, which speak version 1. */
   contractVersion?: number;
+  /** Set when the operator uses Turnstile. It runs in browsers only, so what it guards is done there. */
+  turnstile?: { siteKey: string } | null;
+}
+
+export interface HealthResponse {
+  status: "ok";
 }
 
 export interface CurrentUserResponse {
@@ -2504,14 +2510,17 @@ export type DeviceSignInOutcome =
  * so a route is added here in the change that first uses it there.
  */
 export interface DesktopRequests {
+  "GET /api/health": { answer: HealthResponse };
   "GET /api/config": { answer: ContractStatement };
   "GET /api/me": { answer: CurrentUserResponse };
   /** Says that the cookie of a rotated session arrived (ADR-0033). */
   "POST /api/session/confirm": { answer: undefined };
+  "POST /api/logout": { answer: undefined };
   "GET /api/rooms": { answer: RoomsResponse };
   "GET /api/rtc/config": { answer: RtcConfigResponse };
   "POST /api/devices/links/claim": { body: { code: string }; answer: DeviceLinkClaim };
   "POST /api/devices/links/collect": { body: { claimToken: string }; answer: DeviceSignInOutcome };
   "POST /api/devices/desktop-authorizations": { body: { launchId: string }; answer: DesktopAuthorization };
   "POST /api/devices/desktop-authorizations/:id/collect": { body: { secret: string }; answer: DeviceSignInOutcome };
+  "POST /api/devices/desktop-authorizations/:id/cancel": { body: { secret: string }; answer: { ok: boolean } };
 }

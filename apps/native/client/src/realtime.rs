@@ -13,7 +13,7 @@ use tokio::{
     time::{Instant, sleep, timeout, timeout_at},
 };
 use tokio_tungstenite::{
-    connect_async,
+    Connector, connect_async_tls_with_config,
     tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
 };
 use voxly_contract::{
@@ -30,9 +30,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 pub enum RealtimeEvent {
     /// Also after every reconnect: a channel has to be joined again.
     Connected,
+    /// Lost, or refused: only HTTP says for certain whether the session is over.
     Disconnected,
-    /// The server will not have this session. Retrying cannot help.
-    Refused(String),
     Message(String, Vec<Value>),
 }
 
@@ -94,10 +93,7 @@ async fn run(
         let started = Instant::now();
         match serve(&session, &mut commands, &events).await {
             Ok(End::Finished) => return,
-            Ok(End::Refused(reason)) => {
-                let _ = events.send(RealtimeEvent::Refused(reason));
-                return;
-            }
+            Ok(End::Refused(reason)) => log::info!("the server refused the connection: {reason}"),
             Err(error) => {
                 let reason = session.without_address(&format!("{error:#}"));
                 log::info!("realtime connection ended: {reason}");
@@ -109,7 +105,10 @@ async fn run(
         if started.elapsed() > Duration::from_secs(30) {
             wait = Duration::from_millis(500);
         }
-        sleep(wait).await;
+        tokio::select! {
+            () = sleep(wait) => {}
+            () = events.closed() => return,
+        }
         // The server refuses what was meant for the old connection.
         while commands.try_recv().is_ok() {}
         wait = (wait * 2).min(Duration::from_secs(10));
@@ -133,7 +132,10 @@ async fn serve(
     request
         .headers_mut()
         .insert("Cookie", HeaderValue::from_str(&session.cookie_header())?);
-    let (socket, _) = timeout(CONNECT_TIMEOUT, connect_async(request)).await??;
+    // Without a connector of ours, the library would trust a list of its own.
+    let trust = Some(Connector::Rustls(session.trust()));
+    let connecting = connect_async_tls_with_config(request, None, false, trust);
+    let (socket, _) = timeout(CONNECT_TIMEOUT, connecting).await??;
     let (mut writer, mut reader) = socket.split();
 
     let mut pending = HashMap::<u64, oneshot::Sender<Value>>::new();

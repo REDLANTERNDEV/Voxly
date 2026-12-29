@@ -1,6 +1,6 @@
 //! Voxly Preview: one process, no webview.
 //!
-//! voxly-preview [address] [--synthetic] [--lab] [--gallery]
+//! voxly-preview [address or voxly: link] [--synthetic] [--lab] [--gallery]
 //!
 //! `--synthetic` uses a test tone instead of devices. `--lab` reads commands from
 //! standard input so a script can drive the real window. `--gallery`, in development
@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod entry;
 #[cfg(any(debug_assertions, feature = "lab"))]
 mod gallery;
 mod lab;
@@ -39,15 +40,18 @@ fn main() {
     let (synthetic, lab) = (has("--synthetic"), has("--lab"));
     #[cfg(any(debug_assertions, feature = "lab"))]
     let gallery = has("--gallery");
-    #[cfg(windows)]
-    if let Some(link) = options.iter().find(|option| option.starts_with("voxly:")) {
-        return links::deliver(link);
+    let named = options.iter().find(|option| !option.starts_with("--"));
+    let link = named.filter(|named| named.starts_with("voxly:")).cloned();
+    if link.as_ref().is_some_and(|link| links::deliver(link)) {
+        // The program that waits for it has it now.
+        return;
     }
     links::stop();
-    let address = options
-        .iter()
-        .find(|option| !option.starts_with("--"))
-        .cloned();
+    let start = app::Start {
+        address: named.filter(|_| link.is_none()).cloned(),
+        link,
+        ..app::Start::new(lab)
+    };
     start_log();
 
     // Networking and media have their own threads; the window keeps the main one.
@@ -93,16 +97,7 @@ fn main() {
             Devices::Default
         };
         let opened = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| {
-                app::Voxly::new(
-                    address.unwrap_or_default(),
-                    devices,
-                    lab,
-                    handle,
-                    window,
-                    cx,
-                )
-            })
+            cx.new(|cx| app::Voxly::new(start, devices, lab, handle, window, cx))
         });
         cx.spawn(async move |cx| {
             if let Err(error) = opened.await {
@@ -155,5 +150,5 @@ fn start_log() {
     {
         builder.target(env_logger::Target::Pipe(Box::new(file)));
     }
-    builder.init();
+    voxly_client::start_log(builder);
 }

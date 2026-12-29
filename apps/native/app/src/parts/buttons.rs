@@ -25,6 +25,7 @@ pub struct Button {
     look: &'static Look,
     id: ElementId,
     label: SharedString,
+    spoken: Option<SharedString>,
     tone: Tone,
     icon: Option<Icon>,
     disabled: bool,
@@ -45,6 +46,7 @@ impl Button {
             look,
             id: id.into(),
             label: label.into(),
+            spoken: None,
             tone,
             icon: None,
             disabled: false,
@@ -52,6 +54,13 @@ impl Button {
             opens: None,
             press: Rc::new(press),
         }
+    }
+
+    /// Read out instead of the label, where only what is around the button says what it is
+    /// for. It has to contain the label.
+    pub fn spoken(mut self, name: impl Into<SharedString>) -> Self {
+        self.spoken = Some(name.into());
+        self
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -110,7 +119,7 @@ impl RenderOnce for Button {
             look,
             id: self.id,
             role: Role::Button,
-            name: self.label.clone(),
+            name: self.spoken.unwrap_or_else(|| self.label.clone()),
             radius: 6.,
             border: 1.,
             disabled,
@@ -132,8 +141,9 @@ impl RenderOnce for Button {
         .font_weight(FontWeight(590.))
         .text_color(text)
         .whitespace_nowrap()
+        .max_w_full()
         .children(self.icon.map(|icon| icon.draw(15., text)))
-        .child(self.label)
+        .child(div().min_w_0().truncate().child(self.label))
         .map(|button| {
             if disabled {
                 return button;

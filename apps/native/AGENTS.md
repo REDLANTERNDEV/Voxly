@@ -9,13 +9,13 @@ it gets fixes only, and nothing here may change it.
 
 ## Crates
 
-| Crate      | What it holds                                                         | Uses                            |
-| ---------- | --------------------------------------------------------------------- | ------------------------------- |
-| `app`      | The GPUI interface; the program is `voxly-preview`                    | all the others                  |
-| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare   | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers | `platform`, `contract`          |
-| `platform` | Capture, the `voxly:` link, language, title bar, Preview's own names  | none of ours                    |
-| `contract` | Wire types and the peer rules of `packages/shared`                    | none of ours                    |
+| Crate      | What it holds                                                                           | Uses                            |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                                      | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                     | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                   | `platform`, `contract`          |
+| `platform` | Capture, the `voxly:` link, encryption, files, language, title bar, Preview's own names | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                                      | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
   everything else is tested without a window. `contract/tests/boundaries.rs`
@@ -48,8 +48,9 @@ that folder.
 - `words.rs` holds the few words that only Preview says, each in English and Turkish. A test
   refuses one that the web already has. Another refuses colours, icons and readable text typed
   anywhere else in `app`. One lowercase word looks like an ID, so that test cannot find it.
-  The log and the Numbers lines are in English. Errors that `client`, `media` and `platform`
-  hand up are still English; the issues for sign-in and calls own them.
+  The log and the Numbers lines are in English. What goes wrong with an address or a sign-in is
+  a `Trouble`, and why a session ended is a `Why`; `entry.rs` gives each its words. Errors of a
+  call are still English; the issues for calls own them.
 - `look(cx)`, `say(word, cx)` and `fonts(cx)` follow the member's choice, or the computer's.
   Ask for them while drawing and keep no copy. A call takes `SCENE` in both themes, so a part
   gets its `Look` from the caller.
@@ -134,9 +135,9 @@ route or rule.
   is `contractVersion` in `packages/shared`. Raise that number only for a change
   an older app cannot live with. Keep older ones in the range while the app can
   still talk to them. An Installation that states none speaks version 1.
-- `Session::claim` checks the version before it sends anything, and the client
-  checks again after every connect. A new way in has to call
-  `Session::check_version` first too.
+- `Session::open` and `Session::claim` check the version before they send
+  anything else, and the client checks again after every connect. A new way in
+  has to call `Session::check_version` first too.
 
 ## Versions
 
@@ -162,13 +163,49 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   name there, not where it is used. Two names have to stay elsewhere: the
   program file, in `app/Cargo.toml`, and the user agent that a member sees among
   their Devices, in `client/src/session.rs`.
-- The data folder holds `settings.json`, the language and theme a member chose. A value this
-  version does not know is kept when it saves. The single-instance name is reserved; nothing
-  uses it yet.
+- The data folder holds `settings.json`, the language and theme a member chose,
+  and `installations.json`, the addresses they remembered. A value this version
+  does not know is kept when it saves. Write such files with `files::replace`.
+  The single-instance name is reserved; nothing uses it yet, so two copies can
+  run and must not undo each other's work.
 - The `voxly:` link is shared, because Installations open nothing else. Preview
-  registers it for the current Windows user only while a sign-in waits, three
+  registers it for the current Windows user only while a sign-in waits, ten
   minutes at most, then removes it. It also removes it at every start and end,
-  in case a run was killed. Never write to the installed app's registration.
+  in case a run was killed, but not while another copy waits. Never write to
+  the installed app's registration.
+- The browser starts a second copy with the link. `links::deliver` hands it to
+  the copy that waits. When none does, the second copy opens the link itself.
+
+## Sign-in and Sessions
+
+`client/src/session.rs` owns a session and `client/src/keep.rs` its file. The
+server's rules are in ADR-0014 to 0016, ADR-0031, ADR-0033 and
+`apps/server/src/auth/sessions.ts`.
+
+- **Store first, then use.** A new token is on the disk before anything is sent
+  with it, and is reported to the server only five minutes later. Until then the
+  old one still signs in, so a crash in between signs nobody out.
+- Each sign-in takes a turn from `Keep`. Only the newest writes or removes the
+  file, and only while the file holds what that session wrote.
+- One refusal ends nothing. `Session::standing` asks a second time with the same
+  token, and then looks for a newer one on the disk. A lost connection, a 5xx or
+  a file that cannot be read just now is `Unknown`, which clears nothing.
+- A session is written only through a `Locker`, one file for each Installation,
+  bound to its origin. On Windows that is DPAPI for the current user. Elsewhere
+  there is none, nothing is written, and the member is told. Never add one that
+  does not encrypt.
+- Sessions are in the local application data and addresses in the roaming one. A
+  roaming profile can carry the DPAPI keys along, and two computers with one
+  session would retire each other's token and be one Device in the list. An
+  address does no harm on another computer.
+- Forgetting an address leaves its session. Signing out leaves the address, and
+  counts only once the server has answered. Each says so first.
+- An unsaved address from a link is asked about before anything is sent to it,
+  and saved only once the member is signed in there.
+- Home is open beside a call. The open Installation is left only when the member
+  is in at another one.
+- With Turnstile on, a Link code, Recovery and an Invite are used in the browser,
+  which then opens this app. Never show Turnstile or ask for a Recovery code here.
 
 ## Calls
 
@@ -193,8 +230,10 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   name or message. An HTTP error names the path, the status and the server's
   error code. An error from below HTTP can name the host, so it goes through
   `Session::without_address` before it is logged.
+- Every program starts its log with `voxly_client::start_log`. At `trace` the
+  WebSocket library would write its request, and that holds the session.
 - A type that holds a session, cookie or launch secret does not implement
-  `Debug`. Signals do, and carry connection passwords: never log one.
+  `Debug`. List a new one in `client/tests/secrecy.rs`. Signals do, and carry connection passwords: never log one.
 - Installations are reached over HTTPS. Plain HTTP is for loopback only.
   Redirects are not followed.
 
@@ -213,9 +252,17 @@ The first debug build of the rest compiles libwebrtc's C++ glue slowly. GitHub r
 two with `--release`, which also shares its build with the live call test.
 
 `cargo test --locked --workspace` runs all of the tests. A release build leaves out those in
-the `tests.rs` files under `app/src/parts`, because GPUI records what they read only with debug
+the `tests.rs` files of `app`, because GPUI records what they read only with debug
 assertions. So GitHub also runs `cargo test --locked --profile checked -p voxly-app`, a release
 build with debug assertions, which runs all of the app's.
+
+After changing sign-in or sessions, also try them against a real server, with
+Turnstile off and on. It starts its own, moves time by changing what that server
+wrote down, and throws it away. From the repository root:
+
+```bash
+npm run build -w @voxly/server && node apps/native/lab/session.mjs
+```
 
 After changing sign-in, realtime or media, run the live call test from the
 repository root. It puts the `headless` program in a call with three real
