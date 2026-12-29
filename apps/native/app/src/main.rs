@@ -1,24 +1,43 @@
 //! Voxly Preview: one process, no webview.
 //!
-//! voxly-preview [address] [--synthetic] [--lab]
+//! voxly-preview [address] [--synthetic] [--lab] [--gallery]
 //!
 //! `--synthetic` uses a test tone instead of devices. `--lab` reads commands from
-//! standard input so a script can drive the real window.
+//! standard input so a script can drive the real window. `--gallery`, in development
+//! builds only, shows every part the screens are made of, to compare with the web client.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
 mod field;
+#[cfg(any(debug_assertions, feature = "lab"))]
+mod gallery;
+mod lab;
 mod look;
+// The gallery shows them all. Without it, some wait for the screen that will use them.
+#[cfg_attr(not(any(debug_assertions, feature = "lab")), allow(dead_code))]
+mod parts;
+mod settings;
+// Written by the export, whole: the desktop has not got to all of it yet.
+#[rustfmt::skip]
+#[allow(dead_code)]
+mod web;
 mod words;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{
+    App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
+    size,
+};
 use voxly_media::audio::Devices;
 use voxly_platform::{identity, links};
+
+actions!(voxly, [NextControl, PreviousControl]);
 
 fn main() {
     let options: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| options.iter().any(|option| option == name);
     let (synthetic, lab) = (has("--synthetic"), has("--lab"));
+    #[cfg(any(debug_assertions, feature = "lab"))]
+    let gallery = has("--gallery");
     #[cfg(windows)]
     if let Some(link) = options.iter().find(|option| option.starts_with("voxly:")) {
         return links::deliver(link);
@@ -38,8 +57,25 @@ fn main() {
         .expect("the runtime could not start");
     let handle = runtime.handle().clone();
 
-    gpui_platform::application().run(move |cx: &mut App| {
+    let application = gpui_platform::application().with_assets(look::Icons);
+    application.run(move |cx: &mut App| {
         cx.set_app_identity(identity::ID, identity::NAME);
+        let file = voxly_platform::data_folder()
+            // A script neither finds nor changes what someone chose on this computer.
+            .filter(|_| !lab)
+            .map(|folder| folder.join("settings.json"));
+        let languages = voxly_platform::languages();
+        settings::start(file, languages.iter().map(String::as_str), cx);
+        move_by_tab(cx);
+        cx.on_window_closed(|cx, _| {
+            links::stop();
+            cx.quit();
+        })
+        .detach();
+        #[cfg(any(debug_assertions, feature = "lab"))]
+        if gallery {
+            return gallery::open(lab.then_some(handle), cx);
+        }
         let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -74,14 +110,29 @@ fn main() {
             }
         })
         .detach();
-        cx.on_window_closed(|cx, _| {
-            links::stop();
-            cx.quit();
-        })
-        .detach();
         cx.activate(true);
     });
     runtime.shutdown_background();
+}
+
+/// Tab and Shift+Tab, in every window and also before anything has the focus.
+fn move_by_tab(cx: &mut App) {
+    fn go(cx: &mut App, step: fn(&mut gpui::Window, &mut App)) {
+        // The window is still busy with the key.
+        cx.defer(move |cx| {
+            // A window can have the keyboard before it is told that it is active.
+            let window = cx.active_window().or_else(|| cx.windows().first().copied());
+            if let Some(window) = window {
+                let _ = window.update(cx, |_, window, cx| step(window, cx));
+            }
+        });
+    }
+    cx.bind_keys([
+        KeyBinding::new("tab", NextControl, None),
+        KeyBinding::new("shift-tab", PreviousControl, None),
+    ]);
+    cx.on_action(|_: &NextControl, cx| go(cx, |window, cx| window.focus_next(cx)));
+    cx.on_action(|_: &PreviousControl, cx| go(cx, |window, cx| window.focus_prev(cx)));
 }
 
 /// Windows shows no console, so the log goes to a file the member can find and send.

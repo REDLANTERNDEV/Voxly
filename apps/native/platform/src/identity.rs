@@ -8,7 +8,7 @@
 pub const NAME: &str = "Voxly Preview";
 /// Windows groups taskbar buttons, shortcuts and notifications by this.
 pub const ID: &str = "app.voxly.preview";
-/// The folder under a Windows user's application data. Nothing is kept there yet.
+/// The folder under a Windows user's application data.
 pub const DATA_FOLDER: &str = ID;
 /// For the lock that will keep a second copy from starting. Nothing takes it yet.
 pub const INSTANCE: &str = "app.voxly.preview.instance";

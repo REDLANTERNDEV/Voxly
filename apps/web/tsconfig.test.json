@@ -6,5 +6,5 @@
     "outDir": "dist-test",
     "rootDir": "."
   },
-  "include": ["src/lib", "test"]
+  "include": ["src/lib", "scripts/native-export", "test"]
 }

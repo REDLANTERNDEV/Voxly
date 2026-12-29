@@ -6,8 +6,8 @@ The next desktop app, which draws its own interface instead of showing the web c
 a time after [the design](../../docs/designs/2026-12-29-native-desktop.md), and lives beside today's
 Voxly under its own name until nothing is missing from it.
 
-So far it signs in and holds a call. It has no saved sign-in, tray, updates or chat. Only the
-page for a version that does not fit the server is in Turkish too.
+So far it signs in and holds a call, in English and Turkish and in both themes. It has no saved
+sign-in, tray, updates or chat. Some errors are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program

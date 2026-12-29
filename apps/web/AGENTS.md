@@ -1130,6 +1130,13 @@ folded into a width: a touchscreen laptop is wide and cannot right-click.
   surface. Keep structural CSS tests for the token contract and inspect both
   themes in a browser for geometry- and rendering-sensitive regressions.
 
+## What Voxly Preview Takes
+
+The next desktop app takes its words, colours, icons and sounds from here. After changing one
+of them, run `npm run export:native -w @voxly/web` and commit what it writes to
+`apps/native/app/src/web`. A test fails until then. Read "Look and Words" in
+`apps/native/AGENTS.md` before renaming a class the export names.
+
 ## Web Verification
 
 Use focused compiled tests while iterating when possible. Before handing off a

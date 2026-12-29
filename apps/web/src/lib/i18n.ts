@@ -6,7 +6,7 @@ export const languageStorageKey = "voxly:language";
 
 const supportedLanguages = new Set<LanguageCode>(["en", "tr"]);
 
-const translations = {
+export const translations = {
   en: {
     "chat.emojiPicker": "Choose an emoji",
     "chat.emojiSearch": "Search emojis",

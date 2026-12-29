@@ -8,7 +8,7 @@ import {
 } from "../../lib/notifications.js";
 import { CloseIcon, InfoCircleIcon, SolidIcon } from "./Icons.js";
 
-function NotificationMark({ tone }: { tone: NotificationTone }) {
+export function NotificationMark({ tone }: { tone: NotificationTone }) {
   if (tone === "success") {
     return (
       <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">

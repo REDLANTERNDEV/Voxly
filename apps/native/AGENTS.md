@@ -14,7 +14,7 @@ it gets fixes only, and nothing here may change it.
 | `app`      | The GPUI interface; the program is `voxly-preview`                    | all the others                  |
 | `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare   | `media`, `platform`, `contract` |
 | `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers | `platform`, `contract`          |
-| `platform` | Capture, the `voxly:` link, the language, Preview's own names         | none of ours                    |
+| `platform` | Capture, the `voxly:` link, language, title bar, Preview's own names  | none of ours                    |
 | `contract` | Wire types and the peer rules of `packages/shared`                    | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
@@ -33,6 +33,50 @@ it gets fixes only, and nothing here may change it.
   `ServerEvent::read` gives what arrived, and `Session::ask` takes a `Route`. Do
   not write an event name, a path or a JSON field in `client`; nothing would
   check it.
+
+## Look and Words
+
+The web client is the source of what Preview looks like and says.
+`apps/web/scripts/native-export` writes `app/src/web`: the words in both languages, the
+colours of both themes and of a call, the Role palette, the icons and the sounds. Never edit
+that folder.
+
+- After changing any of these on the web, run `npm run export:native -w @voxly/web` and commit
+  what it writes. `npm run test -w @voxly/web` fails while it is out of date, and says so.
+- To use another colour of a web rule, name its selector and property in `parts` in
+  `export.tsx`. It stops when a selector no longer exists.
+- `words.rs` holds the few words that only Preview says, each in English and Turkish. A test
+  refuses one that the web already has. Another refuses colours, icons and readable text typed
+  anywhere else in `app`. One lowercase word looks like an ID, so that test cannot find it.
+  The log and the Numbers lines are in English. Errors that `client`, `media` and `platform`
+  hand up are still English; the issues for sign-in and calls own them.
+- `look(cx)`, `say(word, cx)` and `fonts(cx)` follow the member's choice, or the computer's.
+  Ask for them while drawing and keep no copy. A call takes `SCENE` in both themes, so a part
+  gets its `Look` from the caller.
+- Voxly ships no font. The web names fonts of the computer, and Preview takes the first of them
+  that is installed. Adding a font file means adding its licence.
+- `parts` has the pieces screens are made of. Build a control on `Control`: it gives the role,
+  the name, Tab, Enter, Space, the corners and the focus mark. Each needs an ID of its own.
+  `with_animation` and `with_spring` stand still with reduced motion; anything that moves
+  another way has to ask `cx.reduce_motion()`.
+- GPUI draws a border over what is inside it, fades each layer on its own, and drops one of two
+  elements with the same ID from the screen reader's tree in release builds. It cannot tell a
+  screen reader that a control is disabled.
+- Not copied: letter spacing, the short colour fades, the pulse of a control someone else
+  holds, and the burst when a member silences themselves.
+
+A new part, or a new state of one, belongs in `app/src/gallery.rs` and in `lab/gallery.mjs`,
+which saves pictures of it beside the web client's own, in both themes and languages. Look at
+them before handing over:
+
+```bash
+npm run build:tests -w @voxly/web
+(cd apps/native && cargo build --locked -p voxly-app --features lab)
+node apps/native/lab/gallery.mjs <folder for the pictures>
+```
+
+`cargo run --locked -p voxly-app -- --gallery` opens the gallery by itself. Builds for members
+do not contain it. With `--lab` the program neither reads nor saves a person's choices.
 
 ## Contract
 
@@ -89,7 +133,9 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   name there, not where it is used. Two names have to stay elsewhere: the
   program file, in `app/Cargo.toml`, and the user agent that a member sees among
   their Devices, in `client/src/session.rs`.
-- The data folder and single-instance name are reserved. Nothing uses them yet.
+- The data folder holds `settings.json`, the language and theme a member chose. A value this
+  version does not know is kept when it saves. The single-instance name is reserved; nothing
+  uses it yet.
 - The `voxly:` link is shared, because Installations open nothing else. Preview
   registers it for the current Windows user only while a sign-in waits, three
   minutes at most, then removes it. It also removes it at every start and end,
@@ -136,6 +182,11 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 `cargo test --locked -p voxly-contract` alone needs no libwebrtc and takes seconds.
 The first debug build of the rest compiles libwebrtc's C++ glue slowly. GitHub runs the last
 two with `--release`, which also shares its build with the live call test.
+
+`cargo test --locked --workspace` runs all of the tests. A release build leaves out those in
+`app/src/parts/tests.rs`, because GPUI records what they read only with debug assertions. So
+GitHub also runs `cargo test --locked --profile checked -p voxly-app`, a release build with
+debug assertions, which runs all of the app's.
 
 After changing sign-in, realtime or media, run the live call test from the
 repository root. It puts the `headless` program in a call with three real

@@ -6493,6 +6493,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "log",
+ "raw-window-handle",
  "serde_json",
  "sys-locale",
  "tokio",

@@ -11,6 +11,11 @@ version = "0.0.0"
 [profile.release]
 debug = "line-tables-only"
 
+# A release build in which GPUI also records what the tests of `app/src/parts` read.
+[profile.checked]
+inherits = "release"
+debug-assertions = true
+
 # Video conversion is unusably slow without optimization.
 [profile.dev.package."*"]
 opt-level = 2

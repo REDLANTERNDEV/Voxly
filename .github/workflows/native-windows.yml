@@ -40,4 +40,6 @@ jobs:
       - run: cargo fmt --check
       # Also fails when a crate other than the app depends on GPUI.
       - run: cargo test --locked --release --workspace
+      # The app's tests again: a release build leaves out those of its parts.
+      - run: cargo test --locked --profile checked -p voxly-app
       - run: cargo clippy --locked --release --all-targets -- -D warnings

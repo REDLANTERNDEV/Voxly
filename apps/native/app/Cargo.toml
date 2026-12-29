@@ -26,3 +26,6 @@ voxly-client = { path = "../client" }
 voxly-contract = { path = "../contract" }
 voxly-media = { path = "../media" }
 voxly-platform = { path = "../platform" }
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }

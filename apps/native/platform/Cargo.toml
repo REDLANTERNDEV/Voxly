@@ -9,6 +9,7 @@ version.workspace = true
 #   cargo check --locked -p voxly-platform --all-targets --target x86_64-pc-windows-msvc
 [dependencies]
 anyhow = "1"
+raw-window-handle = "0.6"
 sys-locale = "0.3"
 tokio = { version = "1", features = ["time"] }
 
@@ -31,5 +32,6 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
 ] }
