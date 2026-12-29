@@ -37,9 +37,15 @@ jobs:
           path: apps/native/target/release/voxly-preview.exe
           if-no-files-found: error
           retention-days: 14
+      # Each check runs whatever the ones before it found, so that one push shows every
+      # failure. Any failure still fails the job.
       - run: cargo fmt --check
+        if: ${{ !cancelled() }}
       # Also fails when a crate other than the app depends on GPUI.
-      - run: cargo test --locked --release --workspace
+      - run: cargo test --locked --release --workspace --no-fail-fast
+        if: ${{ !cancelled() }}
       # The app's tests again: a release build leaves out those of its parts.
-      - run: cargo test --locked --profile checked -p voxly-app
+      - run: cargo test --locked --profile checked -p voxly-app --no-fail-fast
+        if: ${{ !cancelled() }}
       - run: cargo clippy --locked --release --all-targets -- -D warnings
+        if: ${{ !cancelled() }}

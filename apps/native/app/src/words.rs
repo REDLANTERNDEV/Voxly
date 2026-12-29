@@ -250,7 +250,15 @@ mod tests {
         assert!(outdated(Outdated::Server).0.tr.contains("kurulum"));
     }
 
-    /// Every source file outside `web/`, without its own tests.
+    /// What comes before a file's own tests, with one kind of line ending: Git on Windows
+    /// checks files out with the other.
+    fn without_tests(source: &str) -> String {
+        let source = source.replace("\r\n", "\n");
+        let code = source.split("#[cfg(test)]\nmod tests").next();
+        code.unwrap().to_string()
+    }
+
+    /// Every source file outside `web/`.
     fn sources() -> Vec<(String, String)> {
         let mut folders = vec![std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -266,9 +274,7 @@ mod tests {
                         folders.push(path);
                     }
                 } else if name != "tests.rs" {
-                    let source = std::fs::read_to_string(&path).unwrap();
-                    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
-                    sources.push((name, code.to_string()));
+                    sources.push((name, std::fs::read_to_string(&path).unwrap()));
                 }
             }
         }
@@ -345,8 +351,69 @@ mod tests {
             .any(|drawn| line.contains(drawn))
     }
 
+    /// What that file has of its own and should have from the web client.
+    ///
     /// One word in small letters looks like an ID, so only the pictures and a reader find
     /// that kind.
+    fn typed_by_hand(file: &str, source: &str) -> Vec<String> {
+        let source = without_tests(source);
+        let lines: Vec<&str> = source.lines().collect();
+        let mut found = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let at = format!("{file}:{}: {}", index + 1, line.trim());
+            if looks_like_a_colour(line) {
+                found.push(format!("a colour in {at}"));
+            }
+            if looks_like_an_icon(line) {
+                found.push(format!("an icon in {at}"));
+            }
+        }
+        // Their words have two languages, or no member reads them.
+        if matches!(file, "words.rs" | "gallery.rs") {
+            return found;
+        }
+        for (start, text) in quoted(&source) {
+            let line = lines[start - 1];
+            let for_members = !line.contains("log::")
+                && !line.contains(".expect(")
+                && !line.contains(".SystemUIFont")
+                && !text.contains("ms/frame");
+            if for_members && looks_like_words(&text) {
+                found.push(format!("words in {file}:{start}: {text}"));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_search_finds_the_same_with_both_line_endings() {
+        let source = [
+            "const RED: Hsla = rgb(0xd22d3d);",
+            "// \"A remark\" is nothing.",
+            "let icon = img(\"mic.svg\");",
+            "let text = \"leave",
+            "    the call\";",
+            "let last = \"Leave the call\";",
+            "#[cfg(test)]",
+            "mod tests {",
+            "    const BLUE: Hsla = rgb(0x2d3dd2);",
+            "    const TEXT: &str = \"Only a test has this\";",
+            "}",
+        ];
+        for ending in ["\n", "\r\n"] {
+            assert_eq!(
+                typed_by_hand("rail.rs", &source.join(ending)),
+                [
+                    "a colour in rail.rs:1: const RED: Hsla = rgb(0xd22d3d);",
+                    "an icon in rail.rs:3: let icon = img(\"mic.svg\");",
+                    "words in rail.rs:4: leave\n    the call",
+                    "words in rail.rs:6: Leave the call",
+                ],
+                "{ending:?}"
+            );
+        }
+    }
+
     #[test]
     fn nothing_the_web_client_has_is_typed_by_hand() {
         assert!(looks_like_words("Leave the call") && looks_like_words("leave the call"));
@@ -359,28 +426,9 @@ mod tests {
             quoted("a('\"');\n// \"no\"\nb(\"it \\\"is\\\"\n two\");"),
             [(3, "it \\\"is\\\"\n two".to_string())]
         );
-        for (file, source) in sources() {
-            let lines: Vec<&str> = source.lines().collect();
-            for (index, line) in lines.iter().enumerate() {
-                let at = format!("{file}:{}: {}", index + 1, line.trim());
-                assert!(!looks_like_a_colour(line), "a colour in {at}");
-                assert!(!looks_like_an_icon(line), "an icon in {at}");
-            }
-            // Their words have two languages, or no member reads them.
-            if matches!(file.as_str(), "words.rs" | "gallery.rs") {
-                continue;
-            }
-            for (start, text) in quoted(&source) {
-                let line = lines[start - 1];
-                let for_members = !line.contains("log::")
-                    && !line.contains(".expect(")
-                    && !line.contains(".SystemUIFont")
-                    && !text.contains("ms/frame");
-                assert!(
-                    !for_members || !looks_like_words(&text),
-                    "words in {file}:{start}: {text}"
-                );
-            }
-        }
+        let found = sources()
+            .into_iter()
+            .flat_map(|(file, source)| typed_by_hand(&file, &source));
+        assert_eq!(found.collect::<Vec<_>>(), [""; 0]);
     }
 }
