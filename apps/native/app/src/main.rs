@@ -8,7 +8,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
-mod field;
 #[cfg(any(debug_assertions, feature = "lab"))]
 mod gallery;
 mod lab;
@@ -30,7 +29,9 @@ use gpui::{
 use voxly_media::audio::Devices;
 use voxly_platform::{identity, links};
 
-actions!(voxly, [NextControl, PreviousControl]);
+use parts::layers;
+
+actions!(voxly, [NextControl, PreviousControl, Dismiss]);
 
 fn main() {
     let options: Vec<String> = std::env::args().skip(1).collect();
@@ -66,7 +67,7 @@ fn main() {
             .map(|folder| folder.join("settings.json"));
         let languages = voxly_platform::languages();
         settings::start(file, languages.iter().map(String::as_str), cx);
-        move_by_tab(cx);
+        listen_to_keys(cx);
         cx.on_window_closed(|cx, _| {
             links::stop();
             cx.quit();
@@ -115,24 +116,32 @@ fn main() {
     runtime.shutdown_background();
 }
 
-/// Tab and Shift+Tab, in every window and also before anything has the focus.
-fn move_by_tab(cx: &mut App) {
-    fn go(cx: &mut App, step: fn(&mut gpui::Window, &mut App)) {
+/// Tab, Shift+Tab and Escape, in every window and also before anything has the focus.
+fn listen_to_keys(cx: &mut App) {
+    fn go(cx: &mut App, act: fn(&mut gpui::Window, &mut App)) {
         // The window is still busy with the key.
         cx.defer(move |cx| {
             // A window can have the keyboard before it is told that it is active.
             let window = cx.active_window().or_else(|| cx.windows().first().copied());
             if let Some(window) = window {
-                let _ = window.update(cx, |_, window, cx| step(window, cx));
+                let _ = window.update(cx, |_, window, cx| act(window, cx));
             }
         });
     }
     cx.bind_keys([
         KeyBinding::new("tab", NextControl, None),
         KeyBinding::new("shift-tab", PreviousControl, None),
+        KeyBinding::new("escape", Dismiss, None),
     ]);
-    cx.on_action(|_: &NextControl, cx| go(cx, |window, cx| window.focus_next(cx)));
-    cx.on_action(|_: &PreviousControl, cx| go(cx, |window, cx| window.focus_prev(cx)));
+    cx.on_action(|_: &NextControl, cx| go(cx, |window, cx| layers::tab(false, window, cx)));
+    cx.on_action(|_: &PreviousControl, cx| go(cx, |window, cx| layers::tab(true, window, cx)));
+    cx.on_action(|_: &Dismiss, cx| {
+        if layers::any(cx) {
+            go(cx, |window, cx| _ = layers::leave(window, cx));
+        } else {
+            cx.propagate();
+        }
+    });
 }
 
 /// Windows shows no console, so the log goes to a file the member can find and send.

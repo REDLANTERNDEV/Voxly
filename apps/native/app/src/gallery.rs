@@ -8,9 +8,9 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Keystroke, Modifiers,
-    MouseMoveEvent, OperatingSystem, PlatformInput, ScrollHandle, SharedString, Window,
-    WindowBounds, WindowOptions, div, point, prelude::*, px, relative, size,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, KeyUpEvent, Keystroke, Modifiers,
+    MouseMoveEvent, OperatingSystem, PlatformInput, SharedString, Window, WindowBounds,
+    WindowOptions, div, point, prelude::*, px, relative, size,
 };
 use tokio::runtime::Handle;
 
@@ -19,11 +19,12 @@ use crate::{
     look::{Colour, Look, surfaces},
     parts::{
         buttons::{Button, IconButton, Segments, State, Tone},
-        loading, marks,
+        layers, loading, marks,
         marks::Pill,
         notices::{self, Notice, Notices},
         people::{self, Avatar, Label, Presence, Whose},
         scrollbar::Scrollbar,
+        scrolled::Scrolled,
         slider::Slider,
         switches::Toggle,
         tip::Tip,
@@ -33,6 +34,15 @@ use crate::{
     words::Language,
 };
 
+mod over;
+
+const FIELDS: &str = "text field";
+const MENUS: &str = "menu, popover";
+const DIALOGS: &str = "dialog";
+const WHO: &str = "Şule";
+const LONG_NAME: &str = "Iğdır'lı Şule 👩🏽‍🚀";
+const SERVER: &str = "Voxly";
+
 /// For a control whose press shows nothing here.
 fn nothing<T>(_: &T, _: &mut Window, _: &mut App) {}
 
@@ -41,7 +51,8 @@ pub struct Gallery {
     level: u32,
     segment: usize,
     notices: [Entity<Notices>; 2],
-    area: ScrollHandle,
+    area: Scrolled,
+    over: over::Over,
 }
 
 pub fn open(lab: Option<Handle>, cx: &mut App) {
@@ -56,7 +67,7 @@ pub fn open(lab: Option<Handle>, cx: &mut App) {
             if let Some(runtime) = lab {
                 Gallery::follow_lab(&runtime, window, cx);
             }
-            Gallery::new(cx)
+            Gallery::new(window, cx)
         })
     })
     .detach();
@@ -64,7 +75,7 @@ pub fn open(lab: Option<Handle>, cx: &mut App) {
 }
 
 impl Gallery {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let notices = [(); 2].map(|()| cx.new(|_| Notices::default()));
         let stays = |id, tone, title, message| Notice {
             id,
@@ -127,7 +138,8 @@ impl Gallery {
             level: 80,
             segment: 0,
             notices,
-            area: ScrollHandle::new(),
+            area: Scrolled::default(),
+            over: over::Over::new(window, cx),
         }
     }
 
@@ -158,7 +170,7 @@ impl Gallery {
                     }
                     ["still"] => cx.set_reduce_motion(true),
                     ["scroll", y] => {
-                        this.area.set_offset(point(px(0.), -number(y)));
+                        this.area.handle.set_offset(point(px(0.), -number(y)));
                         cx.notify();
                     }
                     ["quit"] => cx.quit(),
@@ -169,7 +181,10 @@ impl Gallery {
                     ["blur"] => window.blur(cx),
                     ["key", key] => {
                         if let Ok(key) = Keystroke::parse_with_os(key, OperatingSystem::Windows) {
-                            window.dispatch_keystroke(key, cx);
+                            window.dispatch_keystroke(key.clone(), cx);
+                            // A button acts when it comes up again.
+                            let up = KeyUpEvent { keystroke: key };
+                            window.dispatch_event(PlatformInput::KeyUp(up), cx);
                         }
                     }
                     ["point", x, y] => {
@@ -504,29 +519,32 @@ fn row(
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = look(cx);
-        div()
+        let page = div()
             .size_full()
             .relative()
-            .bg(look.surface)
-            .text_color(look.fg)
-            .font_family(fonts(cx).text.clone())
-            .text_size(px(14.))
-            .line_height(relative(1.5))
             .child(
                 div()
                     .id("gallery")
                     .size_full()
                     .overflow_y_scroll()
-                    .track_scroll(&self.area)
+                    .track_scroll(&self.area.handle)
                     .p(px(20.))
                     .flex()
                     .flex_col()
                     .gap(px(18.))
                     .children(self.controls(look, cx))
-                    .children(self.marks(look, cx)),
+                    .children(self.marks(look, cx))
+                    .children(self.over.rows(look, window, cx))
+                    .child(self.area.follow()),
             )
-            .child(Scrollbar::new(look, "scrollbar", &self.area))
+            .child(Scrollbar::new(look, "scrollbar", &self.area.handle));
+        layers::root(page.into_any_element(), window, cx)
+            .bg(look.surface)
+            .text_color(look.fg)
+            .font_family(fonts(cx).text.clone())
+            .text_size(px(14.))
+            .line_height(relative(1.5))
     }
 }

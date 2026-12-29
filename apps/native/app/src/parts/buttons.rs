@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, ElementId, FontWeight, Role, SharedString, Toggled, Window, div, prelude::*,
-    px,
+    App, ClickEvent, ElementId, FocusHandle, FontWeight, Role, SharedString, Toggled, Window, div,
+    prelude::*, px,
 };
 
 use super::{Control, Focus, Press, dimmed, tip::Tip};
@@ -28,6 +28,8 @@ pub struct Button {
     tone: Tone,
     icon: Option<Icon>,
     disabled: bool,
+    focus: Option<FocusHandle>,
+    opens: Option<bool>,
     press: Press,
 }
 
@@ -46,6 +48,8 @@ impl Button {
             tone,
             icon: None,
             disabled: false,
+            focus: None,
+            opens: None,
             press: Rc::new(press),
         }
     }
@@ -57,6 +61,18 @@ impl Button {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// For whoever wants to give it the focus.
+    pub fn focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    /// It opens a menu, a popover or a dialog, and whether that is open now.
+    pub fn opens(mut self, open: bool) -> Self {
+        self.opens = Some(open);
         self
     }
 }
@@ -99,8 +115,10 @@ impl RenderOnce for Button {
             border: 1.,
             disabled,
             focus: Focus::Button,
+            handle: self.focus,
         }
         .build(window, cx)
+        .when_some(self.opens, |button, open| button.aria_expanded(open))
         .h(px(37.))
         .px(px(12.))
         .flex()
@@ -166,6 +184,8 @@ pub struct IconButton {
     state: State,
     large: bool,
     disabled: bool,
+    focus: Option<FocusHandle>,
+    opens: Option<bool>,
     press: Press,
 }
 
@@ -185,6 +205,8 @@ impl IconButton {
             state: State::Plain,
             large: false,
             disabled: false,
+            focus: None,
+            opens: None,
             press: Rc::new(press),
         }
     }
@@ -202,6 +224,18 @@ impl IconButton {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// For whoever wants to give it the focus.
+    pub fn focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    /// It opens a menu, a popover or a dialog, and whether that is open now.
+    pub fn opens(mut self, open: bool) -> Self {
+        self.opens = Some(open);
         self
     }
 }
@@ -278,11 +312,13 @@ impl RenderOnce for IconButton {
             border: 1.,
             disabled,
             focus: Focus::Button,
+            handle: self.focus,
         }
         .build(window, cx)
         .when_some(state.pressed(), |button, pressed| {
             button.aria_toggled(Toggled::from(pressed))
         })
+        .when_some(self.opens, |button, open| button.aria_expanded(open))
         .tooltip(Tip::on_hover(look, self.label))
         .size(px(side))
         .flex()
@@ -373,6 +409,7 @@ impl<T: Copy + PartialEq + 'static> RenderOnce for Segments<T> {
                 border: 1.,
                 disabled: false,
                 focus: Focus::Outline,
+                handle: None,
             }
             .build(window, cx)
             .aria_toggled(Toggled::from(on))

@@ -3,19 +3,27 @@
 //! both themes, and words already in the member's language.
 
 pub mod buttons;
+pub mod dialogs;
+pub mod field;
+pub mod layers;
 pub mod loading;
 pub mod marks;
+pub mod menu;
 pub mod notices;
 pub mod people;
+pub mod place;
 pub mod scrollbar;
+pub mod scrolled;
 pub mod slider;
 pub mod switches;
 pub mod tip;
+pub mod unsaved;
 
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px,
+    App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Window, canvas,
+    div, prelude::*, px,
 };
 
 use crate::look::{Colour, Look};
@@ -33,6 +41,8 @@ struct Control {
     border: f32,
     disabled: bool,
     focus: Focus,
+    /// Whoever wants to give it the focus has its handle. Otherwise it has its own.
+    handle: Option<FocusHandle>,
 }
 
 /// The web marks the focused one of these in different ways.
@@ -49,10 +59,10 @@ impl Control {
     /// Reached by Tab, pressed by a click, Enter, Space or a screen reader, and marked
     /// while the keyboard is in use. A disabled one is only shown and read out.
     fn build(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let focus = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        let focus = self.handle.unwrap_or_else(|| {
+            let own = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
+            own.read(cx).clone()
+        });
         let marked = !self.disabled && focus.is_focused(window) && window.last_input_was_keyboard();
         let base = div()
             .id(self.id)
@@ -63,7 +73,7 @@ impl Control {
             .rounded(px(self.radius))
             .border(px(self.border));
         if self.disabled {
-            return base;
+            return base.a11y_synthetic_children(|builder| builder.parent_node().set_disabled());
         }
         base.track_focus(&focus.tab_stop(true).tab_index(0))
             .cursor_pointer()
@@ -99,6 +109,12 @@ fn focus_mark(look: &Look, focus: Focus, radius: f32, border: f32) -> Vec<Div> {
         Focus::Outline => vec![band(4., 2., look.focus_outline)],
     };
     if let Some(outer) = mark.pop() {
+        // So that a page or a dialog scrolls to it.
+        let place = canvas(
+            |bounds, window, _| window.request_autoscroll(bounds),
+            |_, (), _, _| (),
+        );
+        let outer = outer.child(place.absolute().inset_0());
         mark.push(outer.debug_selector(|| "focus".into()));
     }
     mark

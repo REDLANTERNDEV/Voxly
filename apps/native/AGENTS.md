@@ -60,10 +60,39 @@ that folder.
   `with_animation` and `with_spring` stand still with reduced motion; anything that moves
   another way has to ask `cx.reduce_motion()`.
 - GPUI draws a border over what is inside it, fades each layer on its own, and drops one of two
-  elements with the same ID from the screen reader's tree in release builds. It cannot tell a
-  screen reader that a control is disabled.
+  elements with the same ID from the screen reader's tree in release builds.
+  It has no call that says a control is disabled, a dialog is modal or text is selected: write
+  those on the raw node with `a11y_synthetic_children` and `parent_node()`, as `Control` does.
+- An element with `track_focus` is a Tab stop only if its handle has `.tab_stop(true)`.
+- Key bindings run before key listeners. Tab, Shift+Tab and Escape are actions, so a part that
+  needs one of them for itself takes it with `on_action`.
 - Not copied: letter spacing, the short colour fades, the pulse of a control someone else
   holds, and the burst when a member silences themselves.
+
+### Fields, Menus and Dialogs
+
+- Every text a member types goes through `parts/field`. `text.rs` holds the text, the selection
+  and undo, and moves by what a reader sees as one character. While an input method composes,
+  only it may change the text, and Tab and Escape are its own.
+- `Field::set_saved` is for what the server says: it leaves alone a text the member has edited.
+  `Field::set` replaces whatever is there.
+- A window's view is wrapped in `layers::root`, which draws menus, popovers and dialogs over it.
+  Open them only as a `Layer`, with `Menu::open`, `Question`, `Rename` or `Titled`. Each needs a
+  key of its own.
+- Every way out goes through `layers::leave`, which asks the layer's `guarded` first. With
+  unsaved changes that is `Unsaved::may_leave`, beside an `UnsavedBar`. `layers::close` asks
+  nobody: only whoever opened the layer calls it.
+- The focus returns to what had it. Name a control with `otherwise` when that can go meanwhile,
+  or later, as a member's row does, or with `back_to` when it must be another one.
+- A menu asks for its rows at every frame. Give each row the ID of what it is about, never its
+  position, or an update moves the choice. A row the member may not use is `locked` with the
+  reason, and one with nothing to act on is `disabled`.
+- Names and titles of what stays open are `Said`, read at every frame, so that they follow a
+  change of language.
+- What can be higher than the window scrolls with `parts/scrolled`, so that the keyboard reaches
+  all of it.
+- Put what opens beside something at a `Place`. `parts/place.rs` alone decides where there is
+  room.
 
 A new part, or a new state of one, belongs in `app/src/gallery.rs` and in `lab/gallery.mjs`,
 which saves pictures of it beside the web client's own, in both themes and languages. Look at
@@ -184,9 +213,9 @@ The first debug build of the rest compiles libwebrtc's C++ glue slowly. GitHub r
 two with `--release`, which also shares its build with the live call test.
 
 `cargo test --locked --workspace` runs all of the tests. A release build leaves out those in
-`app/src/parts/tests.rs`, because GPUI records what they read only with debug assertions. So
-GitHub also runs `cargo test --locked --profile checked -p voxly-app`, a release build with
-debug assertions, which runs all of the app's.
+the `tests.rs` files under `app/src/parts`, because GPUI records what they read only with debug
+assertions. So GitHub also runs `cargo test --locked --profile checked -p voxly-app`, a release
+build with debug assertions, which runs all of the app's.
 
 After changing sign-in, realtime or media, run the live call test from the
 repository root. It puts the `headless` program in a call with three real

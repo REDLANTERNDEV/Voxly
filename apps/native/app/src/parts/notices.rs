@@ -184,6 +184,7 @@ impl Card {
             border: 0.,
             disabled: false,
             focus: Focus::Outline,
+            handle: None,
         }
         .build(window, cx)
         .group("close")
@@ -208,6 +209,7 @@ impl Card {
                 border: 0.,
                 disabled: false,
                 focus: Focus::Outline,
+                handle: None,
             }
             .build(window, cx)
             .self_start()

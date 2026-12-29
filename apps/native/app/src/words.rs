@@ -73,6 +73,13 @@ macro_rules! own {
 
 // Only what the web client does not say. A test fails for anything it does.
 own! {
+    SHOW_TEXT: "Show {name}", "Göster: {name}";
+    HIDE_TEXT: "Hide {name}", "Gizle: {name}";
+    UNDO: "Undo", "Geri al";
+    REDO: "Redo", "Yinele";
+    CUT: "Cut", "Kes";
+    PASTE: "Paste", "Yapıştır";
+    SELECT_ALL: "Select all", "Tümünü seç";
     ADDRESS: "Installation address", "Kurulum adresi";
     CODE_HINT: "From “{place}” on a signed-in device",
         "Girişli bir cihazdaki “{place}” bölümünden";

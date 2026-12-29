@@ -204,6 +204,13 @@ const parts: Record<string, [selector: string, property: string]> = {
   member_row_hover: [".member-row:hover", "background"],
   message_hover: [".message:hover", "background"],
 
+  field: [".input", "background"],
+  field_hint: [".input::placeholder", "color"],
+
+  confirm_backdrop: [".confirm-backdrop", "background"],
+  dialog_backdrop: [".chat-dialog-backdrop", "background"],
+  unsaved_refused: [".unsaved-bar.is-blocked", "background"],
+
   tooltip: [".screen-connection-warning > span", "background"],
   tooltip_border: [".screen-connection-warning > span", "border"],
   tooltip_text: [".screen-connection-warning > span", "color"],
@@ -217,6 +224,13 @@ const parts: Record<string, [selector: string, property: string]> = {
 
   loading_line: [".skeleton-line", "background"],
   loading_rail_line: [".skeleton-rail .skeleton-line", "background"]
+};
+
+/** The shadows that are not `--shadow`: the name in Rust, and the rule that casts it. */
+const shadows: Record<string, string> = {
+  menu_shadow: ".context-menu",
+  dialog_shadow: ".chat-dialog",
+  unsaved_shadow: ".unsaved-bar"
 };
 
 const tones = ["danger", "warning", "success", "neutral"] as const;
@@ -236,7 +250,9 @@ function lookFile(rules: readonly Rule[]) {
     "#[derive(Clone, Copy)]\npub struct Look {\n",
     ...names.map((name) => `    pub ${name}: Colour,\n`),
     `    /// Text in a Role's colour, in the order of \`ROLE_COLOURS\`.\n    pub role_names: [Colour; ${roleColors.length}],\n`,
-    "    pub shadow: Shadow,\n}\n"
+    "    pub shadow: Shadow,\n",
+    ...Object.keys(shadows).map((name) => `    pub ${name}: Shadow,\n`),
+    "}\n"
   );
   for (const [look, tokens] of Object.entries(looks)) {
     const roleNames = roleColors.map((color) => ruleColour(rules, tokens, ".role-tinted", "color", { "--role-color": color })); // prettier-ignore
@@ -244,7 +260,12 @@ function lookFile(rules: readonly Rule[]) {
       `\npub const ${look}: Look = Look {\n`,
       ...names.map((name) => `    ${name}: ${rustColour(colours.get(look)!.get(name)!)},\n`),
       `    role_names: [${roleNames.map(rustColour).join(", ")}],\n`,
-      `    shadow: ${rustShadow(substitute(tokens.get("--shadow")!, tokens))},\n};\n`
+      `    shadow: ${rustShadow(substitute(tokens.get("--shadow")!, tokens))},\n`,
+      ...Object.entries(shadows).map(
+        ([name, selector]) =>
+          `    ${name}: ${rustShadow(substitute(declared(rules, selector, "box-shadow"), tokens))},\n`
+      ),
+      "};\n"
     );
   }
 

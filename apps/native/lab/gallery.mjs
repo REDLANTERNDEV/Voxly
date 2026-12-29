@@ -35,9 +35,11 @@ const { InviterName } = await web("components/ui/InviterName.js");
 const { BrandLockup } = await web("components/ui/Navigation.js");
 const { NotificationViewport } = await web("components/ui/Notifications.js");
 const { MessageListSkeleton } = await web("components/AppShellSkeleton.js");
+const { UnsavedChangesBar } = await web("components/ui/UnsavedChangesBar.js");
 const { roleColors } = await import("@voxly/shared");
 
 const nothing = () => {};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const div = (style, ...children) => h("div", { style }, ...children);
 const flex = { alignItems: "center", display: "flex", gap: 14 };
 /** Classes that style what is inside them, without their own box. */
@@ -139,6 +141,15 @@ function page(t) {
   const notices = (...items) =>
     h("div", { className: "notices", style: { width: 380 } }, h(NotificationViewport, { items, t, onDismiss: nothing, onExpire: nothing, onAction: nothing })); // prettier-ignore
   const role = (color, name, kind) => ({ id: String(color), color, name, kind });
+
+  const field = (label, width, tag, props) =>
+    h(
+      "label",
+      { className: "form-field", style: { width } },
+      h("span", null, label),
+      h(tag, { className: "input", placeholder: t("room.chatPlaceholder"), readOnly: true, ...props })
+    );
+  const bar = (...state) => div({ margin: -16, marginTop: 0, width: 352 }, unsaved(t, ...state));
 
   return div(
     { display: "flex", flexDirection: "column", gap: 18, padding: 20 },
@@ -243,8 +254,174 @@ function page(t) {
         notice("success", "success", "notification.voiceNoticeTitle", "member.nicknameUpdated")
       )
     ),
-    row("loading", div({ width: 380 }, h(MessageListSkeleton, { label: t("room.loadingMessages") })))
+    row("loading", div({ width: 380 }, h(MessageListSkeleton, { label: t("room.loadingMessages") }))),
+    row(
+      "text field",
+      field(t("channel.name"), 180, "input", {}),
+      field(t("member.nicknameLabel"), 180, "input", { value: "Iğdır'lı Şule 👩🏽‍🚀" }),
+      field(t("serverSettings.accessLinks"), 180, "input", { type: "password", value: "ışık" }),
+      field(t("common.typeToConfirm"), 260, "textarea", { value: translate("tr", "server.deleteCopy") })
+    ),
+    row(
+      "menu, popover",
+      h("button", { className: "icon-btn", id: "menu", type: "button" }, h(Icons.MoreIcon)),
+      h("button", { className: "btn btn-ghost", id: "popover", type: "button" }, t("profileCard.open"))
+    ),
+    row(
+      "dialog",
+      ...["member.changeNickname", "channel.rename", "member.kick", "server.delete", "music.title"].map((key) =>
+        button("ghost", t(key))
+      )
+    ),
+    row("unsaved", div({ ...flex, gap: 46, marginLeft: 16 }, bar(false), bar(true), bar(false, true)))
   );
+}
+
+const unsaved = (t, blocked, saving = false) =>
+  h(UnsavedChangesBar, {
+    barRef: { current: null },
+    dirty: true,
+    blocked,
+    blockedMessage: t("profile.unsavedBlocked"),
+    saving,
+    canSave: true,
+    t,
+    onReset: nothing,
+    onSave: nothing
+  });
+
+/**
+ * What opens over the page: the web's own markup, since its components wait for a browser,
+ * and the keys that open the same in the native window. Each starts with nothing focused.
+ */
+function opened(t) {
+  const who = { nickname: "Şule" };
+  const item = (label, icon, props) => h("button", { type: "button", ...props }, h("span", null, label), icon);
+  const separator = h("hr", { className: "context-menu-separator" });
+  const role = (name, held, color, locked) =>
+    h(
+      "button",
+      { type: "button", "aria-checked": held, className: `member-role-option${locked ? " is-locked" : ""}` },
+      h("span", { className: "member-role-check" }),
+      h("span", {
+        className: `member-role-dot${color ? "" : " is-plain"}`,
+        style: color ? { "--role-color": color } : undefined
+      }),
+      h("span", { className: "member-role-name" }, name)
+    );
+  const menu = h(
+    "div",
+    { className: "context-menu sidebar-context-menu", "data-beside": "#menu" },
+    item(t("profileCard.open"), h(Icons.ProfileIcon)),
+    item(t("member.changeNickname"), h(Icons.EditIcon)),
+    separator,
+    h(
+      "div",
+      { className: "menu-submenu" },
+      h(
+        "button",
+        { type: "button", className: "menu-submenu-trigger", id: "roles", "aria-expanded": true },
+        h(
+          "span",
+          { className: "menu-submenu-copy" },
+          h("span", null, t("member.roles")),
+          h("small", null, t("role.recruiter"))
+        ),
+        h("span", { className: "menu-submenu-caret" }, "›")
+      )
+    ),
+    item(t("member.disconnect"), null, { disabled: true }),
+    separator,
+    item(t("member.kick"), h(Icons.TrashIcon), { className: "is-danger" })
+  );
+  const roles = h(
+    "div",
+    { className: "context-menu menu-submenu-panel is-panel", "data-beside": "#roles", "data-right": true },
+    role(t("role.recruiter"), true, roleColors[0]),
+    role(t("audio.notificationSounds"), false, roleColors[3]),
+    role(t("role.admin"), false, null, true),
+    separator,
+    role(t("role.everyone"), true, null, true)
+  );
+  const popover = h(
+    "div",
+    {
+      className: "anchored-popover context-menu",
+      "data-beside": "#popover",
+      style: { display: "grid", gap: 14, padding: 14, width: 320 }
+    },
+    h("label", { className: "form-field" }, h("span", null, t("member.nicknameLabel")), h("input", { className: "input", value: "Şulex", readOnly: true })), // prettier-ignore
+    unsaved(t, true)
+  );
+  const actions = (label, tone, disabled) =>
+    h(
+      "div",
+      { className: "confirm-actions" },
+      h("button", { className: "btn btn-ghost", type: "button" }, t("common.cancel")),
+      h("button", { className: `btn btn-${tone}`, disabled, type: "button" }, label)
+    );
+  const dialog = (...children) =>
+    h("div", { className: "confirm-backdrop" }, h("section", { className: "confirm-dialog" }, ...children));
+  const input = (label, value) =>
+    h("label", { className: "form-field" }, h("span", null, label), h("input", { className: "input", autoFocus: true, defaultValue: value })); // prettier-ignore
+  const back = (count) => Array(count).fill("shift-tab");
+  return [
+    [h("div", null, menu, roles), [...back(11), "enter", "end", "up", "right", "end"]],
+    [popover, [...back(10), "enter", "end", "x", "escape"], ["tab", "enter", "escape"]],
+    [
+      dialog(
+        h("h2", null, t("member.changeNickname")),
+        input(t("member.nicknameLabel"), "Şule"),
+        h("p", { className: "muted small" }, t("member.nicknameLength")),
+        actions(t("member.changeNickname"), "primary")
+      ),
+      [...back(9), "enter"]
+    ],
+    [
+      dialog(
+        h("h2", null, t("channel.rename")),
+        input(t("channel.name"), "x"),
+        h("p", { className: "error-text" }, t("channel.nameLength")),
+        actions(t("common.save"), "primary")
+      ),
+      [...back(8), "enter", "x", "enter"]
+    ],
+    [
+      dialog(
+        h("h2", null, t("member.kickTitle", who)),
+        h("p", null, t("member.kickCopy")),
+        actions(t("member.kick"), "danger")
+      ),
+      [...back(7), "enter"]
+    ],
+    [
+      dialog(
+        h("h2", null, t("server.deleteTitle", { server: "Voxly" })),
+        h("p", null, t("server.deleteCopy")),
+        input(t("common.typeToConfirm"), ""),
+        actions(t("server.delete"), "danger", true)
+      ),
+      [...back(6), "enter"]
+    ],
+    [
+      h(
+        "div",
+        { className: "chat-dialog-backdrop" },
+        h(
+          "section",
+          { className: "chat-dialog" },
+          h(
+            "header",
+            null,
+            h("h2", null, t("music.title")),
+            h("button", { className: "icon-btn", type: "button" }, h(Icons.CloseIcon))
+          ),
+          t("server.deleteCopy")
+        )
+      ),
+      [...back(5), "enter"]
+    ]
+  ].map(([markup, keys, leave = ["escape", "escape"]]) => ({ html: renderToStaticMarkup(markup), keys, leave }));
 }
 
 /** Undoes only what places a part in its page. */
@@ -269,8 +446,11 @@ const pointed = [[200, 38], [313, 38], [397, 38], [169, 94], [221, 94], [325, 94
 const tabs = [1, 5, 9, 14, 15, 18, 20];
 const strip = 380;
 
-/** Rows this far down are in a second picture of the window. */
-let below;
+/** Where each picture starts, so that together they have every row. */
+const tops = (below) => {
+  const count = Math.ceil(below / (size.height - 160)) + 1;
+  return Array.from({ length: count }, (_, index) => Math.round((below * index) / (count - 1)));
+};
 async function takeWeb(theme, language) {
   const view = await browser.newPage({ viewport: size, deviceScaleFactor: 2, reducedMotion: "reduce" });
   await view.route("**/brand/**", async (route) =>
@@ -295,9 +475,9 @@ async function takeWeb(theme, language) {
     await session.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
   }
   await view.waitForTimeout(300);
-  below = (await view.evaluate(() => document.documentElement.scrollHeight)) - size.height;
+  const below = (await view.evaluate(() => document.documentElement.scrollHeight)) - size.height;
   const pictures = [];
-  for (const y of [0, below]) {
+  for (const y of tops(below)) {
     await view.evaluate((top) => scrollTo({ top, behavior: "instant" }), y);
     pictures.push(await view.screenshot());
   }
@@ -317,8 +497,39 @@ async function takeWeb(theme, language) {
       states.push(await view.screenshot({ clip: { x: 0, y: 0, width: size.width, height: strip } }));
     }
   }
+  await view.mouse.move(1, 1);
+  await view.evaluate((top) => scrollTo({ top, behavior: "instant" }), below);
+  const layers = [];
+  for (const { html } of opened((key, values) => translate(language, key, values))) {
+    await view.evaluate((markup) => {
+      document.activeElement?.blur();
+      const over = document.createElement("div");
+      over.id = "over";
+      over.innerHTML = markup;
+      document.body.append(over);
+      // As the web's own components place them.
+      for (const part of over.querySelectorAll("[data-beside]")) {
+        const { height, width } = part.getBoundingClientRect();
+        const anchor = document.querySelector(part.dataset.beside).getBoundingClientRect();
+        const right = "right" in part.dataset;
+        const gap = part.matches(".sidebar-context-menu") ? 0 : 8;
+        const under = anchor.bottom + gap + height <= innerHeight - 8;
+        const top = right ? anchor.top : under ? anchor.bottom + gap : anchor.top - gap - height;
+        Object.assign(part.style, {
+          position: "fixed",
+          left: `${right ? anchor.right + gap : Math.min(anchor.left, innerWidth - 8 - width)}px`,
+          top: `${Math.min(top, innerHeight - 8 - height)}px`
+        });
+      }
+      over.querySelector("[autofocus]")?.focus();
+      over.querySelector("[autofocus]")?.select();
+    }, html);
+    await view.waitForTimeout(300);
+    layers.push(await view.screenshot());
+    await view.evaluate(() => document.querySelector("#over").remove());
+  }
   await view.close();
-  return [...pictures, ...states];
+  return { below, pictures, states, layers };
 }
 
 const native = spawn(join(root, "apps/native/target/debug/voxly-preview"), ["--gallery", "--lab"], {
@@ -340,12 +551,35 @@ async function takeNative(name) {
   return readFile(path);
 }
 
+/** Opens everything with the keyboard alone. */
+async function compareLayers(theme, language, below, layers) {
+  tell(`scroll ${below}`);
+  const own = [];
+  for (const { keys, leave } of opened((key, values) => translate(language, key, values))) {
+    tell("blur");
+    for (const key of keys) tell(`key ${key}`);
+    // A refusal blinks for 900 ms.
+    await wait(keys.at(-1) === "escape" ? 1100 : 250);
+    own.push(await takeNative("state.png"));
+    for (const key of leave) tell(`key ${key}`);
+  }
+  const both = await browser.newPage({ viewport: { width: 2 * size.width + 20, height: 200 }, deviceScaleFactor: 1 });
+  const image = (bytes) => `<img width="${size.width}" src="data:image/png;base64,${bytes.toString("base64")}">`;
+  for (const [index, layer] of layers.entries()) {
+    await both.setContent(
+      `<body style="margin:0;display:grid;grid-template-columns:auto auto;gap:4px 20px;background:#888">${image(layer)}${image(own[index])}</body>`
+    );
+    await both.screenshot({ path: join(folder, `both-${theme}-${language}-opened-${index + 1}.png`), fullPage: true });
+  }
+  await both.close();
+}
+
 async function compareStates(theme, states) {
   tell("scroll 0");
   const own = [];
   for (const [x, y] of pointed) {
     tell(`point ${x} ${y}`);
-    await new Promise((done) => setTimeout(done, 200));
+    await wait(200);
     own.push(await takeNative("state.png"));
   }
   tell("point 1100 700");
@@ -353,7 +587,7 @@ async function compareStates(theme, states) {
   for (let pressed = 1; pressed <= tabs.at(-1); pressed++) {
     tell("key tab");
     if (!tabs.includes(pressed)) continue;
-    await new Promise((done) => setTimeout(done, 200));
+    await wait(200);
     own.push(await takeNative("state.png"));
   }
   const both = await browser.newPage({ viewport: { width: 1220, height: 200 }, deviceScaleFactor: 2 });
@@ -370,34 +604,36 @@ async function compareStates(theme, states) {
 try {
   tell("still");
   // The brand mark is drawn once it is loaded, so not yet in the first picture.
-  await takeNative("dark-en-top.png");
-  for (const [theme, language] of [
+  await takeNative("state.png");
+  const looks = [
     ["dark", "en"],
     ["light", "en"],
     ["dark", "tr"],
     ["light", "tr"]
-  ]) {
-    const [first, second, ...states] = await takeWeb(theme, language);
+  ];
+  const fromWeb = looks.map(([theme, language]) => takeWeb(theme, language));
+  // One that fails is heard of when its turn comes.
+  for (const pictures of fromWeb) pictures.catch(() => {});
+  for (const [theme, language] of looks) {
+    const { below, pictures, states, layers } = await fromWeb.shift();
     tell(`theme ${theme}`);
     tell(`language ${language}`);
     tell("blur");
-    tell("scroll 0");
-    await new Promise((done) => setTimeout(done, 400));
-    const own = [await takeNative(`${theme}-${language}-top.png`)];
-    tell(`scroll ${below}`);
-    await new Promise((done) => setTimeout(done, 400));
-    own.push(await takeNative(`${theme}-${language}-rest.png`));
+    const own = [];
+    for (const [index, y] of tops(below).entries()) {
+      tell(`scroll ${y}`);
+      await wait(400);
+      own.push(await takeNative(`${theme}-${language}-${index + 1}.png`));
+    }
     if (states.length) await compareStates(theme, states);
+    await compareLayers(theme, language, below, layers);
     const both = await browser.newPage({ viewport: { width: 2 * size.width + 20, height: 200 }, deviceScaleFactor: 1 });
-    for (const [part, left, right] of [
-      ["top", first, own[0]],
-      ["rest", second, own[1]]
-    ]) {
+    for (const [index, left] of pictures.entries()) {
       const image = (bytes) => `<img width="${size.width}" src="data:image/png;base64,${bytes.toString("base64")}">`;
       await both.setContent(
-        `<body style="margin:0;display:grid;grid-template-columns:auto auto;gap:4px 20px;background:#888;font:16px sans-serif"><b>Web</b><b>Preview</b>${image(left)}${image(right)}</body>`
+        `<body style="margin:0;display:grid;grid-template-columns:auto auto;gap:4px 20px;background:#888;font:16px sans-serif"><b>Web</b><b>Preview</b>${image(left)}${image(own[index])}</body>`
       );
-      await both.screenshot({ path: join(folder, `both-${theme}-${language}-${part}.png`), fullPage: true });
+      await both.screenshot({ path: join(folder, `both-${theme}-${language}-${index + 1}.png`), fullPage: true });
     }
     await both.close();
   }

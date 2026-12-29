@@ -1,8 +1,8 @@
 //! The language and theme: what the member chose, or else what the computer uses.
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, rc::Rc};
 
-use gpui::{App, Global, Window, WindowAppearance};
+use gpui::{App, Global, SharedString, Window, WindowAppearance};
 use serde_json::Value;
 use voxly_platform::appearance::{self, TitleBar};
 
@@ -225,6 +225,29 @@ pub fn language(cx: &App) -> Language {
 
 pub fn say(word: Word, cx: &App) -> &'static str {
     word.to(language(cx))
+}
+
+/// For what stays open: asked for again at every frame, so it follows the language too. A
+/// word, or a function that fills one in.
+#[derive(Clone)]
+pub struct Said(Rc<dyn Fn(&App) -> SharedString>);
+
+impl Said {
+    pub fn now(&self, cx: &App) -> SharedString {
+        (self.0)(cx)
+    }
+}
+
+impl From<Word> for Said {
+    fn from(word: Word) -> Self {
+        Self(Rc::new(move |cx| say(word, cx).into()))
+    }
+}
+
+impl<F: Fn(&App) -> SharedString + 'static> From<F> for Said {
+    fn from(said: F) -> Self {
+        Self(Rc::new(said))
+    }
 }
 
 #[cfg(test)]

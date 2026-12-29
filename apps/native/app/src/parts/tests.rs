@@ -9,17 +9,25 @@ use gpui::{
 use serde_json::Value;
 
 use super::notices::{Notice, Notices, Tone};
-use crate::{gallery::Gallery, move_by_tab, settings, web::words};
+use crate::{gallery::Gallery, listen_to_keys, settings, web::words};
 
-const CONTROLS: [&str; 4] = ["Button", "Switch", "CheckBox", "Slider"];
+const CONTROLS: [&str; 7] = [
+    "Button",
+    "Switch",
+    "CheckBox",
+    "Slider",
+    "TextInput",
+    "MultilineTextInput",
+    "PasswordInput",
+];
 
 fn gallery(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(|cx| {
         settings::start(None, Some("en"), cx);
         cx.set_reduce_motion(true);
-        move_by_tab(cx);
+        listen_to_keys(cx);
     });
-    let (_, cx) = cx.add_window_view(|_, cx| Gallery::new(cx));
+    let (_, cx) = cx.add_window_view(Gallery::new);
     cx.simulate_resize(size(px(1180.), px(2400.)));
     cx.update(|window, _| window.activate_window());
     cx.simulate_accessibility_activation();
@@ -114,6 +122,63 @@ fn keys_turn_a_switch_and_move_a_slider(cx: &mut TestAppContext) {
             keystroke: Keystroke::parse(key).unwrap(),
         });
         assert_ne!(of(cx, role), before, "{role}");
+    }
+}
+
+#[gpui::test]
+fn everything_that_opens_works_with_the_keyboard_alone(cx: &mut TestAppContext) {
+    let cx = gallery(cx);
+    let press = |cx: &mut VisualTestContext, key: &'static str| {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+        });
+        cx.run_until_parked();
+    };
+    let focused = |cx: &mut VisualTestContext| {
+        let tree = tree(cx);
+        let row = tree["active_descendant_focus"].as_str();
+        let id = row.or(tree["gpui_focus"].as_str()).unwrap_or_default();
+        let aria = &tree["nodes"][id]["aria"];
+        let text = |key: &str| aria[key].as_str().unwrap_or_default().to_string();
+        (text("role"), text("label"))
+    };
+    let open = |cx: &mut VisualTestContext| {
+        let tree = tree(cx);
+        let nodes = tree["nodes"].as_object().unwrap().values();
+        let layers = nodes.filter(|node| {
+            ["Dialog", "Menu"]
+                .iter()
+                .any(|it| node["aria"]["role"] == *it)
+        });
+        let names = layers.map(|node| node["aria"]["label"].as_str().unwrap().to_string());
+        names.collect::<Vec<_>>()
+    };
+    for (opener, name, first) in [
+        ("Actions for Şule", "Actions for Şule", "Profile"),
+        ("Profile", "Profile", "Nickname"),
+        ("Change nickname", "Change nickname", "Nickname"),
+        ("Rename channel", "Rename channel", "Channel name"),
+        ("Kick from server", "Kick Şule?", "Cancel"),
+        (
+            "Delete server",
+            "Delete Voxly?",
+            "Type the exact name to confirm",
+        ),
+        ("Music", "Music", "Close"),
+    ] {
+        for _ in 0..100 {
+            if focused(cx) == ("Button".into(), opener.into()) {
+                break;
+            }
+            press(cx, "tab");
+        }
+        press(cx, "enter");
+        assert_eq!(open(cx), [name], "from {opener}");
+        assert_eq!(focused(cx).1, first);
+        press(cx, "escape");
+        assert!(open(cx).is_empty(), "{name} stays");
+        assert_eq!(focused(cx).1, opener);
     }
 }
 

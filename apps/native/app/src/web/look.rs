@@ -141,6 +141,11 @@ pub struct Look {
     pub role_dot_plain: Colour,
     pub member_row_hover: Colour,
     pub message_hover: Colour,
+    pub field: Colour,
+    pub field_hint: Colour,
+    pub confirm_backdrop: Colour,
+    pub dialog_backdrop: Colour,
+    pub unsaved_refused: Colour,
     pub tooltip: Colour,
     pub tooltip_border: Colour,
     pub tooltip_text: Colour,
@@ -167,6 +172,9 @@ pub struct Look {
     /// Text in a Role's colour, in the order of `ROLE_COLOURS`.
     pub role_names: [Colour; 10],
     pub shadow: Shadow,
+    pub menu_shadow: Shadow,
+    pub dialog_shadow: Shadow,
+    pub unsaved_shadow: Shadow,
 }
 
 pub const LIGHT: Look = Look {
@@ -306,6 +314,11 @@ pub const LIGHT: Look = Look {
     role_dot_plain: Colour(0x626c77ff),
     member_row_hover: Colour(0xf2f4f6ff),
     message_hover: Colour(0xffffffad),
+    field: Colour(0xeff2f5ff),
+    field_hint: Colour(0x707a84ff),
+    confirm_backdrop: Colour(0x0303016b),
+    dialog_backdrop: Colour(0x00000059),
+    unsaved_refused: Colour(0xfbe0e0ff),
     tooltip: Colour(0xffffffff),
     tooltip_border: Colour(0xcbd2d9ff),
     tooltip_text: Colour(0x111317ff),
@@ -331,6 +344,9 @@ pub const LIGHT: Look = Look {
     notice_neutral_mark_border: Colour(0x343a4247),
     role_names: [Colour(0xa02f30ff), Colour(0xa04b19ff), Colour(0x7b5e11ff), Colour(0x237443ff), Colour(0x136d65ff), Colour(0x215d9cff), Colour(0x404aa5ff), Colour(0x683c94ff), Colour(0x942f69ff), Colour(0x59616bff)],
     shadow: Shadow { x: 0.0, y: 24.0, blur: 72.0, colour: Colour(0x11131724) },
+    menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
+    dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
 pub const DARK: Look = Look {
@@ -470,6 +486,11 @@ pub const DARK: Look = Look {
     role_dot_plain: Colour(0x98a6b5ff),
     member_row_hover: Colour(0x171c22ff),
     message_hover: Colour(0x12161bad),
+    field: Colour(0x14181dff),
+    field_hint: Colour(0x8996a4ff),
+    confirm_backdrop: Colour(0x0303016b),
+    dialog_backdrop: Colour(0x00000059),
+    unsaved_refused: Colour(0x322125ff),
     tooltip: Colour(0x12161bff),
     tooltip_border: Colour(0x2f3944ff),
     tooltip_text: Colour(0xf2f4f7ff),
@@ -495,6 +516,9 @@ pub const DARK: Look = Look {
     notice_neutral_mark_border: Colour(0xc4ccd447),
     role_names: [Colour(0xe6b8baff), Colour(0xe6bfb6ff), Colour(0xd1c5b6ff), Colour(0xb4cfbeff), Colour(0xb2cccaff), Colour(0xb4c5e6ff), Colour(0xbabeecff), Colour(0xc8bbe2ff), Colour(0xdfb8ccff), Colour(0xc2c7ccff)],
     shadow: Shadow { x: 0.0, y: 26.0, blur: 80.0, colour: Colour(0x00000075) },
+    menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
+    dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
 pub const SCENE: Look = Look {
@@ -634,6 +658,11 @@ pub const SCENE: Look = Look {
     role_dot_plain: Colour(0xa3afbcff),
     member_row_hover: Colour(0x171c22ff),
     message_hover: Colour(0x12161bad),
+    field: Colour(0x13171cff),
+    field_hint: Colour(0x939eaaff),
+    confirm_backdrop: Colour(0x0303016b),
+    dialog_backdrop: Colour(0x00000059),
+    unsaved_refused: Colour(0x322125ff),
     tooltip: Colour(0x12161bff),
     tooltip_border: Colour(0x343a42ff),
     tooltip_text: Colour(0xf2f4f7ff),
@@ -659,6 +688,9 @@ pub const SCENE: Look = Look {
     notice_neutral_mark_border: Colour(0xc4ccd447),
     role_names: [Colour(0xe6b8baff), Colour(0xe6bfb6ff), Colour(0xd1c5b6ff), Colour(0xb4cfbeff), Colour(0xb2cccaff), Colour(0xb4c5e6ff), Colour(0xbabeecff), Colour(0xc8bbe2ff), Colour(0xdfb8ccff), Colour(0xc2c7ccff)],
     shadow: Shadow { x: 0.0, y: 26.0, blur: 80.0, colour: Colour(0x00000075) },
+    menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
+    dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
 /// The Role palette, as the server names each colour.

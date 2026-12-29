@@ -133,6 +133,7 @@ impl RenderOnce for Slider {
             border: 0.,
             disabled,
             focus: Focus::Outline,
+            handle: None,
         }
         .build(window, cx)
         .aria_numeric_value(value.into())

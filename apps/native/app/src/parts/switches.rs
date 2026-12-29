@@ -95,6 +95,7 @@ impl RenderOnce for Toggle {
             border,
             disabled: self.disabled,
             focus,
+            handle: None,
         }
         .build(window, cx)
         .aria_toggled(Toggled::from(on))
@@ -132,7 +133,7 @@ impl RenderOnce for Toggle {
                     .w(px(20.))
                     .border_color(border)
                     .bg(fill)
-                    .when(on, |control| control.child(tick(mark)))
+                    .when(on, |control| control.child(tick(mark, 1.)))
             }
         };
         if self.disabled {
@@ -144,7 +145,7 @@ impl RenderOnce for Toggle {
 
 /// The web turns the corner of a box by 45 degrees. Inside its lines, which are 2 thick, it
 /// is 10 wide and 5 high.
-fn tick(colour: Colour) -> impl IntoElement {
+pub(super) fn tick(colour: Colour, scale: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -153,8 +154,8 @@ fn tick(colour: Colour) -> impl IntoElement {
             let turned = |x: f32, y: f32| {
                 let centre = bounds.center();
                 point(
-                    centre.x + px((x + y) * half),
-                    centre.y + px((y - x) * half - 1.),
+                    centre.x + px((x + y) * half * scale),
+                    centre.y + px(((y - x) * half - 1.) * scale),
                 )
             };
             let mut path = PathBuilder::stroke(px(2.));

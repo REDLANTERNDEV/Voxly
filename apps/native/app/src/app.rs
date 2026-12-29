@@ -30,12 +30,12 @@ use voxly_platform::{
 };
 
 use crate::{
-    field::{Field, Submitted},
     lab,
     look::{Colour, Icon, Look},
     parts::{
         buttons::{Button, IconButton, Segments, State, Tone},
-        marks,
+        field::{Field, Kind, Submitted},
+        layers, marks,
         people::{Avatar, Whose},
         switches::Toggle,
     },
@@ -119,14 +119,16 @@ impl Voxly {
             .detach();
         let address = cx.new(|cx| {
             let example = |_: &App| "chat.example.com".into();
-            Field::new(own::ADDRESS, example, address, cx)
+            let mut field = Field::new(Kind::Line, own::ADDRESS, window, cx).hint_with(example);
+            field.set(&address, cx);
+            field
         });
         let code = cx.new(|cx| {
             let from = |cx: &App| {
                 let place = say(words::SETTINGS_ACCOUNT, cx);
-                fill(say(own::CODE_HINT, cx), "place", place)
+                fill(say(own::CODE_HINT, cx), "place", place).into()
             };
-            Field::new(words::LINK_CODE_LABEL, from, String::new(), cx)
+            Field::new(Kind::Line, words::LINK_CODE_LABEL, window, cx).hint_with(from)
         });
         cx.subscribe_in(&address, window, |this, _, _: &Submitted, window, cx| {
             this.code.update(cx, |code, cx| code.focus(window, cx));
@@ -174,13 +176,13 @@ impl Voxly {
     }
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let code = self.code.read(cx).text.clone();
+        let code = self.code.read(cx).trimmed().to_string();
         self.sign_in_with(async move { Ok(code) }, None, window, cx);
     }
 
     /// For a server that wants a browser's proof before it takes a Link code.
     fn sign_in_by_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = match Session::new(&self.address.read(cx).text) {
+        let session = match Session::new(self.address.read(cx).trimmed()) {
             Ok(session) => session,
             Err(error) => {
                 self.problem = Some(format!("{error:#}").into());
@@ -209,7 +211,7 @@ impl Voxly {
         if !matches!(self.page, Page::SignIn(Step::Form)) {
             return;
         }
-        let address = self.address.read(cx).text.clone();
+        let address = self.address.read(cx).trimmed().to_string();
         self.problem = None;
         self.page = Page::SignIn(Step::Checking);
         cx.notify();
@@ -270,7 +272,7 @@ impl Voxly {
         cx: &mut Context<Self>,
     ) {
         self.own = user.id.clone();
-        self.code.update(cx, |code, _| code.text.clear());
+        self.code.update(cx, |code, cx| code.set("", cx));
         let _runtime = self.runtime.enter();
         let (commands, mut events) = Client::start(session, user, self.devices);
         self.commands = Some(commands);
@@ -510,7 +512,7 @@ impl Voxly {
                     let words: Vec<&str> = line.split_whitespace().collect();
                     match words.as_slice() {
                         ["code", code] => {
-                            this.code.update(cx, |field, _| field.text = (*code).into());
+                            this.code.update(cx, |field, cx| field.set(code, cx));
                             this.sign_in(window, cx);
                         }
                         ["join"] => {
@@ -633,7 +635,7 @@ impl Voxly {
                 say(own::OPEN_BROWSER, cx),
                 Tone::Primary,
                 cx.listener(|this, _, _, cx| {
-                    if let Ok(session) = Session::new(&this.address.read(cx).text) {
+                    if let Ok(session) = Session::new(this.address.read(cx).trimmed()) {
                         cx.open_url(&session.origin());
                     }
                 }),
@@ -1363,7 +1365,7 @@ fn picture(image: Option<&Arc<RenderImage>>, fit: ObjectFit) -> AnyElement {
 }
 
 impl Render for Voxly {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(feature = "lab")]
         {
             self.drawn += 1;
@@ -1401,20 +1403,18 @@ impl Render for Voxly {
                 )
                 .into_any_element(),
         };
-        div()
+        let picker = self.picker.as_ref();
+        let page = div()
             .size_full()
             .relative()
+            .child(page)
+            .children(picker.map(|choices| self.picker_dialog(choices, cx)));
+        layers::root(page.into_any_element(), window, cx)
             .bg(look.bg)
             .text_color(look.fg)
             .font_family(fonts(cx).text.clone())
             .text_size(px(14.))
             .line_height(relative(1.5))
-            .child(page)
-            .children(
-                self.picker
-                    .as_ref()
-                    .map(|choices| self.picker_dialog(choices, cx)),
-            )
     }
 }
 
