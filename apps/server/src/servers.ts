@@ -26,7 +26,8 @@ import {
   isAfkTimeoutMinutes,
   type CategorySummary,
   type AfkTimeoutMinutes,
-  type RoomSummary
+  type RoomSummary,
+  type RoomsResponse
 } from "@voxly/shared";
 import { audit, auditRoom } from "./audit.js";
 import { requireOwner, requireUser } from "./auth/sessions.js";
@@ -732,7 +733,7 @@ export function registerServerRoutes(context: RouteContext) {
       rooms: roomsVisibleTo(database.sqlite, defaultServerId, user.id),
       categories: categoriesForServer(database, defaultServerId),
       uncategorizedPosition: uncategorizedPositionForServer(database, defaultServerId)
-    };
+    } satisfies RoomsResponse;
   });
 }
 

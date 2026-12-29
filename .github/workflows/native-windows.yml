@@ -9,6 +9,8 @@ on:
     branches: [native-desktop]
     paths:
       - 'apps/native/**'
+      # Rust tests check the contract crate against them.
+      - 'packages/shared/examples/**'
       # A test compares the names in it with Preview's own.
       - 'apps/desktop/src-tauri/tauri.conf.json'
       - '.github/workflows/native-windows.yml'

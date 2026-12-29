@@ -587,7 +587,33 @@ export type VoiceSetVisualSubscriptionsAck =
         | "target_visual_unavailable";
     };
 
+/**
+ * What one peer sends another, as the server sees it: it forwards a signal
+ * without reading it. `PeerSignal` is what the peers themselves agree on.
+ */
 export type RtcSignal = Record<string, unknown>;
+
+/** Which of the sender's streams carries what, because a stream's own id says nothing. */
+export interface SignalStreamDescriptor {
+  id: string;
+  kind: "audio" | VisualMediaKind;
+}
+
+/** One route to the sender, with the fields a browser gives it. */
+export interface PeerCandidate {
+  candidate?: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+  usernameFragment?: string | null;
+}
+
+/** Every signal a peer in the mesh sends, whether it is a browser, the Music bot or the desktop app. */
+export type PeerSignal =
+  | { type: "offer"; sdp: string; streams?: SignalStreamDescriptor[] }
+  | { type: "answer"; sdp: string; streams?: SignalStreamDescriptor[] }
+  | { type: "candidate"; candidate: PeerCandidate }
+  | RtcRecoveryRequest
+  | RtcIceRestartRequest;
 
 /**
  * A request to replace the connection: the receiver drops its peer and
@@ -2411,4 +2437,81 @@ export function rewriteMentionLabels(body: string, mentions: MessageMention[]) {
     offset = mention.end;
   }
   return { body: result + body.slice(offset), mentions: rewritten };
+}
+
+/**
+ * Which contract this source describes. An Installation states it in
+ * `/api/config`, because the desktop app's interface does not arrive with the
+ * Installation and the two can be different ages (ADR-0049).
+ *
+ * Raise it only with a change an older desktop app cannot live with: a field it
+ * reads is gone or means something else, or an event it needs has another name.
+ * A new event, an optional field or a new word in a union is not such a change.
+ * A new member of a union told apart by a tag, such as `MentionTarget`, and a
+ * new media kind can be: an app that does not know it drops the whole event.
+ */
+export const contractVersion = 1;
+
+/** The part of `/api/config` a desktop app reads. */
+export interface ContractStatement {
+  /** Left out only by Installations older than this field, which speak version 1. */
+  contractVersion?: number;
+}
+
+export interface CurrentUserResponse {
+  user: PublicUser;
+}
+
+export interface RoomsResponse {
+  rooms: RoomSummary[];
+  categories: CategorySummary[];
+  uncategorizedPosition: number;
+}
+
+export interface RtcIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface RtcConfigResponse {
+  iceServers: RtcIceServer[];
+  /** When the relay credentials end, in seconds since 1970; null without a relay. */
+  expiresAt: number | null;
+}
+
+/** The answer to a Link code: what the arriving Device asks again with, and the number both sides show. */
+export interface DeviceLinkClaim {
+  claimToken: string;
+  confirmation: string;
+}
+
+/** A sign-in that waits for approval in the member's browser (ADR-0027). */
+export interface DesktopAuthorization {
+  id: string;
+  secret: string;
+  confirmation: string;
+  expiresInSeconds: number;
+}
+
+/** Whether an arriving Device was approved. The session itself comes as a cookie. */
+export type DeviceSignInOutcome =
+  { status: "approved"; user: PublicUser } | { status: "pending" | "refused" | "expired" };
+
+/**
+ * What the desktop app asks over HTTP, by route. `examples/requests.json` holds
+ * an example of each and the desktop app's own list must name the same routes,
+ * so a route is added here in the change that first uses it there.
+ */
+export interface DesktopRequests {
+  "GET /api/config": { answer: ContractStatement };
+  "GET /api/me": { answer: CurrentUserResponse };
+  /** Says that the cookie of a rotated session arrived (ADR-0033). */
+  "POST /api/session/confirm": { answer: undefined };
+  "GET /api/rooms": { answer: RoomsResponse };
+  "GET /api/rtc/config": { answer: RtcConfigResponse };
+  "POST /api/devices/links/claim": { body: { code: string }; answer: DeviceLinkClaim };
+  "POST /api/devices/links/collect": { body: { claimToken: string }; answer: DeviceSignInOutcome };
+  "POST /api/devices/desktop-authorizations": { body: { launchId: string }; answer: DesktopAuthorization };
+  "POST /api/devices/desktop-authorizations/:id/collect": { body: { secret: string }; answer: DeviceSignInOutcome };
 }

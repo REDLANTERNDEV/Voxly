@@ -1,0 +1,908 @@
+{
+  "serverToClient": {
+    "account:deleted": [{ "reason": "request_approved" }, { "reason": "owner_initiated" }],
+    "account:deletionRequestCreated": [{ "requestId": "request-1" }],
+    "presence:choice": [
+      { "status": "online", "until": null },
+      { "status": "idle", "until": "2026-12-29T19:00:00.000Z" },
+      { "status": "dnd", "until": null },
+      { "status": "invisible", "until": null }
+    ],
+    "presence:serverSnapshot": [
+      {
+        "serverId": "server-1",
+        "users": [
+          {
+            "mentionCode": "ADA123",
+            "userId": "user-ada",
+            "nickname": "Ada",
+            "role": "owner",
+            "roleIds": ["role-admin"],
+            "status": "online",
+            "isBot": false
+          },
+          { "userId": "user-deniz", "nickname": "Deniz", "role": "member" }
+        ]
+      }
+    ],
+    "presence:serverOnline": [
+      {
+        "serverId": "server-1",
+        "user": {
+          "mentionCode": "ADA123",
+          "userId": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "roleIds": ["role-admin"],
+          "status": "idle",
+          "isBot": false
+        }
+      }
+    ],
+    "presence:serverOffline": [{ "serverId": "server-1", "userId": "user-ada" }],
+    "presence:serverStatus": [
+      { "serverId": "server-1", "userId": "user-ada", "status": "online" },
+      { "serverId": "server-1", "userId": "user-ada", "status": "idle" },
+      { "serverId": "server-1", "userId": "user-ada", "status": "dnd" }
+    ],
+    "notifications:changed": [{ "serverId": "server-1" }],
+    "message:new": [
+      {
+        "kind": "message",
+        "mentions": [],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "Good evening",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": null,
+        "replyTo": null
+      },
+      {
+        "kind": "memberJoined",
+        "mentions": [],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": null,
+        "replyTo": null
+      },
+      {
+        "kind": "messagePinned",
+        "mentions": [],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "message-40",
+        "replyTo": {
+          "kind": "messagePinned",
+          "messageId": "message-40",
+          "userId": "user-deniz",
+          "nickname": "Deniz",
+          "authorDeleted": false,
+          "body": "",
+          "mentions": []
+        }
+      },
+      {
+        "kind": "message",
+        "mentions": [
+          {
+            "id": "mention-1",
+            "nickname": "Deniz",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 0,
+            "end": 6
+          },
+          {
+            "id": "mention-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "everyone",
+            "start": 7,
+            "end": 16
+          },
+          {
+            "id": "mention-3",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "here",
+            "start": 17,
+            "end": 22
+          }
+        ],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "@Deniz @everyone @here",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "message-40",
+        "replyTo": {
+          "kind": "message",
+          "messageId": "message-40",
+          "userId": "user-deniz",
+          "nickname": "Deniz",
+          "authorDeleted": false,
+          "body": "@Deniz @everyone @here @Players",
+          "mentions": [
+            {
+              "id": "mention-1",
+              "nickname": "Deniz",
+              "mentionCode": "DNZ456",
+              "authorDeleted": false,
+              "recipientIds": ["user-deniz"],
+              "kind": "person",
+              "userId": "user-deniz",
+              "start": 0,
+              "end": 6
+            },
+            {
+              "id": "mention-2",
+              "nickname": "",
+              "mentionCode": "",
+              "authorDeleted": false,
+              "recipientIds": ["user-deniz"],
+              "kind": "everyone",
+              "start": 7,
+              "end": 16
+            },
+            {
+              "id": "mention-3",
+              "nickname": "",
+              "mentionCode": "",
+              "authorDeleted": false,
+              "recipientIds": ["user-deniz"],
+              "kind": "here",
+              "start": 17,
+              "end": 22
+            },
+            {
+              "id": "mention-role-0",
+              "nickname": "",
+              "mentionCode": "",
+              "authorDeleted": false,
+              "recipientIds": ["user-deniz"],
+              "kind": "role",
+              "roleId": "role-0",
+              "start": 23,
+              "end": 31,
+              "roleName": "Players",
+              "roleColor": "#d93f3f",
+              "roleKind": null,
+              "roleDeleted": false
+            }
+          ]
+        }
+      },
+      {
+        "kind": "message",
+        "mentions": [
+          {
+            "id": "mention-role-0",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-0",
+            "start": 0,
+            "end": 8,
+            "roleName": "Players",
+            "roleColor": "#d93f3f",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 9,
+            "end": 17,
+            "roleName": "Players",
+            "roleColor": "#d9661a",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-2",
+            "start": 18,
+            "end": 26,
+            "roleName": "Players",
+            "roleColor": "#a8800a",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-3",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-3",
+            "start": 27,
+            "end": 35,
+            "roleName": "Players",
+            "roleColor": "#2f9e5b",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-4",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-4",
+            "start": 36,
+            "end": 44,
+            "roleName": "Players",
+            "roleColor": "#14958a",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-5",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-5",
+            "start": 45,
+            "end": 53,
+            "roleName": "Players",
+            "roleColor": "#2b7fd4",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-6",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-6",
+            "start": 54,
+            "end": 62,
+            "roleName": "Players",
+            "roleColor": "#5865e0",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-7",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-7",
+            "start": 63,
+            "end": 71,
+            "roleName": "Players",
+            "roleColor": "#8e52c9",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-8",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-8",
+            "start": 72,
+            "end": 80,
+            "roleName": "Players",
+            "roleColor": "#c9408f",
+            "roleKind": null,
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-9",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-9",
+            "start": 81,
+            "end": 89,
+            "roleName": "Players",
+            "roleColor": "#7a8591",
+            "roleKind": null,
+            "roleDeleted": false
+          }
+        ],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "@Players @Players @Players @Players @Players @Players @Players @Players @Players @Players",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": null,
+        "replyTo": null
+      },
+      {
+        "kind": "message",
+        "mentions": [
+          {
+            "id": "mention-role-20",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-20",
+            "start": 0,
+            "end": 8,
+            "roleName": null,
+            "roleColor": null,
+            "roleKind": "admin",
+            "roleDeleted": false
+          },
+          {
+            "id": "mention-role-21",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "kind": "role",
+            "roleId": "role-21",
+            "start": 9,
+            "end": 17,
+            "roleName": null,
+            "roleColor": null,
+            "roleKind": "everyone",
+            "roleDeleted": false
+          }
+        ],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "@Admin   @everyone",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": null,
+        "replyTo": null
+      },
+      {
+        "kind": "message",
+        "mentions": [],
+        "reactionState": { "version": 0, "reactions": [] },
+        "pinnedAt": null,
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "Good evening",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": null,
+        "suppressedEmbedKeys": [],
+        "replyToMessageId": "message-39",
+        "replyTo": null
+      }
+    ],
+    "message:updated": [
+      {
+        "kind": "message",
+        "mentions": [],
+        "reactionState": { "version": 2, "reactions": [{ "emoji": "👍", "userIds": ["user-deniz"] }] },
+        "pinnedAt": "2026-12-29T18:06:00.000Z",
+        "serverId": "server-1",
+        "sequence": 41,
+        "id": "message-41",
+        "roomId": "room-text",
+        "userId": "user-ada",
+        "nickname": "Ada",
+        "authorDeleted": false,
+        "body": "Good morning",
+        "createdAt": "2026-12-29T18:00:00.000Z",
+        "editedAt": "2026-12-29T18:05:00.000Z",
+        "suppressedEmbedKeys": ["youtube:abc"],
+        "replyToMessageId": "message-40",
+        "replyTo": {
+          "kind": "memberJoined",
+          "messageId": "message-40",
+          "userId": "user-deniz",
+          "nickname": "Deniz",
+          "authorDeleted": false,
+          "body": "",
+          "mentions": []
+        }
+      }
+    ],
+    "message:reactions": [
+      {
+        "version": 3,
+        "reactions": [{ "emoji": "🎉", "userIds": ["user-ada", "user-deniz"] }],
+        "serverId": "server-1",
+        "roomId": "room-text",
+        "messageId": "message-41"
+      }
+    ],
+    "message:pinsChanged": [{ "serverId": "server-1", "roomId": "room-text" }],
+    "message:deleted": [{ "roomId": "room-text", "messageId": "message-41" }],
+    "voice:joined": [
+      {
+        "roomId": "room-voice",
+        "user": {
+          "mentionCode": "ADA123",
+          "userId": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "roleIds": ["role-admin"],
+          "status": "online",
+          "isBot": false
+        }
+      }
+    ],
+    "voice:left": [{ "roomId": "room-voice", "userId": "user-ada" }],
+    "voice:snapshot": [
+      {
+        "roomId": "room-voice",
+        "viewerInVoiceRoom": true,
+        "members": [
+          {
+            "mediaInstanceId": "media-1",
+            "user": {
+              "mentionCode": "ADA123",
+              "userId": "user-ada",
+              "nickname": "Ada",
+              "role": "owner",
+              "roleIds": ["role-admin"],
+              "status": "online",
+              "isBot": false
+            },
+            "media": { "mic": true, "camera": false, "screen": true, "deafened": false, "speaking": true },
+            "moderation": { "muted": false, "deafened": false }
+          },
+          {
+            "user": { "userId": "user-deniz", "nickname": "Deniz", "role": "member" },
+            "media": { "mic": false, "camera": false, "screen": false, "deafened": true, "speaking": false },
+            "moderation": { "muted": true, "deafened": true }
+          }
+        ],
+        "callLengthMs": 61500
+      },
+      { "roomId": "room-voice", "viewerInVoiceRoom": false, "members": [] }
+    ],
+    "voice:visualSubscriberState": [
+      { "roomId": "room-voice", "viewerUserId": "user-deniz", "subscribedKinds": ["camera", "screen"] },
+      { "roomId": "room-voice", "viewerUserId": "user-deniz", "subscribedKinds": [] }
+    ],
+    "voice:forceLeave": [
+      { "roomId": "room-voice", "reason": "joined_another_room" },
+      { "roomId": "room-voice", "reason": "joined_another_device" },
+      { "roomId": "room-voice", "reason": "owner_disconnect" },
+      { "roomId": "room-voice", "reason": "server_access_revoked" },
+      { "roomId": "room-voice", "reason": "room_deleted" },
+      { "roomId": "room-voice", "reason": "room_access_revoked" },
+      { "roomId": "room-voice", "reason": "socket_disconnect" },
+      { "roomId": "room-voice", "reason": "server_deleted" }
+    ],
+    "voice:moveTo": [{ "roomId": "room-second" }],
+    "server:accessRevoked": [
+      { "serverId": "server-1", "reason": "banned" },
+      { "serverId": "server-1", "reason": "kicked" }
+    ],
+    "server:directoryChanged": [{ "serverId": "server-1" }],
+    "server:memberUpdated": [
+      {
+        "serverId": "server-1",
+        "user": {
+          "mentionCode": "ADA123",
+          "userId": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "roleIds": ["role-admin"],
+          "status": "dnd",
+          "isBot": false
+        }
+      }
+    ],
+    "server:memberDeleted": [{ "serverId": "server-1", "userId": "user-deniz" }],
+    "server:rolesChanged": [{ "serverId": "server-1" }],
+    "server:updated": [{ "serverId": "server-1", "name": "Friday games" }],
+    "server:afkUpdated": [
+      { "serverId": "server-1", "afkTimeoutMinutes": 15 },
+      { "serverId": "server-1", "afkTimeoutMinutes": 30 },
+      { "serverId": "server-1", "afkTimeoutMinutes": 60 },
+      { "serverId": "server-1", "afkTimeoutMinutes": 120 },
+      { "serverId": "server-1", "afkTimeoutMinutes": 240 }
+    ],
+    "server:welcomeUpdated": [
+      { "welcomeNotices": true, "welcomeRoomId": "room-text", "serverId": "server-1" },
+      { "welcomeNotices": false, "welcomeRoomId": null, "serverId": "server-1" }
+    ],
+    "server:roomsChanged": [{ "serverId": "server-1" }, { "serverId": "server-1", "deletedRoomId": "room-text" }],
+    "server:deleted": [{ "serverId": "server-1" }],
+    "rtc:signal": [
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": {
+          "type": "offer",
+          "sdp": "v=0\r\n",
+          "streams": [
+            { "id": "stream-1", "kind": "audio" },
+            { "id": "stream-1", "kind": "camera" },
+            { "id": "stream-1", "kind": "screen" }
+          ]
+        }
+      },
+      { "roomId": "room-voice", "fromUserId": "user-ada", "signal": { "type": "offer", "sdp": "v=0\r\n" } },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": { "type": "answer", "sdp": "v=0\r\n", "streams": [{ "id": "stream-1", "kind": "audio" }] }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": { "type": "answer", "sdp": "v=0\r\n" }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": {
+          "type": "candidate",
+          "candidate": {
+            "candidate": "candidate:1 1 udp 2122260223 192.0.2.10 54321 typ host",
+            "sdpMid": "0",
+            "sdpMLineIndex": 0,
+            "usernameFragment": "abcd"
+          }
+        }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": {
+          "type": "candidate",
+          "candidate": {
+            "candidate": "candidate:1 1 udp 2122260223 192.0.2.10 54321 typ host",
+            "sdpMid": null,
+            "sdpMLineIndex": null,
+            "usernameFragment": null
+          }
+        }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": { "type": "candidate", "candidate": {} }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": { "type": "recovery-request" }
+      },
+      {
+        "roomId": "room-voice",
+        "fromUserId": "user-ada",
+        "mediaInstanceId": "media-1",
+        "signal": { "type": "ice-restart-request" }
+      }
+    ],
+    "music:queue": [
+      {
+        "roomId": "room-voice",
+        "state": {
+          "entries": [
+            {
+              "entryId": "entry-1",
+              "track": { "id": "track-1", "title": "Nocturne", "durationSeconds": 215 },
+              "requestedByUserId": "user-ada"
+            }
+          ],
+          "playing": true,
+          "log": [
+            { "lineId": "line-1", "action": "added", "requestedByUserId": "user-ada", "trackTitle": "Nocturne" },
+            { "lineId": "line-2", "action": "skipped", "requestedByUserId": "user-ada", "trackTitle": "Prelude" },
+            { "lineId": "line-3", "action": "removed", "requestedByUserId": "user-deniz", "trackTitle": "Etude" },
+            { "lineId": "line-4", "action": "paused", "requestedByUserId": "user-ada", "trackTitle": null },
+            { "lineId": "line-5", "action": "resumed", "requestedByUserId": "user-ada", "trackTitle": null },
+            { "lineId": "line-6", "action": "failedUnavailable", "requestedByUserId": null, "trackTitle": "Waltz" },
+            { "lineId": "line-7", "action": "failedSource", "requestedByUserId": null, "trackTitle": "Ballade" },
+            { "lineId": "line-8", "action": "failedBot", "requestedByUserId": null, "trackTitle": "Scherzo" }
+          ]
+        }
+      },
+      { "roomId": "room-voice", "state": { "entries": [], "playing": false, "log": [] } }
+    ]
+  },
+  "clientToServer": {
+    "connection:probe": { "answered": [] },
+    "presence:setStatus": { "sent": ["online", "idle", "dnd"] },
+    "presence:setChoice": {
+      "sent": [
+        { "status": "online" },
+        { "status": "idle", "duration": { "mode": "indefinite" } },
+        { "status": "dnd", "duration": { "mode": "indefinite" } },
+        { "status": "invisible", "duration": { "mode": "indefinite" } },
+        { "status": "dnd", "duration": { "mode": "timed", "durationMinutes": 15 } },
+        { "status": "dnd", "duration": { "mode": "timed", "durationMinutes": 60 } },
+        { "status": "dnd", "duration": { "mode": "timed", "durationMinutes": 480 } },
+        { "status": "dnd", "duration": { "mode": "timed", "durationMinutes": 1440 } },
+        { "status": "dnd", "duration": { "mode": "timed", "durationMinutes": 4320 } }
+      ],
+      "answered": [{ "ok": true, "state": { "status": "dnd", "until": "2026-12-29T19:00:00.000Z" } }, { "ok": false }]
+    },
+    "room:join": { "sent": ["room-text"] },
+    "room:leave": { "sent": ["room-text"] },
+    "voice:join": {
+      "sent": [
+        {
+          "mediaInstanceId": "media-1",
+          "roomId": "room-voice",
+          "media": { "mic": true, "camera": false, "screen": false, "deafened": false, "speaking": false }
+        },
+        {
+          "roomId": "room-voice",
+          "media": { "mic": false, "camera": false, "screen": false, "deafened": false, "speaking": false }
+        }
+      ],
+      "answered": [
+        {
+          "ok": true,
+          "state": {
+            "mediaInstanceId": "media-1",
+            "user": {
+              "mentionCode": "ADA123",
+              "userId": "user-ada",
+              "nickname": "Ada",
+              "role": "owner",
+              "roleIds": ["role-admin"],
+              "status": "online",
+              "isBot": false
+            },
+            "media": { "mic": true, "camera": false, "screen": false, "deafened": false, "speaking": false },
+            "moderation": { "muted": false, "deafened": false }
+          }
+        },
+        { "ok": false, "error": "room_not_found" },
+        { "ok": false, "error": "forbidden" },
+        { "ok": false, "error": "visual_limit_reached" }
+      ]
+    },
+    "voice:leave": { "sent": ["room-voice"] },
+    "voice:snapshot": {
+      "sent": ["room-voice"],
+      "answered": [
+        {
+          "roomId": "room-voice",
+          "viewerInVoiceRoom": true,
+          "members": [
+            {
+              "mediaInstanceId": "media-1",
+              "user": {
+                "mentionCode": "ADA123",
+                "userId": "user-ada",
+                "nickname": "Ada",
+                "role": "owner",
+                "roleIds": ["role-admin"],
+                "status": "online",
+                "isBot": false
+              },
+              "media": { "mic": true, "camera": false, "screen": true, "deafened": false, "speaking": true },
+              "moderation": { "muted": false, "deafened": false }
+            },
+            {
+              "user": { "userId": "user-deniz", "nickname": "Deniz", "role": "member" },
+              "media": { "mic": false, "camera": false, "screen": false, "deafened": true, "speaking": false },
+              "moderation": { "muted": true, "deafened": true }
+            }
+          ],
+          "callLengthMs": 61500
+        },
+        { "roomId": "room-voice", "viewerInVoiceRoom": false, "members": [] }
+      ]
+    },
+    "voice:setMediaState": {
+      "sent": [
+        {
+          "roomId": "room-voice",
+          "media": { "mic": true, "camera": false, "screen": false, "deafened": false, "speaking": false }
+        },
+        { "roomId": "room-voice", "media": { "speaking": true } },
+        { "roomId": "room-voice", "media": {} }
+      ],
+      "answered": [
+        {
+          "ok": true,
+          "state": {
+            "mediaInstanceId": "media-1",
+            "user": {
+              "mentionCode": "ADA123",
+              "userId": "user-ada",
+              "nickname": "Ada",
+              "role": "owner",
+              "roleIds": ["role-admin"],
+              "status": "online",
+              "isBot": false
+            },
+            "media": { "mic": true, "camera": false, "screen": false, "deafened": false, "speaking": false },
+            "moderation": { "muted": false, "deafened": false }
+          }
+        },
+        { "ok": false, "error": "not_in_voice_room" },
+        { "ok": false, "error": "visual_limit_reached" },
+        { "ok": false, "error": "room_not_found" }
+      ]
+    },
+    "voice:setVisualSubscriptions": {
+      "sent": [
+        {
+          "roomId": "room-voice",
+          "targets": [
+            { "publisherUserId": "user-ada", "kind": "camera" },
+            { "publisherUserId": "user-ada", "kind": "screen" }
+          ]
+        }
+      ],
+      "answered": [
+        { "ok": true, "targets": [{ "publisherUserId": "user-ada", "kind": "camera" }] },
+        { "ok": false, "error": "invalid_payload" },
+        { "ok": false, "error": "room_not_found" },
+        { "ok": false, "error": "not_in_voice_room" },
+        { "ok": false, "error": "target_not_in_voice_room" },
+        { "ok": false, "error": "target_visual_unavailable" }
+      ]
+    },
+    "rtc:signal": {
+      "sent": [
+        {
+          "roomId": "room-voice",
+          "toUserId": "user-deniz",
+          "signal": { "type": "offer", "sdp": "v=0\r\n", "streams": [{ "id": "stream-1", "kind": "screen" }] }
+        },
+        {
+          "roomId": "room-voice",
+          "toUserId": "user-deniz",
+          "signal": { "type": "answer", "sdp": "v=0\r\n", "streams": [{ "id": "stream-1", "kind": "audio" }] }
+        },
+        {
+          "roomId": "room-voice",
+          "toUserId": "user-deniz",
+          "signal": {
+            "type": "candidate",
+            "candidate": {
+              "candidate": "candidate:1 1 udp 2122260223 192.0.2.10 54321 typ host",
+              "sdpMid": "0",
+              "sdpMLineIndex": 0
+            }
+          }
+        },
+        { "roomId": "room-voice", "toUserId": "user-deniz", "signal": { "type": "recovery-request" } },
+        { "roomId": "room-voice", "toUserId": "user-deniz", "signal": { "type": "ice-restart-request" } }
+      ],
+      "answered": [
+        { "ok": true },
+        { "ok": false, "error": "room_not_found" },
+        { "ok": false, "error": "not_in_voice_room" },
+        { "ok": false, "error": "target_not_in_voice_room" }
+      ]
+    },
+    "music:control": {
+      "sent": [
+        { "roomId": "room-voice", "command": { "kind": "add", "input": "nocturne" } },
+        { "roomId": "room-voice", "command": { "kind": "play" } },
+        { "roomId": "room-voice", "command": { "kind": "stop" } },
+        { "roomId": "room-voice", "command": { "kind": "skip", "entryId": "entry-1" } },
+        { "roomId": "room-voice", "command": { "kind": "remove", "entryId": "entry-1" } },
+        { "roomId": "room-voice", "command": { "kind": "leave" } }
+      ],
+      "answered": [
+        { "ok": true, "kind": "track", "track": { "id": "track-1", "title": "Nocturne", "durationSeconds": 215 } },
+        { "ok": true, "kind": "track", "track": null },
+        {
+          "ok": true,
+          "kind": "results",
+          "results": [
+            {
+              "track": { "id": "track-1", "title": "Nocturne", "durationSeconds": 215 },
+              "channel": "Piano",
+              "url": "https://music.example/track-1"
+            }
+          ]
+        },
+        { "ok": false, "error": "room_not_found" },
+        { "ok": false, "error": "not_in_voice_room" },
+        { "ok": false, "error": "afk_room" },
+        { "ok": false, "error": "no_music_bot" },
+        { "ok": false, "error": "bot_offline" },
+        { "ok": false, "error": "unsupported_link" },
+        { "ok": false, "error": "track_unavailable" },
+        { "ok": false, "error": "live_stream" },
+        { "ok": false, "error": "track_too_long" },
+        { "ok": false, "error": "extractor_failed" },
+        { "ok": false, "error": "bot_timeout" },
+        { "ok": false, "error": "queue_full" },
+        { "ok": false, "error": "bot_failed" }
+      ]
+    }
+  }
+}

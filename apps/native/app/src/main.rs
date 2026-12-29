@@ -9,6 +9,7 @@
 mod app;
 mod field;
 mod look;
+mod words;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use voxly_media::audio::Devices;

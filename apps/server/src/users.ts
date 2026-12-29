@@ -17,6 +17,7 @@
  * into this.
  */
 
+import type { PublicUser } from "@voxly/shared";
 import { z } from "zod";
 import { audit } from "./audit.js";
 import type { AuthUser } from "./auth/sessions.js";
@@ -53,7 +54,7 @@ export function createUser(database: VoxlyDatabase, nickname: string, role: "own
 /** Everything a caller may learn about an account, and deliberately nothing else. */
 export function publicUser(
   user: AuthUser | { id: string; nickname: string; role: "owner" | "member"; bannedAt: string | null }
-) {
+): PublicUser {
   return {
     id: user.id,
     nickname: user.nickname,

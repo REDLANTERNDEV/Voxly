@@ -6,10 +6,14 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { Server } from "socket.io";
 import { z } from "zod";
 import {
+  contractVersion,
   isPresenceChoiceRequest,
   memberSettingsPermissions,
   type ClientToServerEvents,
+  type ContractStatement,
+  type CurrentUserResponse,
   type PresenceUser,
+  type RtcConfigResponse,
   type ServerToClientEvents
 } from "@voxly/shared";
 import type { DatabaseSync } from "node:sqlite";
@@ -333,6 +337,8 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
   server.get("/api/config", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
     return {
+      // Read by the desktop app, whose interface does not arrive with this Installation (ADR-0049).
+      ...({ contractVersion } satisfies Required<ContractStatement>),
       clientVersion,
       publicUrl: normalizePublicUrl(options.publicUrl),
       turnstile: options.turnstile ? { siteKey: options.turnstile.siteKey } : null,
@@ -352,14 +358,15 @@ function registerRoutes(options: CreateVoxlyAppOptions, context: RouteContext, c
   server.get("/api/rtc/config", async (request, reply) => {
     const user = requireUser(database, request, reply, options.secureCookies);
     if (!user) return;
-    return options.rtc?.getUserConfig(user.id) ?? { iceServers: [], expiresAt: null };
+    const configuration: RtcConfigResponse = options.rtc?.getUserConfig(user.id) ?? { iceServers: [], expiresAt: null };
+    return configuration;
   });
 
   server.get("/api/me", async (request, reply) => {
     const user = requireUser(database, request, reply, options.secureCookies);
     if (!user) return;
 
-    return { user: publicUser(user) };
+    return { user: publicUser(user) } satisfies CurrentUserResponse;
   });
 
   // A rotated cookie becomes reuse evidence only after the browser proves it

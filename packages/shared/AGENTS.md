@@ -70,6 +70,31 @@ type-check and build, then fail at server start with `ERR_MODULE_NOT_FOUND`.
   enter. Nothing on the wire may let a client infer a Hidden channel it cannot
   see (ADR-0037).
 
+## Examples and the Desktop App
+
+`apps/native` is written in Rust and holds its own copy of these types.
+`examples/` keeps the two alike: `test/examples.test.ts` checks it against
+`src/index.ts` with the TypeScript compiler, and
+`apps/native/contract/src/examples.rs` checks the Rust types against it.
+
+- Every event, acknowledgement and `DesktopRequests` route needs examples that
+  show each field, each optional field also left out, and each union member. The
+  test names what is missing. Add an example; do not loosen the test.
+- An event carries one argument at most. `answered` stands in its example exactly
+  when it is acknowledged, and is empty when the acknowledgement says nothing.
+- `examples/rules.json` holds one table of cases for each rule every peer must
+  apply alike. Write the expected answers by hand, not by running the rule.
+- An exported type or function that the desktop has no copy of belongs in
+  `examples/not-in-desktop.json` with the reason. Constants are not checked.
+- A change here usually needs `apps/native/contract` in the same commit.
+- `PeerSignal` is what the peers put in a signal. To the server a signal stays the
+  opaque `RtcSignal`.
+- `contractVersion` is stated in `/api/config`. Raise it only for a change that an
+  older desktop app cannot live with, because it locks that app out. A new event,
+  optional field or word in a union is not one. A new member of a union told
+  apart by a tag, and a new media kind, can be: an app that does not know it
+  drops the whole event.
+
 ## Invite Contract Invariants
 
 - Invite creation uses independent `expiresInMinutes` and `maxUses` values.
@@ -98,7 +123,8 @@ type-check and build, then fail at server start with `ERR_MODULE_NOT_FOUND`.
 - Connection health uses the typed ACK-only `connection:probe` event; it must
   not carry application data or weaken authenticated socket setup.
 - `shouldInitiatePeerConnection` and `shouldIgnoreIncomingOffer` are defined
-  here and nowhere else. Every peer applies them to the same pair of user ids,
+  here, and once more in Rust for the desktop app, held to the same table of
+  cases (Examples and the Desktop App). Every peer applies them to the same pair of user ids,
   so a second copy that drifted would leave both sides waiting for an offer
   neither sends, or both discarding the other's. Signaling state crosses the
   boundary as `VoiceSignalingState`; do not narrow it back to the DOM's

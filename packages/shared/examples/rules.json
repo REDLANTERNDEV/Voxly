@@ -1,0 +1,707 @@
+{
+  "shouldInitiatePeerConnection": [
+    { "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08"], "answer": true },
+    { "given": ["a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77"], "answer": false },
+    { "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77"], "answer": false },
+    { "given": ["a3c9", "a3ca"], "answer": true },
+    { "given": ["a3ca", "a3c9"], "answer": false },
+    { "given": ["a3c", "a3c9"], "answer": true },
+    { "given": ["a3c9", "a3c"], "answer": false },
+    { "given": ["Z", "a"], "answer": true },
+    { "given": ["10", "9"], "answer": true },
+    { "given": ["", "a"], "answer": true },
+    { "given": ["～", "😀"], "answer": false },
+    { "given": ["😀", "～"], "answer": true }
+  ],
+  "shouldIgnoreIncomingOffer": [
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "stable", false],
+      "answer": false
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "stable", true],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-local-offer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-local-offer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-remote-offer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-remote-offer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-local-pranswer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-local-pranswer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-remote-pranswer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "have-remote-pranswer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "closed", false],
+      "answer": true
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "closed", true],
+      "answer": true
+    },
+    {
+      "given": ["a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "stable", false],
+      "answer": false
+    },
+    {
+      "given": ["a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "stable", true],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-offer",
+        false
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-offer",
+        true
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-offer",
+        false
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-offer",
+        true
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-pranswer",
+        false
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-pranswer",
+        true
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-pranswer",
+        false
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-pranswer",
+        true
+      ],
+      "answer": false
+    },
+    {
+      "given": ["a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "closed", false],
+      "answer": false
+    },
+    {
+      "given": ["a3c98e44-1b70-4f0d-b6a2-7e5d3c2a1f08", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "closed", true],
+      "answer": false
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "stable", false],
+      "answer": false
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "stable", true],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-offer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-offer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-offer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-offer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-pranswer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-local-pranswer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-pranswer",
+        false
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77",
+        "have-remote-pranswer",
+        true
+      ],
+      "answer": true
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "closed", false],
+      "answer": true
+    },
+    {
+      "given": ["0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "0f2a7c10-9d3e-4b52-8a61-2f4d1c0b9e77", "closed", true],
+      "answer": true
+    },
+    { "given": ["😀", "～", "have-local-offer", false], "answer": true },
+    { "given": ["～", "😀", "have-local-offer", false], "answer": false }
+  ],
+  "validMentionRanges": [
+    { "given": ["ordinary text", []], "answer": true },
+    { "given": ["", []], "answer": true },
+    { "given": ["@Deniz hello", [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 6 }]], "answer": true },
+    {
+      "given": [
+        "@Deniz hello",
+        [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 6, "id": "mention-1" }]
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "😀 @here @everyone",
+        [
+          { "kind": "here", "start": 3, "end": 8 },
+          { "kind": "everyone", "start": 9, "end": 18 }
+        ]
+      ],
+      "answer": true
+    },
+    { "given": ["😀 @here", [{ "kind": "here", "start": 2, "end": 7 }]], "answer": false },
+    { "given": ["😀 @here", [{ "kind": "here", "start": 3, "end": 9 }]], "answer": false },
+    { "given": ["ğüşı @here", [{ "kind": "here", "start": 5, "end": 10 }]], "answer": true },
+    {
+      "given": [
+        "@a@b",
+        [
+          { "kind": "person", "userId": "user-deniz", "start": 0, "end": 2 },
+          { "kind": "person", "userId": "user-deniz", "start": 2, "end": 4 }
+        ]
+      ],
+      "answer": true
+    },
+    {
+      "given": [
+        "@here @Deniz",
+        [
+          { "kind": "here", "start": 0, "end": 5 },
+          { "kind": "person", "userId": "user-deniz", "start": 4, "end": 8 }
+        ]
+      ],
+      "answer": false
+    },
+    {
+      "given": [
+        "@here @everyone",
+        [
+          { "kind": "everyone", "start": 6, "end": 15 },
+          { "kind": "here", "start": 0, "end": 5 }
+        ]
+      ],
+      "answer": false
+    },
+    {
+      "given": ["ordinary text", [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 8 }]],
+      "answer": false
+    },
+    { "given": ["@here", [{ "kind": "everyone", "start": 0, "end": 5 }]], "answer": false },
+    { "given": ["@Here", [{ "kind": "here", "start": 0, "end": 5 }]], "answer": false },
+    { "given": ["@everyone", [{ "kind": "here", "start": 0, "end": 9 }]], "answer": false },
+    { "given": ["@Deniz", [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 0 }]], "answer": false },
+    { "given": ["@Deniz", [{ "kind": "person", "userId": "user-deniz", "start": 3, "end": 1 }]], "answer": false },
+    { "given": ["@Deniz", [{ "kind": "person", "userId": "user-deniz", "start": -1, "end": 3 }]], "answer": false },
+    { "given": ["@Deniz", [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 2.5 }]], "answer": false },
+    { "given": ["@", [{ "kind": "person", "userId": "user-deniz", "start": 0, "end": 1 }]], "answer": true },
+    { "given": ["@", [{ "kind": "role", "roleId": "role-1", "start": 0, "end": 1 }]], "answer": false },
+    { "given": ["@P", [{ "kind": "role", "roleId": "role-1", "start": 0, "end": 2 }]], "answer": true },
+    { "given": ["@Deniz", [{ "kind": "person", "userId": "user-deniz", "start": 6, "end": 7 }]], "answer": false }
+  ],
+  "rewriteMentionLabels": [
+    { "given": ["no Mentions here", []], "answer": { "body": "no Mentions here", "mentions": [] } },
+    {
+      "given": [
+        "😀 @Ahmet · #ABC123 and @here!",
+        [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 3,
+            "end": 19,
+            "id": "mention-1",
+            "nickname": "Deniz Uzun",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "here",
+            "start": 24,
+            "end": 29,
+            "id": "mention-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      ],
+      "answer": {
+        "body": "😀 @Deniz Uzun and @here!",
+        "mentions": [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 3,
+            "end": 14,
+            "id": "mention-1",
+            "nickname": "Deniz Uzun",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "here",
+            "start": 19,
+            "end": 24,
+            "id": "mention-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "hello @Deniz!",
+        [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 6,
+            "end": 12,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "DNZ456",
+            "authorDeleted": true,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      ],
+      "answer": {
+        "body": "hello @#DNZ456!",
+        "mentions": [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 6,
+            "end": 14,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "DNZ456",
+            "authorDeleted": true,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@Deniz@Deniz",
+        [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 0,
+            "end": 6,
+            "id": "mention-1",
+            "nickname": "😀",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 6,
+            "end": 12,
+            "id": "mention-2",
+            "nickname": "Işık",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@😀@Işık",
+        "mentions": [
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 0,
+            "end": 3,
+            "id": "mention-1",
+            "nickname": "😀",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "person",
+            "userId": "user-deniz",
+            "start": 3,
+            "end": 8,
+            "id": "mention-2",
+            "nickname": "Işık",
+            "mentionCode": "DNZ456",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@everyone @Old",
+        [
+          {
+            "kind": "everyone",
+            "start": 0,
+            "end": 9,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 10,
+            "end": 14,
+            "id": "mention-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": "Players",
+            "roleColor": "#2b7fd4",
+            "roleKind": null,
+            "roleDeleted": false
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@everyone @Players",
+        "mentions": [
+          {
+            "kind": "everyone",
+            "start": 0,
+            "end": 9,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          },
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 10,
+            "end": 18,
+            "id": "mention-2",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": "Players",
+            "roleColor": "#2b7fd4",
+            "roleKind": null,
+            "roleDeleted": false
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@Davetçi hi",
+        [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": null
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@Davetçi hi",
+        "mentions": [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": null
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@Players hi",
+        [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": "Gone",
+            "roleDeleted": true
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@Players hi",
+        "mentions": [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": "Gone",
+            "roleDeleted": true
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@Players hi",
+        [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": ""
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@Players hi",
+        "mentions": [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"],
+            "roleName": ""
+          }
+        ]
+      }
+    },
+    {
+      "given": [
+        "@Players hi",
+        [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      ],
+      "answer": {
+        "body": "@Players hi",
+        "mentions": [
+          {
+            "kind": "role",
+            "roleId": "role-1",
+            "start": 0,
+            "end": 8,
+            "id": "mention-1",
+            "nickname": "",
+            "mentionCode": "",
+            "authorDeleted": false,
+            "recipientIds": ["user-deniz"]
+          }
+        ]
+      }
+    }
+  ]
+}

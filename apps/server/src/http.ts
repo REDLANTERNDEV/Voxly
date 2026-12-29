@@ -21,7 +21,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { Permission, PresenceUser, VoiceModerationState } from "@voxly/shared";
+import type { DesktopRequests, Permission, PresenceUser, VoiceModerationState } from "@voxly/shared";
 import { requireOwner, requireUser } from "./auth/sessions.js";
 import type { VoxlyDatabase } from "./db/database.js";
 import { hasPermission, requireServerMember, requireServerOwner } from "./members.js";
@@ -201,4 +201,20 @@ export function requirePermittedServer<Shape extends z.ZodRawShape = Record<stri
     return null;
   }
   return { user: scope.actor, ...scope.params };
+}
+
+type DesktopBody<Route extends keyof DesktopRequests> = DesktopRequests[Route] extends { body: infer Body }
+  ? Body
+  : never;
+
+/**
+ * The schema of a body the desktop app sends. It has to accept what the shared
+ * contract says that app sends and ask for nothing more, or this does not
+ * type-check: the app cannot learn about a new field from here.
+ */
+export function desktopBody<Route extends keyof DesktopRequests, Schema extends z.ZodType<DesktopBody<Route>>>(
+  _route: Route,
+  schema: DesktopBody<Route> extends z.input<Schema> ? Schema : never
+): Schema {
+  return schema;
 }

@@ -20,7 +20,9 @@ import {
   isRtcRecoveryRequest,
   shouldIgnoreIncomingOffer,
   shouldInitiatePeerConnection,
+  type PeerSignal,
   type RtcSignal,
+  type SignalStreamDescriptor,
   type VoiceSignalingState,
   type VoiceSnapshot
 } from "@voxly/shared";
@@ -47,23 +49,6 @@ const opusCodec = new RTCRtpCodecParameters({
   payloadType: 111,
   parameters: "minptime=10;useinbandfec=1"
 });
-
-/**
- * The signal shapes on the wire. `RtcSignal` is deliberately opaque in the
- * shared contract — the server forwards it without reading it — so each peer
- * names the shape it actually sends.
- */
-type PeerSignal =
-  | { type: "offer"; sdp: string; streams?: StreamDescriptor[] }
-  | { type: "answer"; sdp: string; streams?: StreamDescriptor[] }
-  | { type: "candidate"; candidate: RTCIceCandidateInit }
-  | { type: "recovery-request" }
-  | { type: "ice-restart-request" };
-
-interface StreamDescriptor {
-  id: string;
-  kind: "audio" | "camera" | "screen";
-}
 
 /** The signalling the mesh needs, narrowed so tests can stand in for a socket. */
 export interface MeshSignalling {
@@ -522,7 +507,7 @@ export class VoiceMesh {
  * these to tell a microphone apart from a camera or a screen share; without one
  * the bot's audio would still arrive, but as an unlabelled stream.
  */
-function streamDescriptors(peer: Peer): StreamDescriptor[] {
+function streamDescriptors(peer: Peer): SignalStreamDescriptor[] {
   return [{ id: peer.streamId, kind: "audio" }];
 }
 

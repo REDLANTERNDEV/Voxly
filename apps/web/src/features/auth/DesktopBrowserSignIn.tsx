@@ -1,13 +1,12 @@
 import { AuthEntryFrame } from "./AuthEntryFrame.js";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import type { PublicUser } from "@voxly/shared";
+import type { DesktopAuthorization, PublicUser } from "@voxly/shared";
 import {
   answerDesktopAuthorization,
   cancelDesktopAuthorization,
   collectDesktopAuthorization,
   createDesktopAuthorization,
-  fetchDesktopAuthorization,
-  type DesktopAuthorization
+  fetchDesktopAuthorization
 } from "../../api.js";
 import type { Translate } from "../../app/types.js";
 import { rememberCompletedDesktopAuthentication } from "../../lib/desktopSettings.js";

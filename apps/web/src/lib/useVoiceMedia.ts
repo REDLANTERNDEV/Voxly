@@ -8,8 +8,10 @@ import { stepMicrophoneHealth, type MicrophoneHealthState } from "./microphoneHe
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { isRtcIceRestartRequest, isRtcRecoveryRequest } from "@voxly/shared";
 import type {
+  PeerSignal,
   PublicUser,
   RtcSignal,
+  SignalStreamDescriptor,
   VisualMediaKind,
   VisualTarget,
   VoiceMediaState,
@@ -117,22 +119,10 @@ export interface VoiceJoinOptions {
   deafened?: boolean;
 }
 
-type PeerSignal =
-  | { type: "offer"; sdp: string; streams?: SignalStreamDescriptor[] }
-  | { type: "answer"; sdp: string; streams?: SignalStreamDescriptor[] }
-  | { type: "candidate"; candidate: RTCIceCandidateInit }
-  | { type: "recovery-request" }
-  | { type: "ice-restart-request" };
-
 type PeerRecoveryMode = "restart" | "rebuild" | "media";
 type UnsentSignalType = "offer" | "ice-restart-request" | "recovery-request";
 
 type LocalStreamKind = "mic" | "camera" | "screen";
-
-interface SignalStreamDescriptor {
-  id: string;
-  kind: RemoteMediaKind;
-}
 
 interface PeerRemovalOptions {
   expectedPeer?: RTCPeerConnection;

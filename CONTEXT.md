@@ -12,6 +12,12 @@ never spans two: a person on two Installations is two Accounts, and an Invite
 belongs to exactly one.
 _Avoid_: Instance, deployment, host (in copy)
 
+**Contract version**:
+The number an Installation states for how it and the apps talk to each other. It
+decides whether a desktop app can work with that Installation, and is unrelated
+to the version of either program.
+_Avoid_: API version, protocol version, app version
+
 **Account**:
 One person's installation-wide identity in Voxly. An Account may hold a
 Membership in several Servers and may be signed in on several Devices.

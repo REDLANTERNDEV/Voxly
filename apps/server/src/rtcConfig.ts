@@ -1,13 +1,8 @@
 import { createHmac } from "node:crypto";
+import type { RtcConfigResponse, RtcIceServer } from "@voxly/shared";
 
 const defaultCredentialTtlSeconds = 60 * 60;
-const publicStunServer: IceServer = { urls: "stun:stun.l.google.com:19302" };
-
-export interface IceServer {
-  urls: string | string[];
-  username?: string;
-  credential?: string;
-}
+const publicStunServer: RtcIceServer = { urls: "stun:stun.l.google.com:19302" };
 
 export type ResolvedRtcConfig =
   | { enabled: false; credentialTtlSeconds: number }
@@ -18,14 +13,9 @@ export type ResolvedRtcConfig =
       credentialTtlSeconds: number;
     };
 
-export interface UserRtcConfig {
-  iceServers: IceServer[];
-  expiresAt: number | null;
-}
-
 export interface RtcConfigProvider {
-  publicIceServers: IceServer[];
-  getUserConfig: (userId: string, nowSeconds?: number) => UserRtcConfig;
+  publicIceServers: RtcIceServer[];
+  getUserConfig: (userId: string, nowSeconds?: number) => RtcConfigResponse;
 }
 
 export function resolveRtcConfig(env: NodeJS.ProcessEnv | Record<string, string | undefined>): ResolvedRtcConfig {
@@ -60,7 +50,7 @@ export function createUserRtcConfig(
   config: ResolvedRtcConfig,
   userId: string,
   nowSeconds = Math.floor(Date.now() / 1000)
-): UserRtcConfig {
+): RtcConfigResponse {
   if (!config.enabled) {
     return { iceServers: [publicStunServer], expiresAt: null };
   }

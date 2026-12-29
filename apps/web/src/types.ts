@@ -2,24 +2,26 @@ import type { AfkTimeoutMinutes, Permission } from "@voxly/shared";
 import type {
   CategorySummary,
   ChatMessage,
+  CurrentUserResponse,
   PresenceUser,
   PublicUser,
   RoomSummary,
+  RoomsResponse,
+  RtcConfigResponse,
   VoiceModerationState
 } from "@voxly/shared";
 import type { AnalyticsSettings } from "./lib/analytics.js";
 
-export type { CategorySummary, ChatMessage, PresenceUser, PublicUser, RoomSummary };
-
-export interface CurrentUserResponse {
-  user: PublicUser;
-}
-
-export interface RoomsResponse {
-  rooms: RoomSummary[];
-  categories: CategorySummary[];
-  uncategorizedPosition: number;
-}
+export type {
+  CategorySummary,
+  ChatMessage,
+  CurrentUserResponse,
+  PresenceUser,
+  PublicUser,
+  RoomSummary,
+  RoomsResponse,
+  RtcConfigResponse
+};
 
 export interface ServerSummary {
   id: string;
@@ -86,11 +88,6 @@ export interface AppConfigResponse {
   } | null;
   /** Null unless the deployment opted into analytics. */
   analytics: AnalyticsSettings | null;
-}
-
-export interface RtcConfigResponse {
-  iceServers: RTCIceServer[];
-  expiresAt: number | null;
 }
 
 export interface InviteResponse {

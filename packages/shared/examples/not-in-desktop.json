@@ -1,0 +1,46 @@
+{
+  "events": {
+    "music:command": "Only a Music bot receives it.",
+    "bot:resync": "Only a Music bot receives it.",
+    "music:publish": "Only a Music bot sends it."
+  },
+  "exports": {
+    "The server and the browser check what arrives with these; Rust checks it while reading.": [
+      "isAfkTimeoutMinutes",
+      "isPresenceChoiceRequest",
+      "isRtcRecoveryRequest",
+      "isRtcIceRestartRequest",
+      "MusicCommandKind"
+    ],
+    "Between the server and a Music bot.": ["MusicPublishAck", "MusicCommandAck"],
+    "Arrives with Native 07, people and profile cards.": ["MemberProfile"],
+    "Arrives with Native 20, reactions and the emoji catalogue.": ["ChatEmojiGroup", "ChatEmojiEntry"],
+    "Arrives with Native 22, unread markers and notifications.": [
+      "ServerNotificationMute",
+      "NotificationMuteMinutes",
+      "NotificationMuteRequest",
+      "NotificationLevel",
+      "RoomNotificationLevel",
+      "RoomUnreadState",
+      "ServerNotificationState",
+      "ServerNotificationSettingsRequest",
+      "RoomNotificationSettingsRequest",
+      "NotificationStateResponse"
+    ],
+    "Arrives with Native 23, settings.": ["DeviceSummary"],
+    "Arrives with Native 24, invites and channels.": [
+      "InvitePreview",
+      "RoomAccessUpdate",
+      "RoomCreateRequest",
+      "ServerRoomLayout"
+    ],
+    "Arrives with Native 25, Server settings.": [
+      "AuditLogAction",
+      "AuditLogDetails",
+      "AuditLogPerson",
+      "AuditLogEntry",
+      "AuditLogPage"
+    ],
+    "Arrives with Native 26, Roles.": ["Permission", "RoleSummary", "RoleChange", "ServerRolesResponse"]
+  }
+}

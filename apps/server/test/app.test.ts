@@ -959,6 +959,11 @@ describe("Voxly HTTP MVP", () => {
     assert.equal(response.json().turnstile, null);
   });
 
+  it("states its contract version to anyone, before a sign-in", async () => {
+    const response = await app.server.inject({ method: "GET", url: "/api/config" });
+    assert.equal(response.json().contractVersion, 1);
+  });
+
   it("returns user-scoped RTC config only to authenticated users", async () => {
     const rtcApp = await createVoxlyApp({
       databasePath: ":memory:",

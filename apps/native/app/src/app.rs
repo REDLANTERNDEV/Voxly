@@ -3,7 +3,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, FontWeight, ObjectFit, RenderImage, Role,
+    AnyElement, ClipboardItem, Context, Div, Entity, FontWeight, ObjectFit, RenderImage, Role,
     SharedString, Task, Window, div, img, prelude::*, px, rgb, rgba,
 };
 use tokio::{
@@ -13,8 +13,8 @@ use tokio::{
 };
 use voxly_client::{Client, ClientCommand, ClientEvent, session::Session};
 use voxly_contract::{
-    signal::MediaKind,
-    wire::{Member, Room, User},
+    people::PublicUser, rooms::RoomSummary, signal::MediaKind, version::Outdated,
+    voice::VoiceMemberState,
 };
 use voxly_media::{
     audio::Devices,
@@ -29,6 +29,7 @@ use voxly_platform::{
 use crate::{
     field::{Field, Submitted},
     look::{self, Tone, button, initial},
+    words::{Language, outdated},
 };
 
 type Viewed = (String, MediaKind);
@@ -45,6 +46,8 @@ struct Choice {
 
 enum Page {
     SignIn(Step),
+    /// This app and the Installation cannot work together.
+    Outdated(Outdated),
     Rooms,
 }
 
@@ -66,8 +69,8 @@ pub struct Voxly {
     signing: Option<AbortHandle>,
     own: String,
     commands: Option<mpsc::UnboundedSender<ClientCommand>>,
-    rooms: Vec<Room>,
-    members: HashMap<String, Vec<Member>>,
+    rooms: Vec<RoomSummary>,
+    members: HashMap<String, Vec<VoiceMemberState>>,
     joined: Option<String>,
     offline: bool,
     muted: bool,
@@ -155,29 +158,34 @@ impl Voxly {
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let code = self.code.read(cx).text.clone();
-        self.sign_in_with(async move { Ok(code) }, Step::Checking, window, cx);
+        self.sign_in_with(async move { Ok(code) }, None, window, cx);
     }
 
     /// For a server that wants a browser's proof before it takes a Link code.
     fn sign_in_by_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let address = self.address.read(cx).text.clone();
-        let ready = Session::new(&address).and_then(|session| Ok((session, Listening::start()?)));
-        match ready {
-            Ok((session, listening)) => {
-                cx.open_url(&format!("{}/desktop/sign-in", session.origin()));
-                self.sign_in_with(listening.link(), Step::Browser, window, cx);
-            }
+        let session = match Session::new(&self.address.read(cx).text) {
+            Ok(session) => session,
             Err(error) => {
                 self.problem = Some(format!("{error:#}").into());
-                cx.notify();
+                return cx.notify();
             }
-        }
+        };
+        let page = format!("{}/desktop/sign-in", session.origin());
+        let (ready, opening) = oneshot::channel();
+        let link = async move {
+            // Before the browser asks for an approval that could not be used.
+            session.check_version().await?;
+            let listening = Listening::start()?;
+            let _ = ready.send(page);
+            listening.link().await
+        };
+        self.sign_in_with(link, Some(opening), window, cx);
     }
 
     fn sign_in_with(
         &mut self,
         code: impl Future<Output = anyhow::Result<String>> + Send + 'static,
-        step: Step,
+        opening: Option<oneshot::Receiver<String>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -186,7 +194,7 @@ impl Voxly {
         }
         let address = self.address.read(cx).text.clone();
         self.problem = None;
-        self.page = Page::SignIn(step);
+        self.page = Page::SignIn(Step::Checking);
         cx.notify();
 
         let (claimed, number) = oneshot::channel::<String>();
@@ -199,6 +207,15 @@ impl Voxly {
         });
         self.signing = Some(signing.abort_handle());
         cx.spawn_in(window, async move |this, cx| {
+            if let Some(opening) = opening
+                && let Ok(page) = opening.await
+            {
+                let _ = this.update(cx, |this, cx| {
+                    cx.open_url(&page);
+                    this.page = Page::SignIn(Step::Browser);
+                    cx.notify();
+                });
+            }
             if let Ok(number) = number.await {
                 let _ = this.update(cx, |this, cx| {
                     this.page = Page::SignIn(Step::Compare(number));
@@ -210,7 +227,13 @@ impl Voxly {
                 this.signing = None;
                 let failed = match result {
                     Ok(Ok((session, user))) => return this.enter(session, user, window, cx),
-                    Ok(Err(error)) => Some(format!("{error:#}").into()),
+                    Ok(Err(error)) => {
+                        if let Some(which) = error.downcast_ref::<Outdated>() {
+                            this.page = Page::Outdated(*which);
+                            return cx.notify();
+                        }
+                        Some(format!("{error:#}").into())
+                    }
                     Err(error) if error.is_cancelled() => None,
                     Err(error) => Some(error.to_string().into()),
                 };
@@ -222,7 +245,13 @@ impl Voxly {
         .detach();
     }
 
-    fn enter(&mut self, session: Session, user: User, window: &mut Window, cx: &mut Context<Self>) {
+    fn enter(
+        &mut self,
+        session: Session,
+        user: PublicUser,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.own = user.id.clone();
         self.code.update(cx, |code, _| code.text.clear());
         let _runtime = self.runtime.enter();
@@ -307,6 +336,11 @@ impl Voxly {
             }
             ClientEvent::Sharing(name) => self.sharing = name,
             ClientEvent::Offline => self.offline = true,
+            ClientEvent::Outdated(which) => {
+                self.commands = None;
+                self.problem = None;
+                self.page = Page::Outdated(which);
+            }
             ClientEvent::SignedOut => {
                 self.commands = None;
                 self.problem = Some("This device was signed out".into());
@@ -502,26 +536,7 @@ impl Voxly {
     }
 
     fn sign_in_page(&self, step: &Step, cx: &mut Context<Self>) -> AnyElement {
-        let card = div()
-            .w(px(420.))
-            .p_8()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .rounded(px(18.))
-            .bg(rgb(look::SURFACE))
-            .border_1()
-            .border_color(rgb(look::BORDER))
-            .child(
-                div()
-                    .id("title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label("Sign in to Voxly")
-                    .text_2xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Sign in to Voxly"),
-            );
+        let card = card().child(heading("Sign in to Voxly"));
         let waiting = |text: &'static str| div().text_color(rgb(look::MUTED)).child(text);
         let cancel = button(
             "cancel-sign-in",
@@ -578,16 +593,41 @@ impl Voxly {
                     cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
                 )),
         };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
+        centered()
             .child(card)
             .children(self.problem_line())
             .into_any_element()
+    }
+
+    fn outdated_page(&self, which: Outdated, cx: &mut Context<Self>) -> AnyElement {
+        let language = Language::of(voxly_platform::language().as_deref());
+        let words = outdated(which, language);
+        let card = card()
+            .id("outdated")
+            .role(Role::Alert)
+            .aria_label(format!("{}. {}", words.title, words.what_to_do))
+            .child(heading(words.title))
+            .child(words.what_to_do)
+            .child(button(
+                "use-browser",
+                words.browser,
+                Tone::Accent,
+                cx.listener(|this, _, _, cx| {
+                    if let Ok(session) = Session::new(&this.address.read(cx).text) {
+                        cx.open_url(&session.origin());
+                    }
+                }),
+            ))
+            .child(button(
+                "back",
+                words.back,
+                Tone::Plain,
+                cx.listener(|this, _, _, cx| {
+                    this.page = Page::SignIn(Step::Form);
+                    cx.notify();
+                }),
+            ));
+        centered().child(card).into_any_element()
     }
 
     fn problem_line(&self) -> Option<AnyElement> {
@@ -775,7 +815,7 @@ impl Voxly {
     fn member_tile(
         &self,
         index: usize,
-        member: &Member,
+        member: &VoiceMemberState,
         small: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1092,6 +1132,40 @@ impl Voxly {
     }
 }
 
+fn centered() -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_4()
+}
+
+fn card() -> Div {
+    div()
+        .w(px(420.))
+        .p_8()
+        .flex()
+        .flex_col()
+        .gap_5()
+        .rounded(px(18.))
+        .bg(rgb(look::SURFACE))
+        .border_1()
+        .border_color(rgb(look::BORDER))
+}
+
+fn heading(text: &'static str) -> impl IntoElement {
+    div()
+        .id("title")
+        .role(Role::Heading)
+        .aria_level(1)
+        .aria_label(text)
+        .text_2xl()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
 fn picture(image: Option<&Arc<RenderImage>>, fit: ObjectFit) -> AnyElement {
     match image {
         Some(image) => img(image.clone())
@@ -1111,6 +1185,7 @@ impl Render for Voxly {
         }
         let page = match &self.page {
             Page::SignIn(step) => self.sign_in_page(step, cx),
+            Page::Outdated(which) => self.outdated_page(*which, cx),
             Page::Rooms => div()
                 .size_full()
                 .flex()

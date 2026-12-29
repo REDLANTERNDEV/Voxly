@@ -29,7 +29,8 @@ use tokio::{
 };
 
 use voxly_contract::signal::{
-    Candidate, MediaKind, Signal, StreamDescriptor, ignores_colliding_offer, offers_first,
+    MediaKind, PeerCandidate, PeerSignal, SignalStreamDescriptor, VoiceSignalingState,
+    should_ignore_incoming_offer, should_initiate_peer_connection,
 };
 
 const DISCONNECT_GRACE: Duration = Duration::from_secs(3);
@@ -44,7 +45,7 @@ pub struct LocalStream {
 }
 
 pub enum Command {
-    Signal(Signal),
+    Signal(PeerSignal),
     /// Everything this member should be sent now.
     Publish(Vec<LocalStream>),
     /// Offer once, if it falls to this side.
@@ -57,7 +58,7 @@ pub enum Command {
 }
 
 pub enum Report {
-    Send(Signal),
+    Send(PeerSignal),
     Track {
         kind: MediaKind,
         track: MediaStreamTrack,
@@ -67,13 +68,13 @@ pub enum Report {
     /// `queue` belong to its replacement.
     Replace {
         ask_peer: bool,
-        replay: Option<Signal>,
+        replay: Option<PeerSignal>,
         queue: mpsc::UnboundedReceiver<Command>,
     },
 }
 
 enum Inner {
-    Candidate(Candidate),
+    Candidate(PeerCandidate),
     Track(String, MediaStreamTrack),
     State(PeerConnectionState),
 }
@@ -87,17 +88,17 @@ pub struct Connection {
     video_codecs: Vec<RtpCodecCapability>,
     kinds: HashMap<String, MediaKind>,
     streams: Vec<LocalStream>,
-    held: Vec<Candidate>,
+    held: Vec<PeerCandidate>,
     ignoring_offer: bool,
     offer_wanted: bool,
     offered: bool,
     /// The offer not yet answered, and the candidates sent after it. The library
     /// only shows descriptions that have been agreed on.
-    unanswered: Option<(String, Vec<Candidate>)>,
+    unanswered: Option<(String, Vec<PeerCandidate>)>,
     deadline: Option<Instant>,
     restarting: bool,
     /// Set once this connection has to go: `ask_peer` and `replay` of the report.
-    replaced: Option<(bool, Option<Signal>)>,
+    replaced: Option<(bool, Option<PeerSignal>)>,
 }
 
 pub fn configuration(ice_servers: Vec<IceServer>) -> RtcConfiguration {
@@ -138,10 +139,11 @@ impl Connection {
         pc.on_ice_candidate(Some(Box::new({
             let events = events.clone();
             move |candidate| {
-                let _ = events.send(Inner::Candidate(Candidate {
+                let _ = events.send(Inner::Candidate(PeerCandidate {
                     candidate: candidate.candidate(),
                     sdp_mid: Some(candidate.sdp_mid()),
                     sdp_m_line_index: Some(candidate.sdp_mline_index()),
+                    username_fragment: None,
                 }));
             }
         })));
@@ -225,7 +227,7 @@ impl Connection {
                 self.offer(false).await
             }
             Command::Begin => {
-                if self.offered || !offers_first(&self.own, &self.peer) {
+                if self.offered || !should_initiate_peer_connection(&self.own, &self.peer) {
                     return Ok(());
                 }
                 self.offer(false).await
@@ -253,7 +255,7 @@ impl Connection {
                 if let Some((_, candidates)) = &mut self.unanswered {
                     candidates.push(candidate.clone());
                 }
-                self.send(Signal::Candidate { candidate });
+                self.send(PeerSignal::Candidate { candidate });
             }
             Inner::Track(stream, track) => {
                 let kind = self.kinds.get(&stream).copied().unwrap_or(match track {
@@ -296,18 +298,18 @@ impl Connection {
     async fn restart(&mut self) -> Result<()> {
         self.restarting = true;
         self.deadline = Some(Instant::now() + RESTART_LIMIT);
-        if offers_first(&self.own, &self.peer) {
+        if should_initiate_peer_connection(&self.own, &self.peer) {
             self.offer(true).await
         } else {
-            self.send(Signal::IceRestartRequest);
+            self.send(PeerSignal::IceRestartRequest);
             Ok(())
         }
     }
 
-    async fn signal(&mut self, signal: Signal) -> Result<()> {
+    async fn signal(&mut self, signal: PeerSignal) -> Result<()> {
         match signal {
-            Signal::Offer { sdp, streams } => self.take_offer(sdp, streams).await,
-            Signal::Answer { sdp, streams } => {
+            PeerSignal::Offer { sdp, streams } => self.take_offer(sdp, streams).await,
+            PeerSignal::Answer { sdp, streams } => {
                 // A resent offer can be answered twice; the second has nothing to apply.
                 if self.pc.signaling_state() != SignalingState::HaveLocalOffer {
                     return Ok(());
@@ -320,7 +322,7 @@ impl Connection {
                     .await?;
                 self.settled().await
             }
-            Signal::Candidate { candidate } => {
+            PeerSignal::Candidate { candidate } => {
                 if self.ignoring_offer || candidate.candidate.is_empty() {
                     return Ok(());
                 }
@@ -335,14 +337,14 @@ impl Connection {
                 self.add_candidate(candidate).await;
                 Ok(())
             }
-            Signal::RecoveryRequest => {
+            PeerSignal::RecoveryRequest => {
                 // Their decoder has stalled on a route that may look fine, so only a
                 // new connection helps. The one that offers starts it.
                 self.replace(true, None);
                 Ok(())
             }
-            Signal::IceRestartRequest => {
-                if !offers_first(&self.own, &self.peer) {
+            PeerSignal::IceRestartRequest => {
+                if !should_initiate_peer_connection(&self.own, &self.peer) {
                     return Ok(());
                 }
                 self.resend_offer();
@@ -355,20 +357,27 @@ impl Connection {
         }
     }
 
-    async fn take_offer(&mut self, sdp: String, streams: Vec<StreamDescriptor>) -> Result<()> {
+    async fn take_offer(
+        &mut self,
+        sdp: String,
+        streams: Vec<SignalStreamDescriptor>,
+    ) -> Result<()> {
         if let Some(current) = self.pc.current_remote_description()
             && is_new_connection(&current.to_string(), &sdp)
         {
-            self.replace(false, Some(Signal::Offer { sdp, streams }));
+            self.replace(false, Some(PeerSignal::Offer { sdp, streams }));
             return Ok(());
         }
         self.remember(streams);
-        if self.pc.signaling_state() != SignalingState::Stable {
-            if ignores_colliding_offer(&self.own, &self.peer) {
-                self.ignoring_offer = true;
-                self.held.clear();
-                return Ok(());
-            }
+        let state = self.pc.signaling_state();
+        // An own offer is made and set in one step of this task, so none is ever
+        // half made when another arrives.
+        if should_ignore_incoming_offer(&self.own, &self.peer, on_the_wire(state), false) {
+            self.ignoring_offer = true;
+            self.held.clear();
+            return Ok(());
+        }
+        if state != SignalingState::Stable {
             self.pc
                 .set_local_description(SessionDescription::parse("", SdpType::Rollback)?)
                 .await?;
@@ -387,7 +396,7 @@ impl Connection {
         self.pc.set_local_description(answer).await?;
         self.offered = true;
         let streams = self.descriptors();
-        self.send(Signal::Answer { sdp, streams });
+        self.send(PeerSignal::Answer { sdp, streams });
         self.settled().await
     }
 
@@ -526,7 +535,7 @@ impl Connection {
         }
     }
 
-    fn remember(&mut self, streams: Vec<StreamDescriptor>) {
+    fn remember(&mut self, streams: Vec<SignalStreamDescriptor>) {
         self.kinds
             .extend(streams.into_iter().map(|stream| (stream.id, stream.kind)));
     }
@@ -538,7 +547,7 @@ impl Connection {
     }
 
     /// One left over from an ignored offer is refused; the ones behind it still count.
-    async fn add_candidate(&self, candidate: Candidate) {
+    async fn add_candidate(&self, candidate: PeerCandidate) {
         let parsed = IceCandidate::parse(
             candidate.sdp_mid.as_deref().unwrap_or_default(),
             candidate.sdp_m_line_index.unwrap_or_default(),
@@ -553,31 +562,42 @@ impl Connection {
         let Some((sdp, candidates)) = &self.unanswered else {
             return;
         };
-        self.send(Signal::Offer {
+        self.send(PeerSignal::Offer {
             sdp: sdp.clone(),
             streams: self.descriptors(),
         });
         for candidate in candidates {
-            self.send(Signal::Candidate {
+            self.send(PeerSignal::Candidate {
                 candidate: candidate.clone(),
             });
         }
     }
 
-    fn descriptors(&self) -> Vec<StreamDescriptor> {
-        let describe = |stream: &LocalStream| StreamDescriptor {
+    fn descriptors(&self) -> Vec<SignalStreamDescriptor> {
+        let describe = |stream: &LocalStream| SignalStreamDescriptor {
             id: stream.id.clone(),
             kind: stream.kind,
         };
         self.streams.iter().map(describe).collect()
     }
 
-    fn send(&self, signal: Signal) {
+    fn send(&self, signal: PeerSignal) {
         (self.report)(Report::Send(signal));
     }
 
-    fn replace(&mut self, ask_peer: bool, replay: Option<Signal>) {
+    fn replace(&mut self, ask_peer: bool, replay: Option<PeerSignal>) {
         self.replaced = Some((ask_peer, replay));
+    }
+}
+
+fn on_the_wire(state: SignalingState) -> VoiceSignalingState {
+    match state {
+        SignalingState::Stable => VoiceSignalingState::Stable,
+        SignalingState::HaveLocalOffer => VoiceSignalingState::HaveLocalOffer,
+        SignalingState::HaveLocalPrAnswer => VoiceSignalingState::HaveLocalPranswer,
+        SignalingState::HaveRemoteOffer => VoiceSignalingState::HaveRemoteOffer,
+        SignalingState::HaveRemotePrAnswer => VoiceSignalingState::HaveRemotePranswer,
+        SignalingState::Closed => VoiceSignalingState::Closed,
     }
 }
 

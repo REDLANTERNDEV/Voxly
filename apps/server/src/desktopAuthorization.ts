@@ -1,4 +1,5 @@
 /** Browser approval for a desktop Device without moving a session token through the shell. */
+import type { DesktopAuthorization, DeviceSignInOutcome } from "@voxly/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { audit } from "./audit.js";
@@ -7,13 +8,16 @@ import { deviceLabel } from "./auth/deviceLabel.js";
 import { clearSessionCookie, createSession, requireUser, setSessionCookie } from "./auth/sessions.js";
 import { createOpaqueToken, hashToken } from "./auth/tokens.js";
 import { one, run } from "./db/database.js";
-import { authenticatedWriteLimit, unauthenticatedWriteLimit, type RouteContext } from "./http.js";
+import { authenticatedWriteLimit, desktopBody, unauthenticatedWriteLimit, type RouteContext } from "./http.js";
 import { publicUser, type UserRow } from "./users.js";
 
 const lifetimeMs = 90_000;
 const idSchema = z.object({ id: z.string().uuid() });
-const secretSchema = z.object({ secret: z.string().min(32).max(128) });
-const createSchema = z.object({ launchId: z.string().uuid() });
+const secretSchema = desktopBody(
+  "POST /api/devices/desktop-authorizations/:id/collect",
+  z.object({ secret: z.string().min(32).max(128) })
+);
+const createSchema = desktopBody("POST /api/devices/desktop-authorizations", z.object({ launchId: z.string().uuid() }));
 const decisionSchema = z.object({ approve: z.boolean() });
 const collectLimit = { rateLimit: { max: 40, timeWindow: "1 minute" } };
 
@@ -199,7 +203,9 @@ export function registerDesktopAuthorizationRoutes({ fastify, database, secureCo
       throw cause;
     }
     database.save();
-    return reply.code(201).send({ id, secret, confirmation, expiresInSeconds: lifetimeMs / 1000 });
+    return reply
+      .code(201)
+      .send({ id, secret, confirmation, expiresInSeconds: lifetimeMs / 1000 } satisfies DesktopAuthorization);
   });
 
   fastify.get("/api/devices/desktop-authorizations/:id", async (request, reply) => {
@@ -287,9 +293,9 @@ export function registerDesktopAuthorizationRoutes({ fastify, database, secureCo
       [params.data.id, hashToken(body.data.secret)]
     );
     if (!row || requestOrigin(request) !== row.origin) return reply.code(404).send({ error: "authorization_invalid" });
-    if (row.refused_at) return reply.send({ status: "refused" });
-    if (!live(row)) return reply.send({ status: "expired" });
-    if (!row.approved_at) return reply.send({ status: "pending" });
+    if (row.refused_at) return reply.send({ status: "refused" } satisfies DeviceSignInOutcome);
+    if (!live(row)) return reply.send({ status: "expired" } satisfies DeviceSignInOutcome);
+    if (!row.approved_at) return reply.send({ status: "pending" } satisfies DeviceSignInOutcome);
 
     // Recheck approval and its browser session in the same transaction that
     // consumes the request and mints a Device session. A revoked approving
@@ -309,7 +315,7 @@ export function registerDesktopAuthorizationRoutes({ fastify, database, secureCo
         !current.approved_session_id
       ) {
         database.sqlite.exec("rollback");
-        return reply.send({ status: "expired" });
+        return reply.send({ status: "expired" } satisfies DeviceSignInOutcome);
       }
       const session = one<{ id: string }>(
         database.sqlite,
@@ -323,7 +329,7 @@ export function registerDesktopAuthorizationRoutes({ fastify, database, secureCo
       );
       if (!session || !user || user.banned_at || user.deleted_at || user.is_bot) {
         database.sqlite.exec("rollback");
-        return reply.send({ status: "expired" });
+        return reply.send({ status: "expired" } satisfies DeviceSignInOutcome);
       }
       run(database.sqlite, "update desktop_authorizations set consumed_at = ? where id = ?", [
         new Date().toISOString(),
@@ -335,7 +341,10 @@ export function registerDesktopAuthorizationRoutes({ fastify, database, secureCo
       database.save();
       clearSessionCookie(reply, request.cookies);
       setSessionCookie(reply, token, secureCookies);
-      return reply.send({ status: "approved", user: publicUser({ ...user, bannedAt: user.banned_at }) });
+      return reply.send({
+        status: "approved",
+        user: publicUser({ ...user, bannedAt: user.banned_at })
+      } satisfies DeviceSignInOutcome);
     } catch (cause) {
       database.sqlite.exec("rollback");
       throw cause;

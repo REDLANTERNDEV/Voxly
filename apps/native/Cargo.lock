@@ -6464,6 +6464,7 @@ dependencies = [
 name = "voxly-contract"
 version = "0.0.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
@@ -6493,6 +6494,7 @@ dependencies = [
  "anyhow",
  "log",
  "serde_json",
+ "sys-locale",
  "tokio",
  "windows 0.62.2",
  "windows-capture 2.0.1",

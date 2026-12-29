@@ -10,11 +10,22 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use voxly_contract::{
-    signal::{MediaKind, Signal, offers_first},
-    wire::{Member, Room, Snapshot, User},
+    Answer, Refusal, Unreadable,
+    events::{
+        self, AskVoiceSnapshot, JoinVoice, LeaveVoice, RtcSignalSent, SendRtcSignal, ServerEvent,
+        SetMediaState, SetVisualSubscriptions, VoiceSetMedia, VoiceSetVisualSubscriptions,
+    },
+    people::PublicUser,
+    requests::{GetRtcConfig, RtcIceServer},
+    rooms::RoomSummary,
+    signal::{MediaKind, PeerSignal, should_initiate_peer_connection},
+    version::Outdated,
+    voice::{
+        VisualTarget, VoiceJoinRequest, VoiceMediaChange, VoiceMediaState, VoiceMemberState,
+        VoiceSnapshot,
+    },
 };
 use voxly_media::{
     audio::{Audio, Devices, Playing},
@@ -67,10 +78,10 @@ pub enum ClientCommand {
 }
 
 pub enum ClientEvent {
-    Rooms(Vec<Room>),
+    Rooms(Vec<RoomSummary>),
     Members {
         room: String,
-        members: Vec<Member>,
+        members: Vec<VoiceMemberState>,
     },
     /// An owner's move is a join that keeps the member's own mute and deafen.
     Joined {
@@ -99,6 +110,8 @@ pub enum ClientEvent {
     },
     Sharing(Option<String>),
     Offline,
+    /// This app and the server can no longer work together. The call is over.
+    Outdated(Outdated),
     SignedOut,
     Problem(String),
 }
@@ -141,19 +154,19 @@ pub struct Client {
     events: mpsc::UnboundedSender<ClientEvent>,
     reports: mpsc::UnboundedSender<(String, u64, Report)>,
     generation: u64,
-    members: HashMap<String, Vec<Member>>,
+    members: HashMap<String, Vec<VoiceMemberState>>,
     call: Option<Call>,
     /// When to try again after a reconnect that did not get through.
     recovery: Option<Instant>,
     /// From a lost socket until the channel is joined again. The server refuses
     /// signals in between, so each member's last request waits here.
-    away: Option<HashMap<String, (u64, Signal)>>,
+    away: Option<HashMap<String, (u64, PeerSignal)>>,
 }
 
 impl Client {
     pub fn start(
         session: Session,
-        user: User,
+        user: PublicUser,
         devices: Devices,
     ) -> (
         mpsc::UnboundedSender<ClientCommand>,
@@ -295,7 +308,7 @@ impl Client {
     async fn join(&mut self, room: String, muted: bool, deafened: bool) -> Result<()> {
         self.leave(None);
         self.away = None;
-        let configuration: Value = self.session.get("/api/rtc/config").await?;
+        let configuration = self.session.ask::<GetRtcConfig>(&()).await?;
         let audio = Audio::open(self.devices)?;
         let no_microphone = audio.no_microphone.clone();
         let id = format!("voxly-microphone-{}", uuid::Uuid::new_v4());
@@ -304,8 +317,8 @@ impl Client {
             .create_audio_track(&format!("{id}-track"), audio.microphone().clone());
         self.call = Some(Call {
             room: room.clone(),
-            ice_servers: parse_ice_servers(&configuration)?,
-            ice_refresh: refresh_at(&configuration),
+            ice_refresh: refresh_at(configuration.expires_at),
+            ice_servers: ice_servers(configuration.ice_servers),
             audio,
             microphone: LocalStream {
                 id,
@@ -329,7 +342,7 @@ impl Client {
         if let Err(error) = self.enter().await {
             self.call = None;
             // The server may have let this side in without the answer arriving.
-            self.realtime.emit("voice:leave", json!(room));
+            self.realtime.emit::<LeaveVoice>(&room);
             return Err(error);
         }
         self.tell(ClientEvent::Joined {
@@ -350,6 +363,11 @@ impl Client {
         self.recovery = None;
         let result = self.return_to_room().await;
         if let Err(error) = &result {
+            if let Some(outdated) = error.downcast_ref::<Outdated>() {
+                self.leave(None);
+                self.tell(ClientEvent::Outdated(*outdated));
+                return Ok(());
+            }
             if error.is::<Refused>() {
                 self.leave(Some(error.to_string()));
                 // Out of the call, the channels still have to load.
@@ -362,8 +380,38 @@ impl Client {
     }
 
     async fn return_to_room(&mut self) -> Result<()> {
+        // The server may have been updated in between. Asked beside the return to the
+        // call, which cannot wait for it.
+        let session = self.session.clone();
+        let check = tokio::spawn(async move { session.check_version().await });
+        let returned = self.return_to_call().await;
+        let checked = check.await?;
+        // It may also be why the return failed, and then trying again cannot help.
+        if checked.as_ref().is_err_and(|error| error.is::<Outdated>()) {
+            return checked;
+        }
+        returned?;
+        checked?;
+        let rooms = self.session.voice_rooms().await?;
+        for room in &rooms {
+            // One channel's trouble is not a reason to come back again.
+            let shown = match self.realtime.request::<AskVoiceSnapshot>(&room.id).await {
+                Ok(snapshot) => self.snapshot(snapshot).await,
+                Err(error) if error.is::<Unreadable>() => Err(error),
+                Err(error) => return Err(error),
+            };
+            if let Err(error) = shown {
+                let text = self.session.without_address(&format!("{error:#}"));
+                self.tell(ClientEvent::Problem(text));
+            }
+        }
+        self.tell(ClientEvent::Rooms(rooms));
+        Ok(())
+    }
+
+    async fn return_to_call(&mut self) -> Result<()> {
+        self.enter().await?;
         if self.call.is_some() {
-            self.enter().await?;
             let kept = self.away.take().unwrap_or_default();
             if let Some(call) = &self.call {
                 for (user, peer) in &call.peers {
@@ -372,28 +420,12 @@ impl Client {
                         .get(user)
                         .filter(|(generation, _)| *generation == peer.generation)
                     {
-                        self.realtime.emit(
-                            "rtc:signal",
-                            json!({ "roomId": call.room, "toUserId": user, "signal": signal }),
-                        );
+                        self.send_signal(&call.room, user, signal.clone());
                     }
                 }
             }
         }
         self.away = None;
-        let rooms = self.session.voice_rooms().await?;
-        for room in &rooms {
-            let snapshot = self
-                .realtime
-                .request("voice:snapshot", json!(room.id))
-                .await?;
-            // One channel's trouble is not a reason to come back again.
-            if let Err(error) = self.snapshot(snapshot).await {
-                let text = self.session.without_address(&format!("{error:#}"));
-                self.tell(ClientEvent::Problem(text));
-            }
-        }
-        self.tell(ClientEvent::Rooms(rooms));
         Ok(())
     }
 
@@ -404,12 +436,13 @@ impl Client {
         };
         let answer = self
             .realtime
-            .request(
-                "voice:join",
-                json!({ "mediaInstanceId": self.instance, "roomId": call.room, "media": media(call) }),
-            )
+            .request::<JoinVoice>(&VoiceJoinRequest {
+                media_instance_id: Some(self.instance.clone()),
+                room_id: call.room.clone(),
+                media: media(call),
+            })
             .await?;
-        accepted("voice:join", &answer)?;
+        accepted::<JoinVoice, _, _>(answer)?;
         if let Some(call) = self.call.as_mut() {
             // The server forgot this side's subscriptions with its old connection.
             call.subscribed.clear();
@@ -420,7 +453,7 @@ impl Client {
 
     fn leave(&mut self, reason: Option<String>) {
         let Some(call) = self.call.take() else { return };
-        self.realtime.emit("voice:leave", json!(call.room));
+        self.realtime.emit::<LeaveVoice>(&call.room);
         for (user, kind) in &call.watching {
             self.tell(ClientEvent::VideoGone {
                 user: user.clone(),
@@ -439,12 +472,20 @@ impl Client {
         };
         let answer = self
             .realtime
-            .request(
-                "voice:setMediaState",
-                json!({ "roomId": call.room, "media": media(call) }),
-            )
+            .request::<SetMediaState>(&VoiceSetMedia {
+                room_id: call.room.clone(),
+                media: media(call).into(),
+            })
             .await?;
-        accepted("voice:setMediaState", &answer)
+        accepted::<SetMediaState, _, _>(answer)
+    }
+
+    fn send_signal(&self, room: &str, user: &str, signal: PeerSignal) {
+        self.realtime.emit::<SendRtcSignal>(&RtcSignalSent {
+            room_id: room.into(),
+            to_user_id: user.into(),
+            signal,
+        });
     }
 
     /// An owner's mute and deafen are the server's word; only this side can keep them.
@@ -487,18 +528,23 @@ impl Client {
         if ready == call.subscribed {
             return Ok(());
         }
-        let targets: Vec<Value> = ready
+        let targets = ready
             .iter()
-            .map(|(user, kind)| json!({ "publisherUserId": user, "kind": kind }))
+            .filter_map(|(user, kind)| {
+                Some(VisualTarget {
+                    publisher_user_id: user.clone(),
+                    kind: kind.visual()?,
+                })
+            })
             .collect();
         let answer = self
             .realtime
-            .request(
-                "voice:setVisualSubscriptions",
-                json!({ "roomId": call.room, "targets": targets }),
-            )
+            .request::<SetVisualSubscriptions>(&VoiceSetVisualSubscriptions {
+                room_id: call.room.clone(),
+                targets,
+            })
             .await?;
-        accepted("voice:setVisualSubscriptions", &answer)?;
+        accepted::<SetVisualSubscriptions, _, _>(answer)?;
         if let Some(call) = self.call.as_mut() {
             call.subscribed = ready;
         }
@@ -589,15 +635,13 @@ impl Client {
             Report::Send(signal) => {
                 if let Some(kept) = &mut self.away {
                     // An offer is sent again by the connection that still waits for it.
-                    if matches!(signal, Signal::IceRestartRequest) {
+                    if matches!(signal, PeerSignal::IceRestartRequest) {
                         kept.insert(user.into(), (generation, signal));
                     }
                     return Ok(());
                 }
-                self.realtime.emit(
-                    "rtc:signal",
-                    json!({ "roomId": call.room, "toUserId": user, "signal": signal }),
-                );
+                let room = call.room.clone();
+                self.send_signal(&room, user, signal);
             }
             Report::Track {
                 kind,
@@ -643,10 +687,10 @@ impl Client {
                 let peer = &call.peers[user];
                 // Signals sent while the old connection was going. Before a new offer
                 // they still belonged to it.
-                let mut signals: Vec<Signal> = replay.into_iter().collect();
+                let mut signals: Vec<PeerSignal> = replay.into_iter().collect();
                 while let Ok(command) = queue.try_recv() {
                     if let connection::Command::Signal(signal) = command
-                        && (!signals.is_empty() || matches!(signal, Signal::Offer { .. }))
+                        && (!signals.is_empty() || matches!(signal, PeerSignal::Offer { .. }))
                     {
                         signals.push(signal);
                     }
@@ -657,15 +701,12 @@ impl Client {
                 }
                 if !offered {
                     let _ = peer.commands.send(connection::Command::Begin);
-                    if ask_peer && !offers_first(&self.own, user) {
+                    if ask_peer && !should_initiate_peer_connection(&self.own, user) {
                         let generation = peer.generation;
                         if let Some(kept) = &mut self.away {
-                            kept.insert(user.into(), (generation, Signal::RecoveryRequest));
+                            kept.insert(user.into(), (generation, PeerSignal::RecoveryRequest));
                         } else {
-                            self.realtime.emit(
-                                "rtc:signal",
-                                json!({ "roomId": call.room, "toUserId": user, "signal": Signal::RecoveryRequest }),
-                            );
+                            self.send_signal(&call.room, user, PeerSignal::RecoveryRequest);
                         }
                     }
                 }
@@ -690,70 +731,73 @@ impl Client {
                 self.tell(ClientEvent::SignedOut);
             }
             RealtimeEvent::Message(name, arguments) => {
-                let argument = arguments.into_iter().next().unwrap_or(Value::Null);
-                self.server_event(&name, argument).await?;
+                let payload = arguments.into_iter().next().unwrap_or_default();
+                match ServerEvent::read(&name, payload) {
+                    Some(Ok(event)) => self.server_event(event).await?,
+                    Some(Err(unreadable)) => log::warn!("{unreadable}"),
+                    // A newer server may have events this app has never heard of.
+                    None => {}
+                }
             }
         }
         Ok(())
     }
 
-    async fn server_event(&mut self, name: &str, argument: Value) -> Result<()> {
-        let in_call = |call: &Option<Call>| {
-            call.as_ref()
-                .is_some_and(|call| Some(call.room.as_str()) == argument["roomId"].as_str())
-        };
-        match name {
-            "voice:snapshot" => self.snapshot(argument).await?,
-            "voice:forceLeave" if in_call(&self.call) => {
-                self.leave(Some(
-                    argument["reason"].as_str().unwrap_or("removed").to_owned(),
-                ));
+    async fn server_event(&mut self, event: ServerEvent) -> Result<()> {
+        let in_call = |room: &str| self.call.as_ref().is_some_and(|call| call.room == room);
+        match event {
+            ServerEvent::VoiceSnapshot(snapshot) => self.snapshot(snapshot).await?,
+            ServerEvent::VoiceForceLeave(left) if in_call(&left.room_id) => {
+                self.leave(Some(left.reason.to_string()));
             }
             // The server cannot move a member's connections, so a move is a request.
-            "voice:moveTo" if self.call.is_some() => {
-                let room: String = serde_json::from_value(argument["roomId"].clone())?;
+            ServerEvent::VoiceMoveTo(target) => {
                 let kept = self.call.as_ref().map(|call| (call.muted, call.deafened));
-                let (muted, deafened) = kept.unwrap_or_default();
-                self.join(room, muted, deafened).await?;
+                if let Some((muted, deafened)) = kept {
+                    self.join(target.room_id, muted, deafened).await?;
+                }
             }
-            "voice:visualSubscriberState" if in_call(&self.call) => {
-                let viewer: String = serde_json::from_value(argument["viewerUserId"].clone())?;
-                let kinds: HashSet<MediaKind> =
-                    serde_json::from_value(argument["subscribedKinds"].clone())?;
+            ServerEvent::VoiceVisualSubscriberState(state) if in_call(&state.room_id) => {
+                let viewer = state.viewer_user_id;
+                let kinds = state.subscribed_kinds.into_iter().map(MediaKind::from);
                 if let Some(call) = self.call.as_mut() {
-                    call.viewers.insert(viewer.clone(), kinds);
+                    call.viewers.insert(viewer.clone(), kinds.collect());
                 }
                 self.ensure_peer(&viewer)?;
                 self.publish_to(&viewer);
             }
-            "rtc:signal" if in_call(&self.call) => {
-                let from: String = serde_json::from_value(argument["fromUserId"].clone())?;
-                let instance = argument["mediaInstanceId"].as_str();
-                let Some(call) = self.call.as_mut() else {
-                    return Ok(());
-                };
-                if let Some(instance) = instance {
-                    let known = call
-                        .instances
-                        .entry(from.clone())
-                        .or_insert_with(|| instance.into());
-                    if known != instance {
-                        return Ok(());
-                    }
-                }
-                let signal: Signal = serde_json::from_value(argument["signal"].clone())?;
-                self.ensure_peer(&from)?;
-                if let Some(peer) = self.call.as_ref().and_then(|call| call.peers.get(&from)) {
-                    let _ = peer.commands.send(connection::Command::Signal(signal));
-                }
+            ServerEvent::RtcSignal(received) if in_call(&received.room_id) => {
+                self.signal(received)?;
             }
             _ => {}
         }
         Ok(())
     }
 
-    async fn snapshot(&mut self, snapshot: Value) -> Result<()> {
-        let snapshot: Snapshot = serde_json::from_value(snapshot)?;
+    fn signal(&mut self, received: events::RtcSignalReceived) -> Result<()> {
+        let from = received.from_user_id;
+        let Some(call) = self.call.as_mut() else {
+            return Ok(());
+        };
+        if let Some(instance) = received.media_instance_id {
+            let known = call
+                .instances
+                .entry(from.clone())
+                .or_insert_with(|| instance.clone());
+            if *known != instance {
+                return Ok(());
+            }
+        }
+        self.ensure_peer(&from)?;
+        if let Some(peer) = self.call.as_ref().and_then(|call| call.peers.get(&from)) {
+            let _ = peer
+                .commands
+                .send(connection::Command::Signal(received.signal));
+        }
+        Ok(())
+    }
+
+    async fn snapshot(&mut self, snapshot: VoiceSnapshot) -> Result<()> {
         self.members
             .insert(snapshot.room_id.clone(), snapshot.members.clone());
         self.tell(ClientEvent::Members {
@@ -849,16 +893,19 @@ impl Client {
             .is_some_and(|at| at.elapsed() < SPEAKING_HOLD);
         if speaking != call.speaking {
             call.speaking = speaking;
-            self.realtime.emit(
-                "voice:setMediaState",
-                json!({ "roomId": call.room, "media": { "speaking": speaking } }),
-            );
+            self.realtime.emit::<SetMediaState>(&VoiceSetMedia {
+                room_id: call.room.clone(),
+                media: VoiceMediaChange {
+                    speaking: Some(speaking),
+                    ..VoiceMediaChange::default()
+                },
+            });
         }
         Ok(())
     }
 
     async fn refresh_ice_servers(&mut self) -> Result<()> {
-        let configuration: Result<Value> = self.session.get("/api/rtc/config").await;
+        let configuration = self.session.ask::<GetRtcConfig>(&()).await;
         let Some(call) = self.call.as_mut() else {
             return Ok(());
         };
@@ -871,8 +918,8 @@ impl Client {
                 return Ok(());
             }
         };
-        call.ice_servers = parse_ice_servers(&configuration)?;
-        call.ice_refresh = refresh_at(&configuration);
+        call.ice_refresh = refresh_at(configuration.expires_at);
+        call.ice_servers = ice_servers(configuration.ice_servers);
         for peer in call.peers.values() {
             let _ = peer
                 .commands
@@ -907,7 +954,7 @@ impl Client {
 }
 
 /// `None` when that member is not in the channel at all.
-fn is_live(members: &[Member], user: &str, kind: MediaKind) -> Option<bool> {
+fn is_live(members: &[VoiceMemberState], user: &str, kind: MediaKind) -> Option<bool> {
     let member = members.iter().find(|member| member.user.user_id == user)?;
     Some(match kind {
         MediaKind::Camera => member.media.camera,
@@ -916,14 +963,14 @@ fn is_live(members: &[Member], user: &str, kind: MediaKind) -> Option<bool> {
     })
 }
 
-fn media(call: &Call) -> Value {
-    json!({
-        "mic": !call.muted && !call.deafened && call.audio.no_microphone.is_none(),
-        "camera": false,
-        "screen": call.share.is_some(),
-        "deafened": call.deafened,
-        "speaking": false,
-    })
+fn media(call: &Call) -> VoiceMediaState {
+    VoiceMediaState {
+        mic: !call.muted && !call.deafened && call.audio.no_microphone.is_none(),
+        camera: false,
+        screen: call.share.is_some(),
+        deafened: call.deafened,
+        speaking: false,
+    }
 }
 
 /// The server said no, as opposed to not answering.
@@ -938,44 +985,50 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-fn accepted(what: &str, answer: &Value) -> Result<()> {
-    if answer["ok"].as_bool() != Some(true) {
-        let reason = answer["error"].as_str().unwrap_or("unknown");
-        return Err(Refused(format!("{what} was refused: {reason}")).into());
+fn accepted<E, T, W>(answer: Answer<T, Refusal<W>>) -> Result<()>
+where
+    E: events::Acknowledged<Answer = Answer<T, Refusal<W>>>,
+    W: std::fmt::Display,
+{
+    match answer {
+        Answer::Yes(_) => Ok(()),
+        Answer::No(refusal) => {
+            Err(Refused(format!("{} was refused: {}", E::NAME, refusal.error)).into())
+        }
     }
-    Ok(())
 }
 
-fn parse_ice_servers(value: &Value) -> Result<Vec<IceServer>> {
-    let list = value["iceServers"]
-        .as_array()
-        .context("There were no connection servers")?;
-    Ok(list
-        .iter()
-        .map(|server| {
-            let text = |name: &str| server[name].as_str().unwrap_or_default().to_owned();
-            IceServer {
-                urls: match &server["urls"] {
-                    Value::String(url) => vec![url.clone()],
-                    Value::Array(urls) => urls
-                        .iter()
-                        .filter_map(|url| url.as_str().map(str::to_owned))
-                        .collect(),
-                    _ => Vec::new(),
-                },
-                username: text("username"),
-                password: text("credential"),
-            }
+fn ice_servers(servers: Vec<RtcIceServer>) -> Vec<IceServer> {
+    servers
+        .into_iter()
+        .map(|server| IceServer {
+            urls: server.urls.into(),
+            username: server.username.unwrap_or_default(),
+            password: server.credential.unwrap_or_default(),
         })
-        .collect())
+        .collect()
 }
 
-/// Halfway to the credentials' end. Without a relay there is nothing to renew.
-fn refresh_at(configuration: &Value) -> Instant {
-    let left = configuration["expiresAt"]
-        .as_str()
-        .and_then(|at| at.parse::<jiff::Timestamp>().ok())
-        .map(|at| (at.as_second() - jiff::Timestamp::now().as_second()).max(0) as u64);
-    let wait = left.map_or(24 * 60 * 60, |left| (left / 2).max(30));
-    Instant::now() + Duration::from_secs(wait)
+fn refresh_at(expires_at: Option<i64>) -> Instant {
+    Instant::now() + renew_in(expires_at, jiff::Timestamp::now().as_second())
+}
+
+/// Halfway to the credentials' end, in seconds since 1970. Without a relay there is
+/// nothing to renew.
+fn renew_in(expires_at: Option<i64>, now: i64) -> Duration {
+    let wait = expires_at.map_or(24 * 60 * 60, |end| (end.saturating_sub(now) / 2).max(30));
+    Duration::from_secs(wait.unsigned_abs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_credentials_are_renewed_halfway_to_their_end() {
+        let now = 1_798_550_000;
+        assert_eq!(renew_in(Some(now + 3600), now), Duration::from_secs(1800));
+        assert_eq!(renew_in(Some(now - 5), now), Duration::from_secs(30));
+        assert_eq!(renew_in(None, now), Duration::from_secs(24 * 60 * 60));
+    }
 }

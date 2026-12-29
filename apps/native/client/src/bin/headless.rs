@@ -114,6 +114,10 @@ async fn main() -> Result<()> {
                 }
                 Some(ClientEvent::Sharing(name)) => say(json!({ "event": "sharing", "name": name })),
                 Some(ClientEvent::Offline) => say(json!({ "event": "offline" })),
+                Some(ClientEvent::Outdated(which)) => {
+                    say(json!({ "event": "outdated", "text": which.to_string() }));
+                    break;
+                }
                 Some(ClientEvent::SignedOut) => say(json!({ "event": "signed-out" })),
                 Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
                 Some(ClientEvent::Members { .. }) => {}

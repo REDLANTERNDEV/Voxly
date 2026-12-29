@@ -6,7 +6,8 @@ The next desktop app, which draws its own interface instead of showing the web c
 a time after [the design](../../docs/designs/2026-12-29-native-desktop.md), and lives beside today's
 Voxly under its own name until nothing is missing from it.
 
-So far it signs in and holds a call. It has no saved sign-in, tray, updates, chat, or Turkish text.
+So far it signs in and holds a call. It has no saved sign-in, tray, updates or chat. Only the
+page for a version that does not fit the server is in Turkish too.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -113,8 +114,6 @@ encoded in software, once for each viewer.
 - Relay credentials are renewed for new connections and restarts. A call already running through
   the relay is not moved to the new ones.
 - An owner's mute and deafen work, but the window does not show them.
-- The offer rules are a second copy of those in `packages/shared`, and nothing compares the two
-  yet.
 - Screen quality is fixed at the `high` profile. It does not step down for a slow viewer.
 - A microphone or speaker changed during a call is not followed.
 - Voxly's own noise suppressor is not here, only WebRTC's.

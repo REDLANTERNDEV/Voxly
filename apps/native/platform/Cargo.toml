@@ -9,6 +9,7 @@ version.workspace = true
 #   cargo check --locked -p voxly-platform --all-targets --target x86_64-pc-windows-msvc
 [dependencies]
 anyhow = "1"
+sys-locale = "0.3"
 tokio = { version = "1", features = ["time"] }
 
 [dev-dependencies]

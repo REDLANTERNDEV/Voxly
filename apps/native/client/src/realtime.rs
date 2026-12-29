@@ -16,6 +16,10 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
 };
+use voxly_contract::{
+    Unreadable,
+    events::{Acknowledged, ClientEvent},
+};
 
 use crate::session::Session;
 
@@ -33,7 +37,8 @@ pub enum RealtimeEvent {
 }
 
 struct Outgoing {
-    name: String,
+    name: &'static str,
+    /// `Null` for an event that carries nothing.
     argument: Value,
     ack: Option<oneshot::Sender<Value>>,
 }
@@ -49,28 +54,33 @@ impl Realtime {
         (Self(outgoing), incoming)
     }
 
-    pub fn emit(&self, name: &str, argument: Value) {
-        let _ = self.0.send(Outgoing {
-            name: name.into(),
-            argument,
-            ack: None,
-        });
+    pub fn emit<E: ClientEvent>(&self, sent: &E::Sent) {
+        if let Ok(argument) = serde_json::to_value(sent) {
+            let _ = self.0.send(Outgoing {
+                name: E::NAME,
+                argument,
+                ack: None,
+            });
+        }
     }
 
-    pub async fn request(&self, name: &str, argument: Value) -> Result<Value> {
+    pub async fn request<E: Acknowledged>(&self, sent: &E::Sent) -> Result<E::Answer> {
+        let name = E::NAME;
         let (ack, answer) = oneshot::channel();
         self.0
             .send(Outgoing {
-                name: name.into(),
-                argument,
+                name,
+                argument: serde_json::to_value(sent)?,
                 ack: Some(ack),
             })
             .ok()
             .context("The connection is closed")?;
-        timeout(ACK_TIMEOUT, answer)
+        let answer = timeout(ACK_TIMEOUT, answer)
             .await
             .with_context(|| format!("{name} was not answered"))?
-            .with_context(|| format!("{name} was interrupted"))
+            .with_context(|| format!("{name} was interrupted"))?;
+        // Without the parser's words, which can quote what was in it.
+        serde_json::from_value(answer).map_err(|_| Unreadable(name).into())
     }
 }
 
@@ -145,7 +155,7 @@ async fn serve(
                     pending.insert(next_ack, ack);
                     next_ack
                 });
-                writer.send(Message::text(encode_event(id, &command.name, &command.argument))).await?;
+                writer.send(Message::text(encode_event(id, command.name, &command.argument))).await?;
             }
             message = timeout_at(deadline, reader.next()) => {
                 let text = match message.context("The server went quiet")?.context("The server closed the connection")?? {
@@ -200,10 +210,11 @@ enum Packet {
 
 fn encode_event(id: Option<u64>, name: &str, argument: &Value) -> String {
     let id = id.map(|id| id.to_string()).unwrap_or_default();
-    format!(
-        "42{id}{}",
-        Value::Array(vec![name.into(), argument.clone()])
-    )
+    let mut event = vec![name.into()];
+    if !argument.is_null() {
+        event.push(argument.clone());
+    }
+    format!("42{id}{}", Value::Array(event))
 }
 
 fn decode(text: &str) -> Result<Packet> {
@@ -304,6 +315,10 @@ mod tests {
         assert_eq!(
             encode_event(Some(7), "a", &json!({ "b": 1 })),
             r#"427["a",{"b":1}]"#
+        );
+        assert_eq!(
+            encode_event(Some(8), "connection:probe", &Value::Null),
+            r#"428["connection:probe"]"#
         );
     }
 

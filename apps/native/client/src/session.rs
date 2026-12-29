@@ -11,10 +11,19 @@ use reqwest::{
     Client, Method, StatusCode,
     header::{COOKIE, HeaderMap, ORIGIN, SET_COOKIE},
 };
-use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
-use voxly_contract::wire::{Room, User};
+use voxly_contract::{
+    Refusal,
+    people::PublicUser,
+    requests::{
+        AuthorizationSecret, ClaimLink, ClaimToken, CollectAuthorization, CollectLink,
+        ConfirmSession, DeviceSignInOutcome, GetConfig, GetMe, GetRooms, LaunchId, LinkCode,
+        RequestAuthorization, Route,
+    },
+    rooms::{RoomKind, RoomSummary},
+    version::{Outdated, SPOKEN},
+};
 
 const ROTATED_HEADER: &str = "x-voxly-session-rotated";
 /// Collecting a Link code is limited to ten a minute, a browser sign-in to forty.
@@ -64,10 +73,14 @@ pub struct Session {
 
 /// A sign-in that waits to be approved elsewhere. Holds a secret, so no `Debug`.
 pub struct Claim {
-    path: String,
-    secret: Value,
-    every: Duration,
+    proof: Proof,
     pub confirmation: String,
+}
+
+/// What collects the session once the other side approved.
+enum Proof {
+    Link(ClaimToken),
+    Launch(String, AuthorizationSecret),
 }
 
 impl Session {
@@ -148,86 +161,83 @@ impl Session {
         Ok((status, headers, body.to_vec()))
     }
 
-    pub async fn request<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<T> {
-        let (status, headers, bytes) = self.send(method, path, body.as_ref()).await?;
+    /// Asks for a route that names nothing in its path.
+    pub async fn ask<R: Route>(&self, body: &R::Body) -> Result<R::Answer> {
+        self.ask_about::<R>("", body).await
+    }
+
+    /// `id` goes where the route's path has `:id`. An error names the path without it.
+    async fn ask_about<R: Route>(&self, id: &str, body: &R::Body) -> Result<R::Answer> {
+        let method = Method::from_bytes(R::METHOD.as_bytes())?;
+        let body = Some(serde_json::to_value(body)?).filter(|body| !body.is_null());
+        let path = R::PATH.replace(":id", id);
+        let (status, headers, bytes) = self.send(method, &path, body.as_ref()).await?;
         if headers.contains_key(ROTATED_HEADER) {
             // The browser client answers a rotation the same way (ADR-0033).
-            let _ = self.send(Method::POST, "/api/session/confirm", None).await;
+            let _ = self.send(Method::POST, ConfirmSession::PATH, None).await;
         }
         if !status.is_success() {
             // The status and the server's own code, never the body: it can hold a token.
-            let code = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .and_then(|value| value.get("error")?.as_str().map(str::to_owned))
+            let code = serde_json::from_slice::<Refusal<String>>(&bytes)
+                .map(|refusal| refusal.error)
                 .unwrap_or_default();
-            bail!("{path} answered {} {code}", status.as_u16());
+            bail!("{} answered {} {code}", R::PATH, status.as_u16());
         }
-        serde_json::from_slice(&bytes)
-            .with_context(|| format!("{path} answered with an unexpected shape"))
+        // Without the parser's words, which can quote what was in it.
+        let bytes = if bytes.is_empty() {
+            b"null"
+        } else {
+            &bytes[..]
+        };
+        serde_json::from_slice(bytes)
+            .map_err(|_| anyhow!("{} answered with an unexpected shape", R::PATH))
     }
 
-    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        self.request(Method::GET, path, None).await
-    }
-
-    pub async fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
-        self.request(Method::POST, path, Some(body)).await
+    /// Fails with an [`Outdated`] when this app and the server cannot work together.
+    /// Anything asked before this may already have changed its meaning.
+    pub async fn check_version(&self) -> Result<()> {
+        let stated = self.ask::<GetConfig>(&()).await?.contract_version;
+        match Outdated::between(&SPOKEN, stated) {
+            Some(outdated) => Err(outdated.into()),
+            None => Ok(()),
+        }
     }
 
     /// Present a Link code from a signed-in Device, or the `voxly:` link a signed-in
     /// browser opens. The member then approves there.
     pub async fn claim(&self, code: &str) -> Result<Claim> {
         let code = code.trim();
-        let by_link = code.starts_with("voxly:");
-        let answer: Value = if by_link {
-            let launch = self.launch_in(code)?;
-            self.post(
-                "/api/devices/desktop-authorizations",
-                json!({ "launchId": launch }),
-            )
-            .await?
-        } else {
-            let claimed = self
-                .post("/api/devices/links/claim", json!({ "code": code }))
-                .await;
-            claimed.map_err(|error: anyhow::Error| {
+        // A Link code works once, so it is not spent on a server that cannot be used.
+        self.check_version().await?;
+        if code.starts_with("voxly:") {
+            let launch_id = self.launch_in(code)?;
+            let answer = self
+                .ask::<RequestAuthorization>(&LaunchId { launch_id })
+                .await?;
+            let secret = AuthorizationSecret {
+                secret: answer.secret,
+            };
+            return Ok(Claim {
+                proof: Proof::Launch(answer.id, secret),
+                confirmation: answer.confirmation,
+            });
+        }
+        let answer = self
+            .ask::<ClaimLink>(&LinkCode { code: code.into() })
+            .await
+            .map_err(|error| {
                 // Turnstile runs in browsers only, and this server asks for it.
                 if error.to_string().contains("turnstile_failed") {
                     anyhow!("This server does not take Link codes here. Sign in with your browser instead.")
                 } else {
                     error
                 }
-            })?
-        };
-        let field = |name: &str| {
-            answer[name]
-                .as_str()
-                .map(str::to_owned)
-                .context("The server's answer was incomplete")
-        };
-        let confirmation = field("confirmation")?;
-        Ok(if by_link {
-            Claim {
-                path: format!(
-                    "/api/devices/desktop-authorizations/{}/collect",
-                    field("id")?
-                ),
-                secret: json!({ "secret": field("secret")? }),
-                every: COLLECT_LAUNCH_EVERY,
-                confirmation,
-            }
-        } else {
-            Claim {
-                path: "/api/devices/links/collect".into(),
-                secret: json!({ "claimToken": field("claimToken")? }),
-                every: COLLECT_LINK_EVERY,
-                confirmation,
-            }
+            })?;
+        Ok(Claim {
+            proof: Proof::Link(ClaimToken {
+                claim_token: answer.claim_token,
+            }),
+            confirmation: answer.confirmation,
         })
     }
 
@@ -252,33 +262,31 @@ impl Session {
     }
 
     /// Wait for the approval. The session arrives as a cookie, never in the body.
-    pub async fn collect(&self, claim: Claim) -> Result<User> {
+    pub async fn collect(&self, claim: Claim) -> Result<PublicUser> {
         loop {
-            let answer: Value = self.post(&claim.path, claim.secret.clone()).await?;
-            match answer["status"].as_str() {
-                Some("approved") => return Ok(serde_json::from_value(answer["user"].clone())?),
-                Some("pending") => tokio::time::sleep(claim.every).await,
-                Some("refused") => bail!("The other side refused this sign-in"),
-                _ => bail!("That sign-in has expired"),
+            let (outcome, every) = match &claim.proof {
+                Proof::Link(token) => (self.ask::<CollectLink>(token).await?, COLLECT_LINK_EVERY),
+                Proof::Launch(id, secret) => (
+                    self.ask_about::<CollectAuthorization>(id, secret).await?,
+                    COLLECT_LAUNCH_EVERY,
+                ),
+            };
+            match outcome {
+                DeviceSignInOutcome::Approved { user } => return Ok(user),
+                DeviceSignInOutcome::Pending => tokio::time::sleep(every).await,
+                DeviceSignInOutcome::Refused => bail!("The other side refused this sign-in"),
+                DeviceSignInOutcome::Expired => bail!("That sign-in has expired"),
             }
         }
     }
 
-    pub async fn me(&self) -> Result<User> {
-        #[derive(Deserialize)]
-        struct Me {
-            user: User,
-        }
-        Ok(self.get::<Me>("/api/me").await?.user)
+    pub async fn me(&self) -> Result<PublicUser> {
+        Ok(self.ask::<GetMe>(&()).await?.user)
     }
 
-    pub async fn voice_rooms(&self) -> Result<Vec<Room>> {
-        #[derive(Deserialize)]
-        struct Rooms {
-            rooms: Vec<Room>,
-        }
-        let mut rooms = self.get::<Rooms>("/api/rooms").await?.rooms;
-        rooms.retain(|room| room.kind == "voice" && !room.is_afk);
+    pub async fn voice_rooms(&self) -> Result<Vec<RoomSummary>> {
+        let mut rooms = self.ask::<GetRooms>(&()).await?.rooms;
+        rooms.retain(|room| room.kind == RoomKind::Voice && !room.is_afk);
         Ok(rooms)
     }
 }

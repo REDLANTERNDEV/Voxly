@@ -4,3 +4,8 @@
 pub mod capture;
 pub mod identity;
 pub mod links;
+
+/// The language the member chose for their computer, such as `tr-TR`.
+pub fn language() -> Option<String> {
+    sys_locale::get_locale()
+}

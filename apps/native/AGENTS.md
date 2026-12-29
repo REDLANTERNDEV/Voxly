@@ -14,7 +14,7 @@ it gets fixes only, and nothing here may change it.
 | `app`      | The GPUI interface; the program is `voxly-preview`                    | all the others                  |
 | `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare   | `media`, `platform`, `contract` |
 | `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers | `platform`, `contract`          |
-| `platform` | Capture, the `voxly:` link, Preview's own names                       | none of ours                    |
+| `platform` | Capture, the `voxly:` link, the language, Preview's own names         | none of ours                    |
 | `contract` | Wire types and the peer rules of `packages/shared`                    | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
@@ -28,8 +28,42 @@ it gets fixes only, and nothing here may change it.
   Windows itself.
   `platform` depends on neither GPUI nor libwebrtc, which is what lets its
   Windows code be type-checked from a Mac.
-- `packages/shared/src/index.ts` is the contract. `contract` is a second copy of
-  part of it, and nothing compares the two yet. Change both together.
+- Events and HTTP requests go through the types of `contract`: `Realtime::emit`
+  takes a `ClientEvent` and `request` one that is `Acknowledged`,
+  `ServerEvent::read` gives what arrived, and `Session::ask` takes a `Route`. Do
+  not write an event name, a path or a JSON field in `client`; nothing would
+  check it.
+
+## Contract
+
+`packages/shared/src/index.ts` is the source. `contract` is the Rust copy, under
+the same type names. Both are tested against `packages/shared/examples`, so a
+change on one side alone fails a test that names the event, field, union member,
+route or rule.
+
+- After changing the shared types, run `npm run test -w @voxly/shared` first. It
+  says what the examples lack. Then run `cargo test --locked -p voxly-contract`,
+  which says what Rust lacks. Change the examples, never the check.
+- Add an event to `server_events!` or `client_events!`, there with `->` only if
+  it is acknowledged, and a route to `DesktopRequests` in `packages/shared` and
+  to `routes!`. The tests read these lists, and the program can use nothing
+  outside them.
+- What the desktop leaves out is listed with a reason in
+  `examples/not-in-desktop.json`. Take a name off when its issue copies the type.
+- A union of words uses `words!`. It keeps a word it does not know, so a newer
+  server's new word does not make the whole event unreadable. A union told apart
+  by a tag, such as `PeerSignal`, and the media kinds have no such fallback: the
+  whole event is dropped and logged. Weigh that before leaving the version alone.
+- A rule that every peer must apply alike runs the cases in `examples/rules.json`
+  in both languages. Text is ordered and counted in UTF-16 units, as JavaScript
+  does.
+- `version::SPOKEN` is the range of contract versions this app works with; its end
+  is `contractVersion` in `packages/shared`. Raise that number only for a change
+  an older app cannot live with. Keep older ones in the range while the app can
+  still talk to them. An Installation that states none speaks version 1.
+- `Session::claim` checks the version before it sends anything, and the client
+  checks again after every connect. A new way in has to call
+  `Session::check_version` first too.
 
 ## Versions
 
@@ -99,7 +133,8 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-The first debug build compiles libwebrtc's C++ glue slowly. GitHub runs the last
+`cargo test --locked -p voxly-contract` alone needs no libwebrtc and takes seconds.
+The first debug build of the rest compiles libwebrtc's C++ glue slowly. GitHub runs the last
 two with `--release`, which also shares its build with the live call test.
 
 After changing sign-in, realtime or media, run the live call test from the

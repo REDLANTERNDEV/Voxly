@@ -34,6 +34,9 @@ import type {
   OwnerDeletionRequest
 } from "./types.js";
 import type {
+  DesktopAuthorization,
+  DeviceLinkClaim,
+  DeviceSignInOutcome,
   DeviceSummary,
   InvitePreview,
   ServerRoomLayout,
@@ -158,20 +161,13 @@ export async function answerDeviceLink(approve: boolean) {
 }
 
 export async function claimDeviceLink(code: string, turnstileToken?: string) {
-  return apiPost<{ claimToken: string; confirmation: string }>("/api/devices/links/claim", { code, turnstileToken });
+  return apiPost<DeviceLinkClaim>("/api/devices/links/claim", { code, turnstileToken });
 }
 
-export type DeviceLinkOutcome = "pending" | "approved" | "refused" | "expired";
+export type DeviceLinkOutcome = DeviceSignInOutcome["status"];
 
 export async function collectDeviceLink(claimToken: string) {
-  return apiPost<{ status: DeviceLinkOutcome; user?: PublicUser }>("/api/devices/links/collect", { claimToken });
-}
-
-export interface DesktopAuthorization {
-  id: string;
-  secret: string;
-  confirmation: string;
-  expiresInSeconds: number;
+  return apiPost<DeviceSignInOutcome>("/api/devices/links/collect", { claimToken });
 }
 
 /** Always from a launch: the server refuses a request no signed-in browser started. */
@@ -208,10 +204,9 @@ export async function answerDesktopAuthorization(id: string, approve: boolean) {
 }
 
 export async function collectDesktopAuthorization(id: string, secret: string) {
-  return apiPost<{ status: DeviceLinkOutcome; user?: PublicUser }>(
-    `/api/devices/desktop-authorizations/${encodeURIComponent(id)}/collect`,
-    { secret }
-  );
+  return apiPost<DeviceSignInOutcome>(`/api/devices/desktop-authorizations/${encodeURIComponent(id)}/collect`, {
+    secret
+  });
 }
 
 export async function cancelDesktopAuthorization(id: string, secret: string) {

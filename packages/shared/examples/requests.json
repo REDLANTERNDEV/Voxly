@@ -1,0 +1,88 @@
+{
+  "GET /api/config": { "answer": [{ "contractVersion": 1 }, {}] },
+  "GET /api/me": {
+    "answer": [
+      { "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
+      { "user": { "id": "user-deniz", "nickname": "Deniz", "role": "member", "bannedAt": "2026-12-29T18:00:00.000Z" } }
+    ]
+  },
+  "POST /api/session/confirm": {},
+  "GET /api/rooms": {
+    "answer": [
+      {
+        "rooms": [
+          {
+            "id": "room-text",
+            "serverId": "server-1",
+            "name": "General",
+            "kind": "text",
+            "position": 0,
+            "categoryId": null,
+            "isAfk": false,
+            "isPrivate": false,
+            "listed": false,
+            "canEnter": true
+          },
+          {
+            "id": "room-voice",
+            "serverId": "server-1",
+            "name": "Lobby",
+            "kind": "voice",
+            "position": 1,
+            "categoryId": "category-1",
+            "isAfk": false,
+            "isPrivate": true,
+            "listed": true,
+            "canEnter": true,
+            "accessUserIds": ["user-deniz"],
+            "accessRoleIds": ["role-1"]
+          }
+        ],
+        "categories": [{ "id": "category-1", "serverId": "server-1", "name": "Games", "position": 1 }],
+        "uncategorizedPosition": 0
+      }
+    ]
+  },
+  "GET /api/rtc/config": {
+    "answer": [
+      {
+        "iceServers": [
+          { "urls": "stun:turn.example.com:3478" },
+          {
+            "urls": ["turn:turn.example.com:3478?transport=udp"],
+            "username": "1798567200:user-ada",
+            "credential": "example"
+          }
+        ],
+        "expiresAt": 1798567200
+      },
+      { "iceServers": [], "expiresAt": null }
+    ]
+  },
+  "POST /api/devices/links/claim": {
+    "body": [{ "code": "ABCD-EFGH" }],
+    "answer": [{ "claimToken": "example-claim", "confirmation": "42" }]
+  },
+  "POST /api/devices/links/collect": {
+    "body": [{ "claimToken": "example-claim" }],
+    "answer": [
+      { "status": "approved", "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
+      { "status": "pending" },
+      { "status": "refused" },
+      { "status": "expired" }
+    ]
+  },
+  "POST /api/devices/desktop-authorizations": {
+    "body": [{ "launchId": "0b0e7a52-6c1f-4f0e-9d0a-3f6b0c1d2e3f" }],
+    "answer": [{ "id": "authorization-1", "secret": "example-secret", "confirmation": "42", "expiresInSeconds": 180 }]
+  },
+  "POST /api/devices/desktop-authorizations/:id/collect": {
+    "body": [{ "secret": "example-secret" }],
+    "answer": [
+      { "status": "approved", "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
+      { "status": "pending" },
+      { "status": "refused" },
+      { "status": "expired" }
+    ]
+  }
+}
