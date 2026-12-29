@@ -15,7 +15,7 @@ replacement draws its own interface in Rust with GPUI, in one process.
 
 ## What the proof showed
 
-`spike/native-desktop/` signed in to a real Installation and called browsers. On Windows 11, read
+A proof signed in to a real Installation and called browsers. On Windows 11, read
 from Task Manager by eye, with one other member in the call:
 
 | Situation     | Today's app     | The proof          |
@@ -24,7 +24,8 @@ from Task Manager by eye, with one other member in the call:
 | While sharing | 400 MB, 1 to 2% | 86 MB, 0.7 to 1.4% |
 
 There was no Edge process, sharing bar or yellow border. A shared program was sent with its own
-sound and nothing else's. The proof's `README.md` has the method and what is still untried.
+sound and nothing else's. The proof is now `apps/native`, and
+[its `README.md`](../../apps/native/README.md) has the method and what is still untried.
 
 ## Decisions
 

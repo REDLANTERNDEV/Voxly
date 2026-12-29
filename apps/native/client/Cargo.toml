@@ -1,0 +1,24 @@
+[package]
+name = "voxly-client"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow = "1"
+env_logger = "0.11"
+futures-util = "0.3"
+jiff = "1"
+log = "0.4"
+parking_lot = "0.12"
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-std", "io-util"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+voxly-contract = { path = "../contract" }
+voxly-media = { path = "../media" }
+voxly-platform = { path = "../platform" }

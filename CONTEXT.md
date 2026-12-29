@@ -186,6 +186,11 @@ member as something they can see and sign out. A member has as many as they have
 signed in.
 _Avoid_: Client, browser, login, terminal
 
+**Voxly Preview**:
+The next desktop app, which draws its own interface. It has its own name and
+identity, and can be open beside today's desktop app until it replaces it.
+_Avoid_: The proof, native app, beta, new Voxly
+
 **Link code**:
 The short code a signed-in Device shows so another Device can join the same
 account. Worth ninety seconds and one use.

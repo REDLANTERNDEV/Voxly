@@ -31,6 +31,7 @@ Use the following files together:
 | Browser media and client helpers      | `apps/web/src/lib/AGENTS.md` |
 | Fastify, SQLite, and realtime server  | `apps/server/AGENTS.md`      |
 | Music bot process                     | `apps/bot/AGENTS.md`         |
+| Voxly Preview, the next desktop app   | `apps/native/AGENTS.md`      |
 | Shared contracts and cross-peer rules | `packages/shared/AGENTS.md`  |
 
 Do not add feature-session notes under `docs/superpowers/`. That directory is
@@ -110,8 +111,9 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | Which browser shortcuts and menu items the desktop turns off                        | `docs/desktop.md` — Browser shortcuts and menus                                                                                                     |
 | Who is granted the microphone and camera on the desktop                             | ADR-0045; `docs/desktop.md` — Windows microphone permissions and taskbar identity                                                                   |
 | What analytics may count, and what an app open may disclose                         | ADR-0048; `apps/web/src/lib/AGENTS.md` — Analytics                                                                                                  |
-| Whether the desktop draws its own interface, and what may still use a webview       | ADR-0049 (proposed); `spike/native-desktop/README.md`                                                                                               |
-| How a native desktop joins the mesh, captures a game, and why nothing is injected   | ADR-0050 (proposed)                                                                                                                                 |
+| Whether the desktop draws its own interface, and what may still use a webview       | ADR-0049; `apps/native/AGENTS.md` — Crates                                                                                                          |
+| What keeps Voxly Preview apart from an installed Voxly                              | `apps/native/AGENTS.md` — Identity                                                                                                                  |
+| How a native desktop joins the mesh, captures a game, and why nothing is injected   | ADR-0050; `apps/native/AGENTS.md` — Calls                                                                                                           |
 | What Game activity may name, who sees it, and why it starts on                      | ADR-0051 (proposed)                                                                                                                                 |
 
 ## Repository Map
@@ -120,12 +122,13 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 apps/server       Fastify, Socket.IO, SQLite, static web serving, owner CLI
 apps/web          React 19 and Vite browser client
 apps/bot          Music bot process: joins voice rooms as a peer and plays audio
+apps/desktop      Today's desktop app: the web client in a Tauri shell; fixes only
+apps/native       Voxly Preview, the next desktop app: a Rust workspace of its own
 packages/shared   Shared DTOs, typed Socket.IO contracts, cross-peer rules
 docs              Public self-hosting and operator documentation
 docs/adr          Architecture decision records: why a design is what it is
 docs/designs      Feature designs: the problem, the stories, and what was ruled out
 CONTEXT.md        The domain glossary: agreed words, and what they are not called
-spike/native-desktop  Throwaway proof for ADR-0049; not a product, not released
 infra             Reverse-proxy and Coturn examples and helper scripts
 compose.yaml      Core application deployment, with the Music bot behind a profile
 compose.turn.yaml Optional Coturn deployment overlay
@@ -135,6 +138,8 @@ Keep dependency direction simple: `apps/server`, `apps/web`, and `apps/bot` may
 import `@voxly/shared`; `packages/shared` must not import any application, and
 the three applications must not import each other. The bot is a client of the
 server's public HTTP and Socket.IO surface, exactly like the browser is.
+`apps/native` is another such client. It is written in Rust, so its `contract`
+crate holds a copy of the wire types and peer rules it needs.
 
 ## Development Environment
 
@@ -155,16 +160,18 @@ server's public HTTP and Socket.IO surface, exactly like the browser is.
 
 Common commands:
 
-| Purpose                          | Command                          |
-| -------------------------------- | -------------------------------- |
-| Run all tests                    | `npm test`                       |
-| Type-check all workspaces        | `npm run typecheck`              |
-| Build server, web, and bot       | `npm run build`                  |
-| Start the web development server | `npm run dev -w @voxly/web`      |
-| Build the server                 | `npm run build -w @voxly/server` |
-| Start the built server           | `npm run start -w @voxly/server` |
-| Build the Music bot              | `npm run build -w @voxly/bot`    |
-| Start the built Music bot        | `npm run start -w @voxly/bot`    |
+| Purpose                          | Command                                 |
+| -------------------------------- | --------------------------------------- |
+| Run all tests                    | `npm test`                              |
+| Type-check all workspaces        | `npm run typecheck`                     |
+| Build server, web, and bot       | `npm run build`                         |
+| Start the web development server | `npm run dev -w @voxly/web`             |
+| Build the server                 | `npm run build -w @voxly/server`        |
+| Start the built server           | `npm run start -w @voxly/server`        |
+| Build the Music bot              | `npm run build -w @voxly/bot`           |
+| Start the built Music bot        | `npm run start -w @voxly/bot`           |
+| Test Voxly Preview               | `cd apps/native && cargo test --locked` |
+| Call Voxly Preview from browsers | `node apps/native/lab/call.mjs`         |
 
 The local server requires `DATABASE_PATH` and `VOXLY_PUBLIC_URL`; use the
 examples in `README.md`. Never commit a local `.env` or SQLite database.
@@ -176,7 +183,7 @@ examples in `README.md`. Never commit a local `.env` or SQLite database.
 - Keep wire DTOs and event signatures in `packages/shared`, along with the few
   pure rules every peer must apply identically for the wire to work at all. A
   contract change is incomplete until both applications and their tests are
-  updated.
+  updated, and `apps/native/contract` too where it copies what changed.
 - Prefer small pure helpers for state transitions, routing decisions, media
   calculations, and parsing. Keep React components focused on orchestration
   and rendering.
@@ -198,6 +205,8 @@ examples in `README.md`. Never commit a local `.env` or SQLite database.
 
 - User-facing copy and accessible labels must remain behaviorally equivalent
   in English and Turkish. Add both translations in the same change.
+- A member-facing feature is finished when the web client and Voxly Preview both
+  have it. Today's desktop app shows the web client and gets fixes only.
 - Preserve keyboard, touch, reduced-motion, focus-management, and screen-reader
   behavior when changing an interaction.
 - Owner-only controls must not become available to ordinary members through
@@ -258,6 +267,7 @@ workspace. For cross-package or release-sensitive changes, run the root suite.
 | Server behavior or schema | `npm run test -w @voxly/server`                     |
 | Web behavior or styling   | `npm run test -w @voxly/web`                        |
 | Music bot behavior        | `npm run test -w @voxly/bot`                        |
+| Voxly Preview             | The checks in `apps/native/AGENTS.md`               |
 | Build/deployment path     | `npm run build` and applicable Compose config check |
 | Documentation only        | Link/command review and `git diff --check`          |
 

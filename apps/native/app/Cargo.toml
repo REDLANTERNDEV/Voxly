@@ -1,0 +1,28 @@
+[package]
+name = "voxly-app"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "voxly-preview"
+path = "src/main.rs"
+
+[features]
+# Lets a script save a picture of the window. Not for handing out.
+lab = ["gpui/test-support", "gpui_platform/test-support", "image/png"]
+
+[dependencies]
+anyhow = "1"
+env_logger = "0.11"
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+image = { version = "0.25", default-features = false }
+log = "0.4"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "io-std", "io-util"] }
+voxly-client = { path = "../client" }
+voxly-contract = { path = "../contract" }
+voxly-media = { path = "../media" }
+voxly-platform = { path = "../platform" }

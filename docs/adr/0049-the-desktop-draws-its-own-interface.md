@@ -1,10 +1,9 @@
 # ADR-0049 — The desktop draws its own interface
 
-- **Status:** proposed; decided once the proof in `spike/native-desktop/` has
-  been measured on Windows
+- **Status:** accepted 2026-12-29, after a proof was measured on Windows
 - **Date:** 2026-12-28
-- **Context:** would replace the "reuse its web interface" half of
-  [ADR-0019](0019-desktop-keeps-native-authority-local.md), and reverse the
+- **Context:** replaces the "reuse its web interface" half of
+  [ADR-0019](0019-desktop-keeps-native-authority-local.md), and reverses the
   native interface rejected in
   [ADR-0044](0044-home-exists-only-while-it-is-needed.md)
 
@@ -40,6 +39,21 @@ update and offers the browser.
 
 Update trust ([ADR-0028](0028-desktop-distribution-keeps-update-trust-bundled.md))
 does not change.
+
+## What was measured
+
+A proof signed in to a real Installation and called browsers from Windows 11.
+Task Manager was read by eye, with one other member in the call, so the numbers
+are rough:
+
+| Situation     | Today's app     | The proof          |
+| ------------- | --------------- | ------------------ |
+| In a call     | 250 MB, 1 to 2% | 61 MB, 0.3%        |
+| While sharing | 400 MB, 1 to 2% | 86 MB, 0.7 to 1.4% |
+
+There was no Edge process, sharing bar or yellow border. The proof had no chat,
+so the finished app will need more than this. It became Voxly Preview in
+`apps/native`, whose `README.md` has the method and what is still untried.
 
 ## Alternatives considered
 

@@ -1,6 +1,8 @@
 # ADR-0019 — The desktop installation has no general native authority
 
-- **Status:** accepted for the Windows feasibility milestone
+- **Status:** accepted for the Windows feasibility milestone; reusing the web
+  interface superseded by [ADR-0049](0049-the-desktop-draws-its-own-interface.md)
+  in Voxly Preview
 - **Date:** 2026-09-29
 
 ## Context

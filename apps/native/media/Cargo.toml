@@ -1,0 +1,20 @@
+[package]
+name = "voxly-media"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow = "1"
+# `realtime` gives the Windows sound threads the priority a call needs.
+cpal = { version = "=0.18.2", features = ["realtime"] }
+futures-util = "0.3"
+libwebrtc = "=0.5.2"
+log = "0.4"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
+voxly-contract = { path = "../contract" }
+voxly-platform = { path = "../platform" }

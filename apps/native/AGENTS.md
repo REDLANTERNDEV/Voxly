@@ -1,0 +1,133 @@
+# Voxly Preview Instructions
+
+These instructions apply to `apps/native` in addition to the repository root
+guidance. [ADR-0049](../../docs/adr/0049-the-desktop-draws-its-own-interface.md)
+and [ADR-0050](../../docs/adr/0050-the-desktop-is-an-ordinary-mesh-peer.md) hold
+the why, and [the design](../../docs/designs/2026-12-29-native-desktop.md) holds
+the plan and its order. `apps/desktop` is today's app and is a separate program:
+it gets fixes only, and nothing here may change it.
+
+## Crates
+
+| Crate      | What it holds                                                         | Uses                            |
+| ---------- | --------------------------------------------------------------------- | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                    | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare   | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers | `platform`, `contract`          |
+| `platform` | Capture, the `voxly:` link, Preview's own names                       | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                    | none of ours                    |
+
+- **Only `app` may depend on GPUI**, directly or through another crate, so that
+  everything else is tested without a window. `contract/tests/boundaries.rs`
+  reads `Cargo.lock` and fails with the path that leads to GPUI. It also keeps
+  `contract` free of the other crates. Do not add an exception to it.
+- `media` knows no server. What a server says reaches it through `client`.
+- Calls to one operating system's own interfaces live only in `platform`, with a
+  stand-in for other systems, so the rest builds and runs on a Mac. Elsewhere a
+  Windows condition may choose what to show or start, but calls nothing of
+  Windows itself.
+  `platform` depends on neither GPUI nor libwebrtc, which is what lets its
+  Windows code be type-checked from a Mac.
+- `packages/shared/src/index.ts` is the contract. `contract` is a second copy of
+  part of it, and nothing compares the two yet. Change both together.
+
+## Versions
+
+- `gpui` and `gpui_platform` are pinned exactly and upgraded on purpose. GPUI
+  follows recent Rust: 0.3.0 needs 1.100. The Rust version is written in
+  `rust-toolchain.toml` and in `.github/workflows/native-windows.yml`; change
+  both in the same commit as GPUI.
+- `libwebrtc` is pinned in `media` only, and the others reach it through
+  `voxly_media`. A new version can change which codecs exist, so rerun the live
+  call test. `cpal`, `reqwest`, `tokio-tungstenite` and `windows-capture` are
+  pinned exactly too. Always build with `--locked`.
+- Run Cargo inside `apps/native`. The linker settings libwebrtc needs are in
+  `.cargo/config.toml`, which Cargo finds by the current folder.
+
+## Identity
+
+Voxly Preview and an installed Voxly must be able to run side by side.
+
+- The names that another program or Windows can find come from
+  `platform/src/identity.rs`: the name members read, the application ID, the
+  data folder, the single-instance name, the log file and the registry key. A
+  test compares them with `apps/desktop/src-tauri/tauri.conf.json`. Add a new
+  name there, not where it is used. Two names have to stay elsewhere: the
+  program file, in `app/Cargo.toml`, and the user agent that a member sees among
+  their Devices, in `client/src/session.rs`.
+- The data folder and single-instance name are reserved. Nothing uses them yet.
+- The `voxly:` link is shared, because Installations open nothing else. Preview
+  registers it for the current Windows user only while a sign-in waits, three
+  minutes at most, then removes it. It also removes it at every start and end,
+  in case a run was killed. Never write to the installed app's registration.
+
+## Calls
+
+- The desktop is an ordinary mesh peer: the same join, the same comparison of
+  ids to decide who offers, an ICE restart before a rebuild. When a rule here
+  and in `apps/web/src/lib` differ, the difference is a bug.
+- One task owns the state of a call. Each connection takes its signals from its
+  own queue, in order, so a slow peer does not hold up the others.
+- Offer only codecs that can be both sent and received. libwebrtc lists H.264
+  variants for receiving that it cannot decode, and then refuses its own offer.
+- Ask to watch only members who are back in the channel. The server refuses the
+  whole request over one who has not returned.
+- When the server refuses a share, stop capturing at once.
+- Capture uses only what Windows offers for it. Load nothing into another
+  program and read no program's memory. A share never carries Voxly's own sound.
+- Each viewer of a share has a separate software encoder. Measure processor use
+  with several viewers after changing anything on that path.
+
+## Privacy
+
+- The log and the numbers a member copies hold no address, Link code, cookie,
+  name or message. An HTTP error names the path, the status and the server's
+  error code. An error from below HTTP can name the host, so it goes through
+  `Session::without_address` before it is logged.
+- A type that holds a session, cookie or launch secret does not implement
+  `Debug`. Signals do, and carry connection passwords: never log one.
+- Installations are reached over HTTPS. Plain HTTP is for loopback only.
+  Redirects are not followed.
+
+## Checks
+
+Run in `apps/native`:
+
+```bash
+cargo fmt --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+```
+
+The first debug build compiles libwebrtc's C++ glue slowly. GitHub runs the last
+two with `--release`, which also shares its build with the live call test.
+
+After changing sign-in, realtime or media, run the live call test from the
+repository root. It puts the `headless` program in a call with three real
+Chromium members on a server of its own, and throws all of it away:
+
+```bash
+npm run build -w @voxly/server && npm run build -w @voxly/web
+(cd apps/native && cargo build --locked --release -p voxly-client)
+node apps/native/lab/call.mjs
+```
+
+- Set `CHROMIUM` to a Chromium executable if Playwright's own is not installed.
+- The macOS firewall allows programs by path. If it is on and does not list
+  `apps/native/target/release/headless`, connections can go out through the
+  router instead of staying on the Mac, and a share arrives too slowly to pass.
+  Allow the program in the firewall settings; do not lower what the test asks.
+- The top of `lab/call.mjs` explains how to drive the real window instead.
+
+To type-check the Windows code from another system, with that Rust target
+installed:
+
+```bash
+cargo check --locked -p voxly-platform --all-targets --target x86_64-pc-windows-msvc
+```
+
+`.github/workflows/native-windows.yml` builds, uploads and checks Preview after
+every push to `native-desktop` that touches it. Only a person at a Windows 11
+computer can judge real devices, games, Task Manager, running beside an
+installed Voxly, and Narrator. [README.md](README.md) has the steps. Say in the
+issue what was not tried.

@@ -1,6 +1,7 @@
 # ADR-0044 — Home exists only while it is needed
 
-- **Status:** accepted
+- **Status:** accepted; the rejected native interface superseded by
+  [ADR-0049](0049-the-desktop-draws-its-own-interface.md) in Voxly Preview
 - **Date:** 2026-12-21
 - **Context:** amends the "local chooser remains available" rule of
   [ADR-0019](0019-desktop-keeps-native-authority-local.md), and the "no

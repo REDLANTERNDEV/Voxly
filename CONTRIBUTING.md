@@ -14,6 +14,8 @@ files and apply to human and agent-assisted changes alike.
     and client helpers.
   - [`apps/server/AGENTS.md`](apps/server/AGENTS.md) for HTTP, SQLite, auth, and
     Socket.IO.
+  - [`apps/native/AGENTS.md`](apps/native/AGENTS.md) for Voxly Preview, the next
+    desktop app, in Rust.
   - [`packages/shared/AGENTS.md`](packages/shared/AGENTS.md) for public DTO and
     event contracts.
 - Keep a pull request focused on one behavior or closely related set of

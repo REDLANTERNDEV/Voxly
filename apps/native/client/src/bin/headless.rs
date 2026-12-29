@@ -1,0 +1,126 @@
+//! Voxly Preview without a window, driven by lines on standard input, so a script
+//! can put it in a call with real browsers. Sound and pictures are synthetic.
+
+use std::io::Write;
+
+use anyhow::{Context, Result};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    sync::oneshot,
+};
+use voxly_client::{Client, ClientCommand, ClientEvent, session::Session};
+use voxly_contract::signal::MediaKind;
+use voxly_media::{audio::Devices, video::Watching};
+use voxly_platform::capture;
+
+fn say(value: Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{value}");
+    let _ = out.flush();
+}
+
+fn kind(name: Option<&str>) -> MediaKind {
+    if name == Some("camera") {
+        MediaKind::Camera
+    } else {
+        MediaKind::Screen
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    env_logger::init();
+    let address = std::env::args()
+        .nth(1)
+        .context("usage: headless <address>")?;
+    let session = Session::new(&address)?;
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+
+    // The Link code arrives on standard input: arguments show in a process list.
+    let claim = loop {
+        let code = lines
+            .next_line()
+            .await?
+            .context("expected a Link code or link")?;
+        match session.claim(&code).await {
+            Ok(claim) => break claim,
+            Err(error) => say(json!({ "event": "refused", "text": format!("{error:#}") })),
+        }
+    };
+    say(json!({ "event": "claimed", "confirmation": claim.confirmation }));
+    let user = session.collect(claim).await?;
+    say(json!({ "event": "signed-in", "user": user.id }));
+
+    let (commands, mut events) = Client::start(session, user, Devices::Synthetic);
+    let mut videos = std::collections::HashMap::new();
+    loop {
+        tokio::select! {
+            line = lines.next_line() => {
+                let Some(line) = line? else { break };
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let command = match words.as_slice() {
+                    ["join", room] => ClientCommand::Join((*room).into()),
+                    ["leave"] => ClientCommand::Leave,
+                    ["mute"] => ClientCommand::Mute(true),
+                    ["unmute"] => ClientCommand::Mute(false),
+                    ["watch", user, rest @ ..] => ClientCommand::Watch {
+                        user: (*user).into(), kind: kind(rest.first().copied()), on: true,
+                    },
+                    ["unwatch", user, rest @ ..] => ClientCommand::Watch {
+                        user: (*user).into(), kind: kind(rest.first().copied()), on: false,
+                    },
+                    ["share"] => ClientCommand::Share {
+                        source: capture::sources().into_iter().next().context("nothing to share")?,
+                        sound: true,
+                    },
+                    ["unshare"] => ClientCommand::StopSharing,
+                    ["stats"] => {
+                        let (answer, stats) = oneshot::channel();
+                        let _ = commands.send(ClientCommand::Stats(answer));
+                        let shown: u64 = videos.values()
+                            .map(|video: &std::sync::Arc<Watching>|
+                                video.received.load(std::sync::atomic::Ordering::Relaxed))
+                            .sum();
+                        say(json!({ "event": "stats", "peers": stats.await?, "shown": shown }));
+                        continue;
+                    }
+                    ["quit"] => break,
+                    _ => continue,
+                };
+                let _ = commands.send(command);
+            }
+            event = events.recv() => match event {
+                None => break,
+                Some(ClientEvent::Rooms(rooms)) => say(json!({ "event": "rooms", "count": rooms.len() })),
+                Some(ClientEvent::Joined { room, muted, .. }) => say(json!({ "event": "joined", "room": room, "muted": muted })),
+                Some(ClientEvent::Left(reason)) => say(json!({ "event": "left", "reason": reason })),
+                Some(ClientEvent::PeerState { user, state }) => {
+                    say(json!({ "event": "peer", "user": user, "state": format!("{state:?}") }));
+                }
+                Some(ClientEvent::Video { user, kind, video }) => {
+                    videos.insert((user.clone(), kind), video);
+                    say(json!({ "event": "video", "user": user, "kind": kind }));
+                }
+                Some(ClientEvent::VideoGone { user, kind }) => {
+                    videos.remove(&(user.clone(), kind));
+                    say(json!({ "event": "video-gone", "user": user, "kind": kind }));
+                }
+                Some(ClientEvent::Picture { user, kind }) => {
+                    // Take it, as a window would, so memory is what a viewer pays.
+                    if let Some(video) = videos.get(&(user, kind)) {
+                        drop(video.take());
+                    }
+                }
+                Some(ClientEvent::Sharing(name)) => say(json!({ "event": "sharing", "name": name })),
+                Some(ClientEvent::Offline) => say(json!({ "event": "offline" })),
+                Some(ClientEvent::SignedOut) => say(json!({ "event": "signed-out" })),
+                Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
+                Some(ClientEvent::Members { .. }) => {}
+            }
+        }
+    }
+    drop(commands);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    Ok(())
+}

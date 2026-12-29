@@ -1,0 +1,41 @@
+# Builds and checks Voxly Preview (apps/native). It releases nothing.
+name: Voxly Preview for Windows
+
+# GitHub offers a manual start only for workflows on the default branch, so a
+# push to the work's own branch starts it too.
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-desktop]
+    paths:
+      - 'apps/native/**'
+      # A test compares the names in it with Preview's own.
+      - 'apps/desktop/src-tauri/tauri.conf.json'
+      - '.github/workflows/native-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+      - run: cargo build --locked --release -p voxly-app
+      # The executable first: a failed check must not withhold it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: voxly-preview-unsigned
+          path: apps/native/target/release/voxly-preview.exe
+          if-no-files-found: error
+          retention-days: 14
+      - run: cargo fmt --check
+      # Also fails when a crate other than the app depends on GPUI.
+      - run: cargo test --locked --release --workspace
+      - run: cargo clippy --locked --release --all-targets -- -D warnings

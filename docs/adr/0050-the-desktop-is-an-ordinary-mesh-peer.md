@@ -1,6 +1,6 @@
 # ADR-0050 — The native desktop is an ordinary mesh peer
 
-- **Status:** proposed; decided with
+- **Status:** accepted 2026-12-29, with
   [ADR-0049](0049-the-desktop-draws-its-own-interface.md)
 - **Date:** 2026-12-28
 - **Context:** applies the peer-to-peer rule of
@@ -47,9 +47,12 @@ program's sound, or everything except Voxly.
 ## Consequences
 
 - Each viewer of a share has their own encoder. The browser pays the same, but
-  has hardware encoders this library does not bring on Windows. The proof has to
-  show whether software encoding is affordable, or whether a Windows hardware
-  encoder must be added.
+  has hardware encoders this library does not bring on Windows. Measured on
+  Windows 11 with one viewer, software encoding was affordable: 86 MB and 0.7 to
+  1.4% of the processor, against 400 MB and 1 to 2% for today's app. Three
+  viewers were measured only on an Apple M4, where they took 110% of one core.
+  If several viewers cost too much on Windows, a hardware encoder has to be
+  added.
 - Windows 10 draws a yellow border around a captured window that an app cannot
   remove.
 - One program's sound needs Windows 10 version 2004. Microsoft documents a later
