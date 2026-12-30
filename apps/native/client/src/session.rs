@@ -27,8 +27,8 @@ use voxly_contract::{
     people::PublicUser,
     requests::{
         AuthorizationSecret, CancelAuthorization, ClaimLink, ClaimToken, CollectAuthorization,
-        CollectLink, ConfirmSession, DeviceSignInOutcome, GetConfig, GetHealth, GetMe, LaunchId,
-        LinkCode, RequestAuthorization, Route, SignOut,
+        CollectLink, ConfirmSession, DeviceSignInOutcome, GetConfig, GetHealth, GetInviteLaunch,
+        GetMe, LaunchId, LinkCode, RequestAuthorization, Route, SignOut,
     },
     version::{Outdated, SPOKEN},
 };
@@ -50,6 +50,7 @@ const COLLECT_LINK_EVERY: Duration = Duration::from_secs(7);
 const COLLECT_LAUNCH_EVERY: Duration = Duration::from_millis(2500);
 const PATIENCE: Duration = Duration::from_secs(15);
 const OPENING_PATIENCE: Duration = Duration::from_secs(8);
+const DISOWN_AGAIN: Duration = Duration::from_secs(1);
 /// The server lets go of a sign-in long before. This is for one that never answers.
 const APPROVAL_PATIENCE: Duration = Duration::from_secs(10 * 60);
 const LARGEST_ANSWER: usize = 16 * 1024 * 1024;
@@ -146,6 +147,22 @@ struct Held {
     confirmation: Option<AbortHandle>,
     /// Late answers change nothing any more.
     over: Option<Why>,
+    /// The member has not agreed to it yet, so it is nowhere but here.
+    unasked: bool,
+}
+
+impl Held {
+    fn nobody(unasked: bool) -> Self {
+        Self {
+            jar: Jar::default(),
+            turn: None,
+            kept: None,
+            whose: None,
+            confirmation: None,
+            over: None,
+            unasked,
+        }
+    }
 }
 
 impl Drop for Held {
@@ -168,6 +185,45 @@ struct Inner {
 
 #[derive(Clone)]
 pub struct Session(Arc<Inner>);
+
+/// A sign-in the member did not start in this app, or the session it brought. It is on no
+/// disk until they agree. Let go of before that, it ends on the server as well.
+pub struct Unasked(Option<Session>, tokio::runtime::Handle);
+
+impl Unasked {
+    /// To sign in with, and for nothing else.
+    pub fn session(&self) -> &Session {
+        self.0.as_ref().expect("nobody has answered yet")
+    }
+
+    /// The member agreed. From here on it is like any other.
+    pub fn accept(mut self) -> Session {
+        let session = self.0.take().expect("nobody has answered yet");
+        let mut held = session.0.held.lock();
+        held.unasked = false;
+        let cookies = held.jar.session();
+        if !cookies.is_empty() {
+            session.store(&mut held, cookies);
+        }
+        drop(held);
+        session
+    }
+
+    /// Returns when the server knows, or cannot be told.
+    pub async fn refuse(mut self) {
+        if let Some(session) = self.0.take() {
+            session.disown().await;
+        }
+    }
+}
+
+impl Drop for Unasked {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            self.1.spawn(async move { session.disown().await });
+        }
+    }
+}
 
 /// A sign-in that waits to be approved elsewhere. Holds a secret, so no `Debug`.
 /// Dropped before its end, it tells the browser that nobody waits any more.
@@ -223,16 +279,29 @@ impl Session {
             http,
             trust: Arc::new(trust),
             keep,
-            held: Mutex::new(Held {
-                jar: Jar::default(),
-                turn: None,
-                kept: None,
-                whose: None,
-                confirmation: None,
-                over: None,
-            }),
+            held: Mutex::new(Held::nobody(false)),
             asking: tokio::sync::Mutex::default(),
         })))
+    }
+
+    /// Another one at the same address, for a sign-in the member did not start.
+    pub fn unasked(&self) -> Unasked {
+        let Inner {
+            address,
+            http,
+            trust,
+            keep,
+            ..
+        } = &*self.0;
+        let session = Self(Arc::new(Inner {
+            address: address.clone(),
+            http: http.clone(),
+            trust: trust.clone(),
+            keep: keep.clone(),
+            held: Mutex::new(Held::nobody(true)),
+            asking: tokio::sync::Mutex::default(),
+        }));
+        Unasked(Some(session), tokio::runtime::Handle::current())
     }
 
     /// Goes to an address as a member does: is it Voxly, does it speak this app's
@@ -376,26 +445,33 @@ impl Session {
         let mut next = held.jar.clone();
         next.absorb(headers);
         let session = next.session();
-        if session != held.jar.session() && !session.is_empty() {
-            let Inner { address, keep, .. } = &*self.0;
-            let turn = *held.turn.get_or_insert_with(|| keep.begin(address));
-            match keep.write(address, turn, &session) {
-                Ok(()) => held.kept = Some(session),
-                // Written by nobody, a new token must not make the kept one worthless.
-                // The server sends another when the kept one comes back.
-                Err(NotKept::Failed(why)) if held.kept.is_some() => {
-                    log::warn!("a new session token was {why}, so the old one stays");
-                    return;
-                }
-                Err(NotKept::Failed(why)) => log::warn!("the session was {why}"),
-                Err(NotKept::Nowhere) => {}
-                Err(NotKept::Superseded) => held.kept = None,
-            }
+        let is_new = session != held.jar.session() && !session.is_empty();
+        if is_new && !held.unasked && !self.store(&mut held, session) {
+            return;
         }
         held.jar = next;
         if headers.contains_key(ROTATED_HEADER) {
             self.confirm_later(&mut held);
         }
+    }
+
+    /// Whether the token can be used from now on, on disk or not.
+    fn store(&self, held: &mut Held, session: Cookies) -> bool {
+        let Inner { address, keep, .. } = &*self.0;
+        let turn = *held.turn.get_or_insert_with(|| keep.begin(address));
+        match keep.write(address, turn, &session) {
+            Ok(()) => held.kept = Some(session),
+            // Written by nobody, a new token must not make the kept one worthless.
+            // The server sends another when the kept one comes back.
+            Err(NotKept::Failed(why)) if held.kept.is_some() => {
+                log::warn!("a new session token was {why}, so the old one stays");
+                return false;
+            }
+            Err(NotKept::Failed(why)) => log::warn!("the session was {why}"),
+            Err(NotKept::Nowhere) => {}
+            Err(NotKept::Superseded) => held.kept = None,
+        }
+        true
     }
 
     /// Tells the server that the new token arrived, once it will believe it. Until then
@@ -567,6 +643,27 @@ impl Session {
         }
     }
 
+    /// Ends a session that was never used, as well as that goes. Nothing of it is here.
+    async fn disown(&self) {
+        let has_one = !self.0.held.lock().jar.session().is_empty();
+        for again in [Some(DISOWN_AGAIN), Some(DISOWN_AGAIN), None] {
+            if !has_one {
+                break;
+            }
+            let Err(error) = self.ask::<SignOut>(&()).await else {
+                break;
+            };
+            match again {
+                Some(pause) if Trouble::of(&error).may_pass() => tokio::time::sleep(pause).await,
+                _ => {
+                    log::warn!("a refused sign-in could not be ended on the server");
+                    break;
+                }
+            }
+        }
+        self.let_go(Why::ByMember);
+    }
+
     /// Fails with an [`Outdated`] when this app and the server cannot work together.
     /// Anything asked before this may already have changed its meaning.
     pub async fn check_version(&self) -> Result<()> {
@@ -587,14 +684,28 @@ impl Session {
     /// browser opens. The member then approves there.
     pub async fn claim(&self, code: &str) -> Result<Claim> {
         let code = code.trim();
+        // Any page can open a link, so the server is asked nothing for one that is not meant.
+        let launch_id = code
+            .starts_with("voxly:")
+            .then(|| self.launch_in(code))
+            .transpose()?;
         // A Link code works once, so it is not spent on a server that cannot be used.
         self.check_version().await?;
-        let (proof, confirmation) = if code.starts_with("voxly:") {
-            let launch_id = self.launch_in(code)?;
-            let answer = self
-                .ask::<RequestAuthorization>(&LaunchId { launch_id })
-                .await
-                .map_err(|error| when(error, "authorization_invalid", Trouble::OpenLinkUsed))?;
+        let (proof, confirmation) = if let Some(launch_id) = launch_id {
+            let launch = LaunchId { launch_id };
+            let answer = match self.ask::<RequestAuthorization>(&launch).await {
+                Err(error) if is_reason(&error, "authorization_invalid") => {
+                    // The link of an Invite looks the same. This app cannot join with one yet.
+                    let invite = self.ask_about::<GetInviteLaunch>(&launch.launch_id, &());
+                    return Err(match invite.await {
+                        Ok(_) => Trouble::OpenLinkInvite.into(),
+                        // It could not say.
+                        Err(error) if Trouble::of(&error).may_pass() => error,
+                        Err(_) => Trouble::OpenLinkUsed.into(),
+                    });
+                }
+                answer => answer?,
+            };
             let secret = AuthorizationSecret {
                 secret: answer.secret,
             };
@@ -646,11 +757,7 @@ impl Session {
                 .map_err(|error| when(error, "authorization_invalid", Trouble::Expired));
             let outcome = match outcome {
                 Err(error)
-                    if tokio::time::Instant::now() < end
-                        && matches!(
-                            Trouble::of(&error),
-                            Trouble::Unreachable | Trouble::TooOften
-                        ) =>
+                    if tokio::time::Instant::now() < end && Trouble::of(&error).may_pass() =>
                 {
                     DeviceSignInOutcome::Pending
                 }

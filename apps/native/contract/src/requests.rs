@@ -192,6 +192,21 @@ pub struct Cancelled {
     pub ok: bool,
 }
 
+words! {
+    /// How far an app is with an Invite that a browser handed to it.
+    pub enum InviteLaunchStatus {
+        Waiting = "waiting",
+        Opened = "opened",
+        Joined = "joined",
+    }
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct InviteLaunchState {
+    pub status: InviteLaunchStatus,
+}
+
 /// The session itself arrives as a cookie.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -257,6 +272,7 @@ routes! {
     "POST" "/api/devices/desktop-authorizations" => RequestAuthorization(LaunchId) -> DesktopAuthorization,
     "POST" "/api/devices/desktop-authorizations/:id/collect" => CollectAuthorization(AuthorizationSecret) -> DeviceSignInOutcome,
     "POST" "/api/devices/desktop-authorizations/:id/cancel" => CancelAuthorization(AuthorizationSecret) -> Cancelled,
+    "GET" "/api/invite-launches/:id" => GetInviteLaunch(()) -> InviteLaunchState,
 }
 
 #[cfg(test)]

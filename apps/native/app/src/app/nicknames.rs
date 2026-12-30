@@ -147,26 +147,21 @@ impl Voxly {
         self.tell_entry(cx);
     }
 
-    /// Whether the window may close: not with nicknames in it that are nowhere else. Where the
-    /// member cannot see them, they are asked.
-    pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(nicknames) = self.nicknames.clone() else {
-            return true;
-        };
+    /// Whether the program may end, as far as the card shows it: it asks to save them.
+    pub(super) fn may_leave_nicknames(&mut self, cx: &mut Context<Self>) -> bool {
         let covered = self.workspace.connection().blocked;
-        if !self.looking_around && !covered {
-            return nicknames.update(cx, |this, cx| this.may_leave(cx));
+        match &self.nicknames {
+            Some(nicknames) if !self.looking_around && !covered => {
+                nicknames.update(cx, |this, cx| this.may_leave(cx))
+            }
+            _ => true,
         }
-        if !nicknames.read(cx).is_edited(cx) {
-            return true;
-        }
-        if !self.looking_around {
-            self.go_home(window, cx);
-        }
-        self.entry.update(cx, |entry, cx| {
-            entry.ask_about_unsaved(|_, window, _| window.remove_window(), window, cx);
-        });
-        false
+    }
+
+    /// Kept where the member cannot see them, and nowhere else.
+    pub(super) fn has_unsaved_nicknames(&self, cx: &App) -> bool {
+        let nicknames = self.nicknames.as_ref();
+        nicknames.is_some_and(|nicknames| nicknames.read(cx).is_edited(cx))
     }
 }
 

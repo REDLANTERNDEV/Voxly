@@ -1,4 +1,5 @@
 /** Starts the real, built server for a lab script, on this computer alone. */
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -45,4 +46,29 @@ export async function healthy(base) {
     await wait(100);
   }
   throw new Error("The server did not start");
+}
+
+/** Someone who uses a browser at `base`. `more` are headers for everything they ask. */
+export function someone(base, more = {}) {
+  const cookies = new Map();
+  const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  const call = async (method, path, body) => {
+    const answer = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        ...more,
+        origin: base,
+        cookie: cookie(),
+        ...(body ? { "content-type": "application/json" } : {})
+      },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    assert.ok(answer.ok, `${method} ${path}: HTTP ${answer.status}`);
+    for (const line of answer.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
+      cookies.set(name, value);
+    }
+    return answer.status === 204 ? undefined : answer.json();
+  };
+  return { call, cookie, cookies };
 }

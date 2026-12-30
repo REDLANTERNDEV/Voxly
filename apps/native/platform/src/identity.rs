@@ -10,12 +10,12 @@ pub const NAME: &str = "Voxly Preview";
 pub const ID: &str = "app.voxly.preview";
 /// The folder under a Windows user's application data.
 pub const DATA_FOLDER: &str = ID;
-/// For the lock that will keep a second copy from starting. Nothing takes it yet.
+/// Names the hidden window through which a second copy tells the first to show itself.
 pub const INSTANCE: &str = "app.voxly.preview.instance";
+/// Names the hidden window that has the icon beside the clock.
+pub const TRAY: &str = "app.voxly.preview.tray";
 /// In the folder for temporary files.
 pub const LOG_FILE: &str = "voxly-preview.log";
-/// Under this Windows user, and only while a sign-in waits for its link.
-pub const WAITING_KEY: &str = r"Software\VoxlyPreview";
 
 #[cfg(test)]
 mod tests {
@@ -29,11 +29,10 @@ mod tests {
                 .unwrap();
         let name = installed["productName"].as_str().unwrap();
         let id = installed["identifier"].as_str().unwrap();
-        for own in [NAME, ID, DATA_FOLDER, INSTANCE, LOG_FILE, WAITING_KEY] {
+        for own in [NAME, ID, DATA_FOLDER, INSTANCE, TRAY, LOG_FILE] {
             // Its plugins add endings to the identifier, for its lock and its window.
             assert!(!own.to_lowercase().starts_with(&id.to_lowercase()), "{own}");
-            let last = own.rsplit('\\').next().unwrap();
-            assert!(!last.eq_ignore_ascii_case(name), "{own}");
+            assert!(!own.eq_ignore_ascii_case(name), "{own}");
         }
     }
 }

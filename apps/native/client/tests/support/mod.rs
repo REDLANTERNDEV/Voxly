@@ -302,6 +302,8 @@ pub struct Server {
     asked: Arc<Mutex<Vec<Request>>>,
     instead: Arc<Mutex<VecDeque<(String, Instead)>>>,
     turnstile: Arc<Mutex<bool>>,
+    /// The hand-off of an Invite that a browser started.
+    invite: Arc<Mutex<Option<String>>>,
     contract: Arc<Mutex<u32>>,
     join_refusal: Arc<Mutex<Option<&'static str>>>,
     outcome: Arc<Mutex<&'static str>>,
@@ -323,6 +325,7 @@ impl Server {
             asked: Arc::default(),
             instead: Arc::default(),
             turnstile: Arc::default(),
+            invite: Arc::default(),
             contract: Arc::new(Mutex::new(1)),
             join_refusal: Arc::default(),
             outcome: Arc::new(Mutex::new("approved")),
@@ -356,6 +359,10 @@ impl Server {
     /// Whoever signs in next is another Account.
     pub fn become_somebody_else(&self) {
         self.rules.lock().somebody_else = true;
+    }
+
+    pub fn expect_an_invite(&self, launch: &str) {
+        *self.invite.lock() = Some(launch.into());
     }
 
     pub fn ask_for_turnstile(&self) {
@@ -788,6 +795,14 @@ impl Server {
             ),
             "POST /api/devices/desktop-authorizations/a/cancel" => {
                 http(200, "", &json!({ "ok": true }))
+            }
+            _ if route.starts_with("GET /api/invite-launches/") => {
+                let known = self.invite.lock();
+                if known.is_some() && route.rsplit('/').next() == known.as_deref() {
+                    http(200, "", &json!({ "status": "waiting" }))
+                } else {
+                    http(404, "", &json!({ "error": "invite_launch_invalid" }))
+                }
             }
             "POST /api/devices/links/collect"
             | "POST /api/devices/desktop-authorizations/a/collect" => {

@@ -8,7 +8,7 @@ use tokio::sync::oneshot;
 use voxly_client::ClientCommand;
 use voxly_platform::activity::Activity;
 
-use super::{super::Voxly, everything, named, wait_until_gone};
+use super::{super::Voxly, everything, lose_the_connection, named, wait_until_gone};
 use crate::entry::tests::{
     Computer, choose, focused, go_to, key, nodes, press, shows,
     support::{Instead, channels, http, in_voice, me, person, role, room, with},
@@ -51,18 +51,6 @@ fn open<'a>(computer: &Computer, cx: &'a mut TestAppContext) -> &'a mut VisualTe
     let (_, cx) = computer.open(None, cx);
     wait_for(cx, "BO, Offline");
     cx
-}
-
-/// For so long that the window says so.
-fn lose_the_connection(computer: &Computer, cx: &mut VisualTestContext) {
-    let refusal = http(503, "", &json!({}));
-    for _ in 0..20 {
-        let socket = "GET /socket.io/?EIO=4&transport=websocket";
-        let refusal = Instead::Say(refusal.clone());
-        computer.server.instead(socket, refusal);
-    }
-    computer.server.close_sockets();
-    wait_for(cx, "Restoring your connection…");
 }
 
 fn news(user: Value) -> Value {

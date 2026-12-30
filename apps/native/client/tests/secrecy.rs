@@ -15,7 +15,7 @@ use voxly_client::{
     keep::Keep,
     known::Channels,
     roster::{Members, Person, Roster},
-    session::{Claim, Opened, Session, Standing},
+    session::{Claim, Opened, Session, Standing, Unasked},
     start_log,
 };
 use voxly_contract::{
@@ -37,7 +37,7 @@ macro_rules! says_nothing {
     };)+};
 }
 
-says_nothing!(Session, Claim, Opened, Standing, Keep);
+says_nothing!(Session, Claim, Opened, Standing, Unasked, Keep);
 // The member may lose sight of a channel, and the log stays.
 says_nothing!(
     RoomSummary,

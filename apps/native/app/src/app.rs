@@ -1,6 +1,7 @@
 //! The window: an Installation with its Servers and channels, the call, and the way in.
 
 mod account;
+mod around;
 mod dock;
 mod members;
 mod nicknames;
@@ -12,6 +13,7 @@ mod reconnect;
 use std::{
     collections::HashMap,
     path::PathBuf,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -42,9 +44,11 @@ use voxly_media::{
 use voxly_platform::{
     activity::Activity,
     capture::{self, Source, SourceKind},
+    links::Links,
 };
 
 use crate::{
+    desk::{self, Arrival, Desk},
     entry::{Current, Entered, Entry, Outcome, said},
     lab,
     look::{Icon, Look},
@@ -57,11 +61,13 @@ use crate::{
         scrolled::Scrolled,
         switches::Toggle,
     },
+    placement::Remembering,
     settings::{self, Said, fonts, look, say},
     web::{look::SCENE, words},
     words::{self as own, Word, fill},
 };
 
+pub use self::around::labels;
 use self::{
     account::{ACCOUNT, Account},
     nicknames::Nicknames,
@@ -100,24 +106,37 @@ pub struct Start {
     pub saved: Installations,
     /// The file for the channels used last.
     pub places: Option<PathBuf>,
+    /// The file for the place of the window.
+    pub placement: Option<PathBuf>,
+    /// Who opens the links of this computer.
+    pub links: Links,
+    pub desk: Rc<dyn Desk>,
+    /// From the icon beside the clock, and from later copies of the program.
+    pub arrivals: mpsc::UnboundedReceiver<Arrival>,
 }
 
 impl Start {
     /// A script neither finds nor leaves anything on this computer.
     pub fn new(lab: bool) -> Self {
-        let (keep, saved, places) = if lab {
-            (Keep::nowhere(), Installations::default(), None)
+        let file = |folder: Option<PathBuf>, name| Some(folder.filter(|_| !lab)?.join(name));
+        let kept = |name| file(voxly_platform::data_folder(), name);
+        let (keep, saved, links) = if lab {
+            (Keep::nowhere(), Installations::default(), Links::nowhere())
         } else {
-            let file = |name| voxly_platform::data_folder().map(|folder| folder.join(name));
-            let saved = Installations::read(file("installations.json"));
-            (Keep::here(), saved, file("places.json"))
+            let saved = Installations::read(kept("installations.json"));
+            (Keep::here(), saved, Links::here())
         };
         Self {
             address: None,
             link: None,
             keep,
             saved,
-            places,
+            places: kept("places.json"),
+            placement: file(voxly_platform::local_folder(), "window.json"),
+            links,
+            desk: Rc::new(desk::Computer::new(None)),
+            // Nothing arrives, unless somebody else holds the other end.
+            arrivals: mpsc::unbounded_channel().1,
         }
     }
 }
@@ -165,6 +184,9 @@ pub struct Voxly {
     said: Option<(Said, bool)>,
     /// The server has been asked to, and has not answered.
     signing_out: bool,
+    desk: Rc<dyn Desk>,
+    links: Links,
+    placement: Remembering,
     /// How many times the window was drawn, for the lab.
     #[cfg(feature = "lab")]
     drawn: u32,
@@ -189,7 +211,7 @@ impl Voxly {
         cx.observe_window_activation(window, |_, window, cx| settings::came_back(window, cx))
             .detach();
         let entry = cx.new(|cx| {
-            let mut entry = Entry::new(runtime.clone(), lab, start.keep, start.saved, window, cx);
+            let mut entry = Entry::new(runtime.clone(), lab, &start, window, cx);
             entry.start(start.address.as_deref(), start.link.as_deref(), window, cx);
             entry
         });
@@ -197,13 +219,14 @@ impl Voxly {
             &entry,
             window,
             |this, _, outcome: &Outcome, window, cx| match outcome {
-                Outcome::Entered(entered) => this.enter(entered, window, cx),
+                Outcome::Entered(entered) => this.entered(entered, window, cx),
                 Outcome::Back => {
                     this.save_places(cx);
                     this.go_back(window, cx);
                 }
                 Outcome::Forget(address) => this.forget_places(address, None),
                 Outcome::Discard => this.nicknames = None,
+                Outcome::Quit => this.desk.quit(cx),
             },
         )
         .detach();
@@ -215,16 +238,7 @@ impl Voxly {
         if lab {
             Self::follow_lab(&runtime, window, cx);
         }
-        let this = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            let may_close = this.update(cx, |this, cx| this.may_close(window, cx));
-            may_close.unwrap_or(true)
-        });
-        cx.on_app_quit(|this, _| {
-            this.workspace.settle();
-            std::future::ready(())
-        })
-        .detach();
+        Self::watch_surroundings(start.arrivals, &start.desk, window, cx);
         Self {
             runtime,
             devices,
@@ -261,6 +275,9 @@ impl Voxly {
             stats: None,
             said: None,
             signing_out: false,
+            desk: start.desk,
+            links: start.links,
+            placement: Remembering::new(start.placement),
             #[cfg(feature = "lab")]
             drawn: 0,
         }
@@ -273,6 +290,20 @@ impl Voxly {
     }
 
     /// Only now does the Installation that was open before give way.
+    /// The open Installation is left now, and a call may have begun there since the member
+    /// set out.
+    fn entered(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
+        let in_a_call = self.current().is_some_and(|it| it.in_call);
+        if in_a_call && !entered.ends_call {
+            self.tell_entry(cx);
+            let entered = entered.clone();
+            return self.entry.update(cx, |entry, cx| {
+                entry.ask_before_entering(entered, window, cx);
+            });
+        }
+        self.enter(entered, window, cx);
+    }
+
     fn enter(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
         let (session, user) = (entered.session.clone(), entered.user.clone());
@@ -363,7 +394,7 @@ impl Voxly {
     fn current(&self) -> Option<Current> {
         Some(Current {
             address: self.open.clone()?,
-            in_call: self.workspace.joined().is_some(),
+            in_call: self.workspace.joined().is_some() || self.workspace.is_entering(),
             unsaved: self.nicknames.is_some(),
         })
     }
@@ -392,6 +423,7 @@ impl Voxly {
 
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.looking_around = false;
+        self.entry.update(cx, |entry, cx| entry.left(cx));
         window.focus(&self.home, cx);
         if self.nicknames.is_some() {
             self.open_nicknames(window, cx);
@@ -518,6 +550,7 @@ impl Voxly {
             }
             ClientEvent::Video { user, kind, video } => {
                 self.close_screen(&(user.clone(), kind), window);
+                video.show(window.is_visible());
                 self.screens.insert(
                     (user, kind),
                     Screen {
@@ -528,15 +561,11 @@ impl Voxly {
             }
             ClientEvent::VideoGone { user, kind } => self.close_screen(&(user, kind), window),
             ClientEvent::Picture { user, kind } => {
-                let Some(screen) = self.screens.get_mut(&(user, kind)) else {
+                // The newest one is taken when the window is seen again.
+                if !window.is_visible() {
                     return;
-                };
-                let Some(picture) = screen.video.take().and_then(to_image) else {
-                    return;
-                };
-                if let Some(old) = screen.picture.replace(picture) {
-                    let _ = window.drop_image(old);
                 }
+                self.show_picture(&(user, kind), window);
             }
             ClientEvent::Sharing(name) => self.sharing = name,
             ClientEvent::Outdated(which) => {
@@ -565,6 +594,18 @@ impl Voxly {
             }
         }
         cx.notify();
+    }
+
+    fn show_picture(&mut self, viewed: &Viewed, window: &mut Window) {
+        let Some(screen) = self.screens.get_mut(viewed) else {
+            return;
+        };
+        let Some(picture) = screen.video.take().and_then(to_image) else {
+            return;
+        };
+        if let Some(old) = screen.picture.replace(picture) {
+            let _ = window.drop_image(old);
+        }
     }
 
     #[cfg(all(test, debug_assertions))]
@@ -750,6 +791,10 @@ impl Voxly {
                         ["stats"] => this.toggle_stats(cx),
                         #[cfg(feature = "lab")]
                         ["drawn"] => println!("{}", this.drawn),
+                        #[cfg(feature = "lab")]
+                        ["visible"] => println!("{}", window.is_visible()),
+                        ["hide"] => this.desk.hide(window, cx),
+                        ["show"] => this.desk.show(window, cx),
                         ["quit"] => cx.quit(),
                         _ => {}
                     }

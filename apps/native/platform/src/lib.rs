@@ -7,9 +7,15 @@ pub mod activity;
 pub mod appearance;
 pub mod capture;
 pub mod files;
+#[cfg(windows)]
+mod hidden;
 pub mod identity;
+pub mod instance;
 pub mod links;
 pub mod locker;
+pub mod placement;
+pub mod tray;
+pub mod window;
 
 /// The languages the member chose for their computer, such as `tr-TR`, the preferred first.
 pub fn languages() -> Vec<String> {

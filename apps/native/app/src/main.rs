@@ -8,7 +8,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod arguments;
 mod dates;
+mod desk;
 mod entry;
 #[cfg(any(debug_assertions, feature = "lab"))]
 mod gallery;
@@ -17,6 +19,7 @@ mod look;
 // The gallery shows them all. Without it, some wait for the screen that will use them.
 #[cfg_attr(not(any(debug_assertions, feature = "lab")), allow(dead_code))]
 mod parts;
+mod placement;
 mod settings;
 // Written by the export, whole: the desktop has not got to all of it yet.
 #[rustfmt::skip]
@@ -24,36 +27,58 @@ mod settings;
 mod web;
 mod words;
 
-use gpui::{
-    App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
-    size,
-};
-use voxly_media::audio::Devices;
-use voxly_platform::{identity, links};
+use std::rc::Rc;
 
+use gpui::{App, KeyBinding, TitlebarOptions, WindowOptions, actions, prelude::*};
+use tokio::sync::mpsc;
+use voxly_client::link::OpenLink;
+use voxly_media::audio::Devices;
+use voxly_platform::{identity, instance, links::Links, tray::Tray};
+
+use arguments::Arguments;
+use desk::{Arrival, Computer};
 use parts::layers;
 
 actions!(voxly, [NextControl, PreviousControl, Dismiss]);
 
 fn main() {
-    let options: Vec<String> = std::env::args().skip(1).collect();
-    let has = |name: &str| options.iter().any(|option| option == name);
-    let (synthetic, lab) = (has("--synthetic"), has("--lab"));
-    #[cfg(any(debug_assertions, feature = "lab"))]
-    let gallery = has("--gallery");
-    let named = options.iter().find(|option| !option.starts_with("--"));
-    let link = named.filter(|named| named.starts_with("voxly:")).cloned();
-    if link.as_ref().is_some_and(|link| links::deliver(link)) {
-        // The program that waits for it has it now.
+    // What is not text is no link and no address either.
+    let given = std::env::args_os().skip(1);
+    let given: Vec<_> = given
+        .map(|one| one.to_string_lossy().into_owned())
+        .collect();
+    let given = Arguments::read(&given);
+    let (synthetic, lab) = (given.synthetic, given.lab);
+    // What a script or a developer opens stands beside the member's own, and leaves alone
+    // what that one has on this computer.
+    let gallery = given.gallery && cfg!(any(debug_assertions, feature = "lab"));
+    let apart = lab || gallery;
+    let folder = voxly_platform::local_folder().filter(|_| !apart);
+    let first = folder.map(|folder| instance::take_place(&folder, &given.message()));
+    let Some(first) = first.map_or(Some(None), |first| first.map(Some)) else {
+        // Before the log, which is the first copy's.
         return;
-    }
-    links::stop();
-    let start = app::Start {
-        address: named.filter(|_| link.is_none()).cloned(),
-        link,
-        ..app::Start::new(lab)
     };
     start_log();
+    let mut start = app::Start::new(apart);
+    start.links.settle();
+    if let Some(link) = &given.link
+        && is_for_the_installed_one(link, &start.links)
+    {
+        return;
+    }
+    (start.address, start.link) = (given.address.clone(), given.link.clone());
+    let (tell, arrivals) = mpsc::unbounded_channel::<Arrival>();
+    start.arrivals = arrivals;
+    if let Some(first) = &first {
+        if !first.is_locked() {
+            log::warn!("this computer cannot say whether another copy runs");
+        }
+        let tell = tell.clone();
+        if let Err(error) = first.listen(move |message| tell.send(message.into()).is_ok()) {
+            log::warn!("later copies will not be heard: {error:#}");
+        }
+    }
 
     // Networking and media have their own threads; the window keeps the main one.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -73,18 +98,19 @@ fn main() {
         let languages = voxly_platform::languages();
         settings::start(file, languages.iter().map(String::as_str), cx);
         listen_to_keys(cx);
-        cx.on_window_closed(|cx, _| {
-            links::stop();
-            cx.quit();
-        })
-        .detach();
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
         #[cfg(any(debug_assertions, feature = "lab"))]
         if gallery {
             return gallery::open(lab.then_some(handle), cx);
         }
-        let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+        if !apart {
+            let tray = Tray::start(app::labels(cx), move |choice| _ = tell.send(choice.into()));
+            start.desk = Rc::new(Computer::new(tray));
+        }
+        let (display_id, bounds) = placement::to_open(start.placement.as_ref(), cx);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
+            window_bounds: Some(bounds),
             // Any narrower and the web client would have its layout for phones.
             window_min_size: Some(app::SMALLEST),
             titlebar: Some(TitlebarOptions {
@@ -111,6 +137,12 @@ fn main() {
         cx.activate(true);
     });
     runtime.shutdown_background();
+}
+
+/// A sign-in that was killed leaves its entry behind, and Windows starts this program with
+/// a link that today's Voxly should have.
+fn is_for_the_installed_one(link: &str, links: &Links) -> bool {
+    OpenLink::read(link).is_some() && links.pass_on(link)
 }
 
 /// Tab, Shift+Tab and Escape, in every window and also before anything has the focus.

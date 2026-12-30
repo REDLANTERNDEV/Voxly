@@ -130,6 +130,12 @@ own! {
     CHOOSE_ANOTHER: "Choose another installation", "Başka bir kurulum seç";
     BACK_TO: "Back to {name}", "Geri dön: {name}";
     LINK_TITLE: "Open this address?", "Bu adres açılsın mı?";
+    LINK_LEAVES: "A link asked Voxly to open {address}. You stay signed in where you are now, and leave it once you are in there.",
+        "Bir bağlantı Voxly’den {address} adresini açmasını istedi. Şu anki kurulumda oturumun açık kalır, oraya girince buradan ayrılırsın.";
+    LET_IN_TITLE: "Sign in as {name}?", "{name} olarak giriş yapılsın mı?";
+    LET_IN_HELP: "A link asked to sign you in to {address} as {name}, and it was approved in a browser. Go on only if you opened that link yourself and this is your account.",
+        "Bir bağlantı {address} adresine {name} olarak giriş yapmanı istedi ve bu bir tarayıcıda onaylandı. Yalnızca o bağlantıyı kendin açtıysan ve bu senin hesabınsa devam et.";
+    LET_IN: "Sign in", "Giriş yap";
     LINK_HELP: "A link asked Voxly to open {address}, which you have not saved. Open it only if you just chose to open Voxly from that site.",
         "Bir bağlantı Voxly’den kaydetmediğin {address} adresini açmasını istedi. Yalnızca o siteden Voxly’yi açmayı az önce seçtiysen aç.";
     OPEN: "Open", "Aç";
@@ -152,6 +158,22 @@ own! {
         "Bu bağlantı bir giriş başlatmıyor. Uygulamayı oturumunun açık olduğu bir tarayıcıdan aç.";
     LINK_ELSEWHERE: "Your browser opened another Voxly address. Start again from this one.",
         "Tarayıcın başka bir Voxly adresini açtı. Bu adresten yeniden başla.";
+    LINK_IS_INVITE: "That link carries an Invite. Accept it in your browser first, and then open the app from there.",
+        "Bu bağlantı bir davet taşıyor. Önce daveti tarayıcında kabul et, sonra uygulamayı oradan aç.";
+    SHOW_WINDOW: "Show Voxly", "Voxly’yi aç";
+    CHECK_FOR_UPDATES: "Check for updates", "Güncellemeleri kontrol et";
+    NO_UPDATES_YET: "Voxly Preview cannot update itself yet. Get the newest version from where you got this one.",
+        "Voxly Preview henüz kendini güncelleyemiyor. En yeni sürümü bunu aldığın yerden edin.";
+    QUIT: "Quit…", "Çık…";
+    QUIT_TITLE: "Quit Voxly Preview?", "Voxly Preview’den çıkılsın mı?";
+    QUIT_HELP: "Quitting ends your call, camera and screen sharing here, and closes Voxly Preview.",
+        "Çıkmak buradaki görüşmeni, kameranı ve ekran paylaşımını sonlandırır ve Voxly Preview’i kapatır.";
+    QUIT_IN_CALL: "You are in a voice channel, even if you are muted or only listening.",
+        "Sesin kapalı olsa veya yalnızca dinlesen de bir ses kanalındasın.";
+    QUIT_JOINING: "You are joining a voice channel.", "Bir ses kanalına katılıyorsun.";
+    QUIT_SHARING: "You are sharing your screen.", "Ekranını paylaşıyorsun.";
+    QUIT_UNSAVED: "The nicknames you wrote are not saved.", "Yazdığın takma adlar kaydedilmedi.";
+    QUIT_CONFIRM: "Quit", "Çık";
     BROWSER_UNSUPPORTED: "Signing in with your browser works only on Windows for now.",
         "Tarayıcıyla giriş şimdilik yalnızca Windows’ta çalışıyor.";
     BROWSER_TAKEN: "Another program already opens Voxly links for you, so your browser cannot return here.",

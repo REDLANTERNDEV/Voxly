@@ -8,7 +8,8 @@ Voxly under its own name until nothing is missing from it.
 
 So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
 channels with who is in voice and who else is a member, with their Status and Profile cards, and
-holds a call, in English and Turkish and in both themes. It has no tray, updates or chat. Errors
+holds a call, in English and Turkish and in both themes. It has an icon beside the clock, runs
+once, and opens `voxly:` links. It has no updates or chat. Errors
 during a call are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
@@ -31,9 +32,15 @@ allow it, compare the number, and approve. A Link code from **Account & devices*
 the server uses Turnstile. Your name at the bottom left opens a card that says as whom you are
 signed in. **Log Out** there ends the sign-in when you are done.
 
-The installed Voxly normally opens that link. While the program waits for it, ten minutes at most,
-it registers itself for your Windows user, and then removes that again. The installed app's own
-registration is not touched. If the program is killed while it waits, start it once more to clean up.
+While today's Voxly is installed, it opens that link. Preview borrows the link for your Windows
+user while it waits for it, ten minutes at most, and then gives it back. The installed app's own
+registration is not touched. If Preview is killed while it waits, the next link still reaches the
+installed app: it starts Preview, which cleans up and passes the link on. Starting Preview or
+signing out of Windows cleans up too. If you move or delete the program file right after such a
+kill, links do nothing until you sign out of Windows.
+
+Without the installed Voxly, Preview registers the link for your Windows user when it starts, and
+that stays. To remove it, delete `HKEY_CURRENT_USER\Software\Classes\voxly`.
 
 Use three other members in browsers, on other computers if you can.
 
@@ -53,7 +60,32 @@ Use three other members in browsers, on other computers if you can.
 9. **From the browser.** **Lost every device?** and **New here?** open the browser. **Open in app**
    under **Account & devices** there brings you back signed in. Try it with Turnstile on too.
 10. **Beside the installed Voxly.** With both open, each has its own taskbar button and name. After
-    Preview has signed in, a `voxly:` link opens the installed app again.
+    Preview has signed in, a `voxly:` link opens the installed app again. Press **Sign in with
+    browser**, end Preview in Task Manager before you approve, and open a `voxly:` link: the
+    installed app opens it. Do the same once more and start Preview before the link.
+11. **Links without the installed Voxly**, for a Windows user or on a computer where it is not
+    installed. **Open in app** in the browser reaches Preview while it runs, while it is hidden,
+    and while it is closed. An address that is not saved is asked about first, and so is one that
+    would leave the Installation you have open. Before you are signed in, Preview asks whether you
+    want to be, with the address and your nickname. **Cancel** there, or quitting, leaves you
+    signed out, and the browser's list of devices has no new one. **Sign in with browser** in
+    Preview does not ask this.
+12. **One copy.** Start the program again while it runs, is minimized, and is hidden. Each time the
+    same window comes to the front, and Task Manager shows one `voxly-preview`.
+13. **The icon beside the clock.** Closing the window leaves the icon and a running call. A click
+    brings the window back and a right click opens the menu, also by keyboard (Windows+B) and with
+    Narrator. The rows are in the program's language. Restart Explorer in Task Manager: the icon
+    returns.
+14. **Quitting.** In a call, while joining and while sharing, **Quit…** asks once, also from a
+    hidden window. Cancel leaves the call as it was. Then turn on **Quit Voxly when closing the
+    window** on Home, and close with the button and with Alt+F4.
+15. **Signing out of Windows** in a call asks nothing, and the others see the member leave.
+16. **Place.** Move and resize the window, quit, and start again: it is where it was, also maximized
+    and on a second monitor. Unplug that monitor while the window there is visible, minimized,
+    maximized and hidden: each time it comes back where you can reach it. Change the scale in the
+    display settings, and use two monitors with different scales.
+17. **Title bar.** Resting on the maximize button shows the snap layouts, Windows+arrow keys snap
+    the window, and a right click on the title bar opens its menu.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.
@@ -62,7 +94,7 @@ Use three other members in browsers, on other computers if you can.
 
 Use the same computer, call and share for both. For each app, measure four situations:
 
-1. Signed in, no call. Today's app: in the tray. Preview: minimized, because it has no tray.
+1. Signed in, no call, both hidden in the tray.
 2. In a call with three others.
 3. Watching a 720p share, with the window visible.
 4. Sharing the same game to three viewers.
@@ -115,6 +147,9 @@ works. They say nothing about the comparison with today's app.
 Measured with the `lab` build. The window was covered, and GPUI does not draw a covered window, so drawing is not in
 them. The share reached all three browsers at 720p and 30 frames per second in VP8. It was
 encoded in software, once for each viewer.
+
+Hidden and idle, signed in and without a call, it used 0.3% of one core and 84 MB, over 30 seconds
+of `lab/hidden.mjs`. The screen was locked, so there is no figure for the same window in sight.
 
 ## Known gaps
 

@@ -9,13 +9,13 @@ it gets fixes only, and nothing here may change it.
 
 ## Crates
 
-| Crate      | What it holds                                                                                              | Uses                            |
-| ---------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `app`      | The GPUI interface; the program is `voxly-preview`                                                         | all the others                  |
-| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                        | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                      | `platform`, `contract`          |
-| `platform` | Capture, input and locking, the `voxly:` link, encryption, files, language, title bar, Preview's own names | none of ours                    |
-| `contract` | Wire types and the peer rules of `packages/shared`                                                         | none of ours                    |
+| Crate      | What it holds                                                                                                                                           | Uses                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                      | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                     | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                                                                   | `platform`, `contract`          |
+| `platform` | Capture, input and locking, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, title bar, Preview's own names | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                                                                                                      | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
   everything else is tested without a window. `contract/tests/boundaries.rs`
@@ -166,23 +166,73 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   name there, not where it is used. Two names have to stay elsewhere: the
   program file, in `app/Cargo.toml`, and the user agent that a member sees among
   their Devices, in `client/src/session.rs`.
-- The data folder holds `settings.json`, the language and theme a member chose,
+- The data folder holds `settings.json`, the language, theme and closing a member chose,
   `installations.json`, the addresses they remembered, and `places.json`, the
   last channel and the folded categories by Installation, Account and Server, as
   IDs. `places.json` has only remembered addresses. An entry goes when the
   address is forgotten or the session is over, and stays when the program closes
   or the connection is lost. It is written change by change, because another
   copy may have written the rest. A value this version does not know is kept
-  when it saves. Write such files with `files::replace`. The single-instance
-  name is reserved; nothing uses it yet, so two copies can run and must not undo
-  each other's work.
-- The `voxly:` link is shared, because Installations open nothing else. Preview
-  registers it for the current Windows user only while a sign-in waits, ten
-  minutes at most, then removes it. It also removes it at every start and end,
-  in case a run was killed, but not while another copy waits. Never write to
-  the installed app's registration.
-- The browser starts a second copy with the link. `links::deliver` hands it to
-  the copy that waits. When none does, the second copy opens the link itself.
+  when it saves. Write such files with `files::replace`.
+- Only one copy runs. `instance::take_place` comes before the log, the links and
+  the window. A later copy hands over its link, or asks the first to show itself,
+  and ends. The place belongs to whoever holds the lock on `instance.lock`, which
+  the system lets go of when a program dies, so never decide by whether a file is
+  there. What a script or the gallery starts stands apart: it takes no place, and
+  has no icon beside the clock and no links.
+
+## Links
+
+Installations only ever open `voxly:`, so both programs share it.
+`platform/src/links.rs` decides who opens it. ADR-0027 and ADR-0036 have the forms.
+
+- With today's app installed, the link is its own. Preview has an entry for the
+  current Windows user only while a sign-in waits, ten minutes at most.
+  `Listening` gives it back when it is dropped, however the sign-in ends, and
+  links that came meanwhile for another address go on to today's app.
+- Without today's app the entry is Preview's and stays.
+- Every entry of Preview carries its mark, and only one with the mark is changed
+  or removed. Never write below `HKEY_LOCAL_MACHINE`.
+- `Links::settle` runs at every start and end. After a kill the entry is still
+  there: the next link then starts Preview, which gives the entry back and starts
+  today's app with that link, without a window. The borrowed entry is volatile
+  too, so signing out of Windows removes it.
+- `OpenLink::read` comes before anything else is done with a link. One that it
+  refuses is neither opened, saved nor passed on, and no server is asked about it.
+  An unfamiliar address is asked about, and so is any link that would leave an open
+  Installation. A second link never replaces a question or a sign-in that has begun.
+- A link that the member did not start asks before it signs them in, and names the
+  address and the Account. Until they agree the session is `session::Unasked`: on no
+  disk, with no address saved and no new default, and ended on the server however it
+  is let go of. A sign-in that began in this window asks nothing more.
+- `Voxly::entered` is where the open Installation is left. It asks again when a call
+  began since the member set out, and turning back gives up what was under way.
+- A link and anything taken from it stay out of the log, and what holds one that
+  is not read yet has no `Debug`.
+- The tests use `links::pretend`. The one for Windows writes under a scheme of
+  its own, never `voxly`.
+
+## Window and Tray
+
+`app/src/desk.rs` is what the window asks of the computer around it, and
+`app/src/app/around.rs` decides. `docs/desktop.md` has the behavior, ADR-0022 the
+calls and ADR-0044 the hidden window.
+
+- Closing hides, or quits when the member chose that. It also quits when no icon
+  is there to bring the window back.
+- Every way to quit goes through `Voxly::may_quit`, which asks once. What would be
+  lost goes into `what_would_end`; a microphone test belongs there once there is
+  one. Nothing is let go of before the member has agreed. Windows itself ending
+  the session asks nothing.
+- `Voxly::end` settles the call, the links and the icon. It may run twice.
+- GPUI draws no window that cannot be seen. Do no work for one either: pictures
+  are not converted while it is hidden. Calls, lists and messages go on.
+- Windows calls back into the window from `ShowWindow` and `SetWindowPos`. Call
+  `window::Handle` from a task, never while GPUI is busy with the window.
+- `window.json` is in the local application data, because monitors belong to one
+  computer. The place counts from the corner of its monitor. `placement::Area`
+  says what still counts as in reach.
+- "Check for updates" says that Preview cannot do it yet, until #68.
 
 ## Sign-in and Sessions
 
@@ -350,6 +400,15 @@ npm run build -w @voxly/server && node apps/native/lab/rail.mjs
 ```
 
 The top of `lab/rail.mjs` explains how to take pictures of the window beside the web client's.
+
+After changing what happens while the window is hidden, measure it. The script fails when a
+hidden window is drawn. With a locked screen it has no window in sight to compare with, and says so:
+
+```bash
+npm run build -w @voxly/server
+(cd apps/native && cargo build --locked --release -p voxly-app --features lab)
+node apps/native/lab/hidden.mjs
+```
 
 After changing sign-in, realtime or media, run the live call test from the
 repository root. It puts the `headless` program in a call with three real

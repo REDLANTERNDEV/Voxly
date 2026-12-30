@@ -1,5 +1,7 @@
 //! The rails, the page and the overlay in a real window, against the mock server.
 
+#[path = "around/tests.rs"]
+mod around;
 #[path = "people/tests.rs"]
 mod people;
 #[path = "real/tests.rs"]
@@ -89,6 +91,18 @@ fn wait_until_gone(cx: &mut VisualTestContext, text: &str) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("“{text}” stayed");
+}
+
+/// For so long that the window says so.
+fn lose_the_connection(computer: &Computer, cx: &mut VisualTestContext) {
+    let refusal = http(503, "", &json!({}));
+    for _ in 0..20 {
+        let socket = "GET /socket.io/?EIO=4&transport=websocket";
+        let refusal = Instead::Say(refusal.clone());
+        computer.server.instead(socket, refusal);
+    }
+    computer.server.close_sockets();
+    wait_for(cx, "Restoring your connection…");
 }
 
 #[gpui::test]

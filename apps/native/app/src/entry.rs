@@ -3,7 +3,7 @@
 //! It holds no member's session for longer than that takes. Whoever gets in is handed to
 //! the window, which keeps its call while the member looks around here.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{
     AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Role,
@@ -19,13 +19,15 @@ use voxly_client::{
     installations::{Installation, Installations, LONGEST_NAME, tidy},
     keep::Keep,
     link::OpenLink,
-    session::{Claim, Opened, Session, Why},
+    session::{Claim, Opened, Session, Unasked, Why},
     trouble::Trouble,
 };
 use voxly_contract::{people::PublicUser, version::Outdated};
-use voxly_platform::links::Listening;
+use voxly_platform::links::Links;
 
 use crate::{
+    app::Start,
+    desk::Desk,
     look::Look,
     parts::{
         buttons::{Button, IconButton, Segments, Tone},
@@ -44,9 +46,6 @@ use crate::{
     words::{self as own, Language, Word, fill, outdated},
 };
 
-/// Only Windows can hand the browser's link back to this program.
-const BROWSER_RETURNS: bool = cfg!(windows);
-
 pub enum Outcome {
     Entered(Box<Entered>),
     /// Back to the Installation that is open already.
@@ -56,6 +55,8 @@ pub enum Outcome {
     Forget(Address),
     /// What is not saved in the open Installation can go.
     Discard,
+    /// The program can end without it.
+    Quit,
 }
 
 #[derive(Clone, Copy)]
@@ -74,10 +75,13 @@ impl Ending {
     }
 }
 
+#[derive(Clone)]
 pub struct Entered {
     pub session: Session,
     pub user: PublicUser,
     pub said: Option<Word>,
+    /// The member has agreed to end the call they are in.
+    pub ends_call: bool,
 }
 
 /// The Installation the window has open meanwhile.
@@ -110,6 +114,9 @@ enum Step {
     Browser(Way),
     /// The number both sides show.
     Compare(String),
+    /// A link has signed this member in, and whoever is at the window did not ask for that.
+    /// However this step ends without a yes, so does the session.
+    LetIn(Box<(Unasked, PublicUser)>),
 }
 
 /// A page of the Installation that ends with a button that opens this program.
@@ -156,6 +163,8 @@ struct Going {
     remember: Remember,
     /// The link that started a sign-in in the browser.
     link: Option<String>,
+    /// The member has agreed to end the call they are in.
+    ends_call: bool,
 }
 
 impl Going {
@@ -164,6 +173,7 @@ impl Going {
             address,
             remember: Remember::No,
             link: None,
+            ends_call: false,
         }
     }
 }
@@ -195,6 +205,8 @@ pub struct Entry {
     lab: bool,
     keep: Arc<Keep>,
     saved: Installations,
+    links: Links,
+    desk: Rc<dyn Desk>,
     current: Option<Current>,
     /// What ended while the member was busy elsewhere, until they have been told.
     ended: HashMap<Address, Ending>,
@@ -219,8 +231,7 @@ impl Entry {
     pub fn new(
         runtime: Handle,
         lab: bool,
-        keep: Arc<Keep>,
-        saved: Installations,
+        start: &Start,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -249,8 +260,10 @@ impl Entry {
         Self {
             runtime,
             lab,
-            keep,
-            saved,
+            keep: start.keep.clone(),
+            saved: start.saved.clone(),
+            links: start.links.clone(),
+            desk: start.desk.clone(),
             current: None,
             ended: HashMap::new(),
             page: Page::Home,
@@ -372,24 +385,42 @@ impl Entry {
         let Some(link) = OpenLink::read(text) else {
             return self.fail(Trouble::OpenLinkInvalid, cx);
         };
-        let known = self.saved.get(&link.address).is_some();
+        // The page the member is on, and what is open, may be of an address they did not save.
+        // A link does not change that.
+        let here = self.going.as_ref();
+        let here = here.filter(|going| going.address == link.address);
+        let is_open = self.current.as_ref().map(|it| &it.address) == Some(&link.address);
+        let is_here = here.is_some();
+        let is_saved = self.saved.get(&link.address).is_some();
+        let known = is_here || is_open || is_saved;
+        let remember = here.map_or(Remember::OnceSignedIn, |going| going.remember.clone());
         let going = Going {
             address: link.address,
-            remember: Remember::OnceSignedIn,
+            remember,
             link: link.launch.map(|_| text.to_owned()),
+            ends_call: false,
         };
-        if known {
+        // Leaving what is open is for the member to decide, wherever a link leads.
+        let leaves = self.current.is_some() && !is_open && !is_here;
+        if known && !leaves {
             return self.go(going, window, cx);
         }
         let (this, address) = (cx.weak_entity(), going.address.origin());
         let question = Question {
             title: own::LINK_TITLE.into(),
-            copy: (move |cx: &App| fill(say(own::LINK_HELP, cx), "address", &address).into())
-                .into(),
+            copy: (move |cx: &App| {
+                let help = if known {
+                    own::LINK_LEAVES
+                } else {
+                    own::LINK_HELP
+                };
+                fill(say(help, cx), "address", &address).into()
+            })
+            .into(),
             confirm: own::OPEN.into(),
             tone: Tone::Primary,
             typed: None,
-            act: std::rc::Rc::new(move |window, cx| {
+            act: Rc::new(move |window, cx| {
                 let _ = this.update(cx, |this, cx| this.go(going.clone(), window, cx));
             }),
         };
@@ -397,6 +428,19 @@ impl Entry {
             .dialog("open-link", window, cx)
             .otherwise(&self.first)
             .open(window, cx);
+    }
+
+    /// Whether something has begun here that another link would undo.
+    pub fn is_signing_in(&self) -> bool {
+        let Page::SignIn { step, .. } = &self.page else {
+            return false;
+        };
+        !matches!(step, Step::Form)
+    }
+
+    pub fn say_about_updates(&mut self, cx: &mut Context<Self>) {
+        self.said = Some((own::NO_UPDATES_YET, false));
+        cx.notify();
     }
 
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -416,13 +460,15 @@ impl Entry {
             address,
             remember,
             link: None,
+            ends_call: false,
         };
         self.go(going, window, cx);
     }
 
-    /// Before something that would lose what is not saved.
+    /// Before something that would lose what is not saved. The key is that of what follows.
     pub fn ask_about_unsaved(
         &mut self,
+        key: &'static str,
         then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -435,12 +481,12 @@ impl Entry {
             confirm: own::UNSAVED_CONFIRM.into(),
             tone: Tone::Danger,
             typed: None,
-            act: std::rc::Rc::new(move |window, cx| {
+            act: Rc::new(move |window, cx| {
                 let _ = this.update(cx, |this, cx| then(this, window, cx));
             }),
         };
         question
-            .dialog("unsaved", window, cx)
+            .dialog(key, window, cx)
             .otherwise(&self.first)
             .open(window, cx);
     }
@@ -462,11 +508,27 @@ impl Entry {
                 cx.emit(Outcome::Discard);
                 this.go(going.clone(), window, cx);
             };
-            return self.ask_about_unsaved(go, window, cx);
+            return self.ask_about_unsaved("unsaved", go, window, cx);
         }
         if !current.in_call {
             return self.travel(going, window, cx);
         }
+        let travel = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let ends_call = true;
+            let going = going.clone();
+            this.travel(Going { ends_call, ..going }, window, cx);
+        };
+        self.ask_to_end_the_call("end-call", travel, window, cx);
+    }
+
+    fn ask_to_end_the_call(
+        &mut self,
+        key: &'static str,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = &self.current else { return };
         let (this, title) = (cx.weak_entity(), self.title_of(&current.address));
         let question = Question {
             title: own::CALL_TITLE.into(),
@@ -474,14 +536,43 @@ impl Entry {
             confirm: own::CALL_CONFIRM.into(),
             tone: Tone::Danger,
             typed: None,
-            act: std::rc::Rc::new(move |window, cx| {
-                let _ = this.update(cx, |this, cx| this.travel(going.clone(), window, cx));
+            act: Rc::new(move |window, cx| {
+                let _ = this.update(cx, |this, cx| then(this, window, cx));
             }),
         };
         question
-            .dialog("end-call", window, cx)
+            .dialog(key, window, cx)
             .otherwise(&self.first)
             .open(window, cx);
+    }
+
+    /// The member is in at another Installation, and a call began at the open one meanwhile.
+    /// A no leaves them where they are. Unsaved nicknames cannot come up here: they are asked
+    /// about before the member sets out, and turning back gives up the other sign-in.
+    pub fn ask_before_entering(
+        &mut self,
+        entered: Entered,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let enter = move |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            let (ends_call, entered) = (true, entered.clone());
+            let entered = Entered {
+                ends_call,
+                ..entered
+            };
+            cx.emit(Outcome::Entered(Box::new(entered)));
+        };
+        self.ask_to_end_the_call("enter-call", enter, window, cx);
+    }
+
+    /// The member is back at the Installation that is open. Nothing may take them from it
+    /// later on.
+    pub fn left(&mut self, cx: &mut Context<Self>) {
+        self.running = None;
+        self.going = None;
+        self.page = Page::Home;
+        cx.notify();
     }
 
     /// The open Installation and its call stay until somebody has got in here.
@@ -552,7 +643,7 @@ impl Entry {
                 };
                 self.show(page, window, cx);
                 if let Some(link) = going.link {
-                    self.use_code(link, window, cx);
+                    self.use_link(link, window, cx);
                 }
             }
         }
@@ -588,13 +679,14 @@ impl Entry {
         let kept = session.is_kept() || self.lab;
         self.code.update(cx, |code, cx| code.set("", cx));
         self.running = None;
-        self.going = None;
+        let ends_call = self.going.take().is_some_and(|going| going.ends_call);
         self.said = None;
         self.page = Page::Home;
         cx.emit(Outcome::Entered(Box::new(Entered {
             session,
             user,
             said: (!kept).then_some(own::NOT_KEPT),
+            ends_call,
         })));
         cx.notify();
     }
@@ -614,7 +706,7 @@ impl Entry {
         self.use_code(code, window, cx);
     }
 
-    /// A Link code, or the link a browser opened.
+    /// The member typed it here.
     pub fn use_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         if !code.is_empty() {
             let claim = |session: Session, _| async move { session.claim(&code).await };
@@ -622,25 +714,88 @@ impl Entry {
         }
     }
 
+    /// Something else opened it. Whoever approves is not known to be the member at this
+    /// window, so they are asked before it counts.
+    fn use_link(&mut self, link: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.begin(window, cx) else {
+            return;
+        };
+        let _runtime = self.runtime.enter();
+        let unasked = session.unasked();
+        let work = move |tell: mpsc::UnboundedSender<Progress>| async move {
+            let session = unasked.session();
+            let claim = session.claim(&link).await?;
+            let _ = tell.send(Progress::Number(claim.confirmation.clone()));
+            let user = session.collect(claim).await?;
+            Ok((unasked, user))
+        };
+        self.wait_for(session, work, window, cx, |this, signed, window, cx| {
+            this.desk.show(window, cx);
+            this.step(Step::LetIn(Box::new(signed)), window, cx);
+        });
+    }
+
+    fn let_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Page::SignIn { step, .. } = &mut self.page else {
+            return;
+        };
+        if !matches!(step, Step::LetIn(_)) {
+            return;
+        }
+        if let Step::LetIn(signed) = std::mem::replace(step, Step::Checking) {
+            let (unasked, user) = *signed;
+            window.focus(&self.first, cx);
+            self.signed_in(unasked.accept(), user, cx);
+        }
+    }
+
+    /// The program ends, and may be gone before something beside it is done. So this waits,
+    /// but not for long: Windows ends a program that does not answer.
+    pub fn end(&mut self) {
+        self.running = None;
+        let Page::SignIn { step, .. } = &mut self.page else {
+            return;
+        };
+        if let Step::LetIn(signed) = std::mem::replace(step, Step::Form) {
+            let refusing = signed.0.refuse();
+            let _ = self
+                .runtime
+                .block_on(async { tokio::time::timeout(LAST_WORDS, refusing).await });
+        }
+    }
+
     /// Opens a page of this Installation, and waits for the link that page opens.
     fn use_browser(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        let links = self.links.clone();
         let claim = move |session: Session, tell: mpsc::UnboundedSender<Progress>| async move {
             // Before the browser asks for an approval that could not be used.
             session.check_version().await?;
-            let mut listening = Listening::start()?;
+            let mut listening = links.borrow()?;
             let page = format!("{}{}", session.origin(), way.path());
             let _ = tell.send(Progress::Browser(way, page));
             loop {
-                let error = match session.claim(&listening.link().await?).await {
-                    Ok(claim) => return Ok(claim),
+                let link = listening.link().await?;
+                let error = match session.claim(&link).await {
+                    Ok(claim) => {
+                        let is_elsewhere = |link: &OpenLink| link.address != *session.address();
+                        for link in listening.end() {
+                            if OpenLink::read(&link).is_some_and(|it| is_elsewhere(&it)) {
+                                links.pass_on(&link);
+                            }
+                        }
+                        return Ok(claim);
+                    }
                     Err(error) => error,
                 };
                 let trouble = match Trouble::of(&error) {
-                    // On the way to join, the page offers a link that carries the Invite.
-                    Trouble::OpenLinkUsed if way != Way::SignIn => Trouble::OpenLinkInvalid,
+                    // It would have opened today's Voxly, had this sign-in not waited.
+                    Trouble::OpenLinkElsewhere if links.pass_on(&link) => continue,
                     trouble @ (Trouble::OpenLinkUsed
+                    | Trouble::OpenLinkInvite
                     | Trouble::OpenLinkInvalid
                     | Trouble::OpenLinkElsewhere) => trouble,
+                    // The page can open its link again.
+                    trouble if trouble.may_pass() => trouble,
                     _ => return Err(error),
                 };
                 let _ = tell.send(Progress::NotThisLink(trouble));
@@ -649,39 +804,63 @@ impl Entry {
         self.sign_in(claim, window, cx);
     }
 
-    fn sign_in<F: Future<Output = anyhow::Result<Claim>> + Send + 'static>(
-        &mut self,
-        claim: impl FnOnce(Session, mpsc::UnboundedSender<Progress>) -> F,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The session to sign in with, unless a sign-in is under way already.
+    fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Session> {
         let Page::SignIn { session, step, .. } = &mut self.page else {
-            return;
+            return None;
         };
         if !matches!(step, Step::Form) {
-            return;
+            return None;
         }
         *step = Step::Checking;
         let session = session.clone();
         self.said = None;
         window.focus(&self.first, cx);
         cx.notify();
+        Some(session)
+    }
 
-        let (tell, mut told) = mpsc::unbounded_channel();
-        let claim = claim(session.clone(), tell.clone());
-        let signing = self.runtime.spawn(async move {
-            let done = async {
-                let claim = claim.await?;
-                let _ = tell.send(Progress::Number(claim.confirmation.clone()));
-                session.collect(claim).await
-            };
-            match done.await {
-                Ok(user) => Ok((session, user)),
-                Err(error) => {
-                    log::info!("the sign-in ended: {}", in_the_log(&session, &error));
-                    Err(error)
+    fn sign_in<F: Future<Output = anyhow::Result<Claim>> + Send + 'static>(
+        &mut self,
+        claim: impl FnOnce(Session, mpsc::UnboundedSender<Progress>) -> F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.begin(window, cx) else {
+            return;
+        };
+        let work = {
+            let session = session.clone();
+            move |tell: mpsc::UnboundedSender<Progress>| {
+                let claim = claim(session.clone(), tell.clone());
+                async move {
+                    let claim = claim.await?;
+                    let _ = tell.send(Progress::Number(claim.confirmation.clone()));
+                    let user = session.collect(claim).await?;
+                    Ok((session, user))
                 }
             }
+        };
+        self.wait_for(session, work, window, cx, |this, (session, user), _, cx| {
+            this.signed_in(session, user, cx);
+        });
+    }
+
+    /// Shows how far a sign-in has come, and why it ended if it did.
+    fn wait_for<T: Send + 'static, F: Future<Output = anyhow::Result<T>> + Send + 'static>(
+        &mut self,
+        session: Session,
+        work: impl FnOnce(mpsc::UnboundedSender<Progress>) -> F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let (tell, mut told) = mpsc::unbounded_channel();
+        let work = work(tell);
+        let signing = self.runtime.spawn(async move {
+            work.await.inspect_err(|error| {
+                log::info!("the sign-in ended: {}", in_the_log(&session, error));
+            })
         });
         let steps = cx.spawn_in(window, async move |this, cx| {
             while let Some(progress) = told.recv().await {
@@ -691,7 +870,7 @@ impl Entry {
         self.run(signing, window, cx, move |this, signed, window, cx| {
             drop(steps);
             let error = match signed {
-                Ok((session, user)) => return this.signed_in(session, user, cx),
+                Ok(signed) => return then(this, signed, window, cx),
                 Err(error) => error,
             };
             match Trouble::of(&error) {
@@ -711,12 +890,12 @@ impl Entry {
                 self.step(Step::Browser(way), window, cx);
             }
             Progress::NotThisLink(trouble) => {
-                window.activate_window();
+                self.desk.show(window, cx);
                 self.fail(trouble, cx);
             }
             Progress::Number(number) => {
                 // The browser is in front, and the number is here.
-                window.activate_window();
+                self.desk.show(window, cx);
                 self.said = None;
                 self.step(Step::Compare(number), window, cx);
             }
@@ -808,7 +987,7 @@ impl Entry {
             wrong_length: own::BAD_NAME,
             hint: false,
             failed: words::DESKTOP_SETTINGS_FAILED,
-            save: std::rc::Rc::new(move |name, _, cx| {
+            save: Rc::new(move |name, _, cx| {
                 let saved = this.update(cx, |this, cx| {
                     this.change(|saved| saved.rename(&address, &name), cx)
                 });
@@ -834,7 +1013,7 @@ impl Entry {
             confirm: own::FORGET.into(),
             tone: Tone::Danger,
             typed: None,
-            act: std::rc::Rc::new(move |window, cx| {
+            act: Rc::new(move |window, cx| {
                 let _ = this.update(cx, |this, cx| {
                     if this.change(|saved| saved.forget(&address), cx) {
                         cx.emit(Outcome::Forget(address.clone()));
@@ -931,6 +1110,7 @@ impl Entry {
             .children(self.line(look, cx))
             .children(saved)
             .child(connect)
+            .children(self.desk.keeps_hidden().then(|| general(look, cx)))
             .child(appearance(look, cx))
             .into_any_element()
     }
@@ -1103,8 +1283,14 @@ impl Entry {
 
     fn sign_in_page(&self, codes: bool, step: &Step, cx: &mut Context<Self>) -> AnyElement {
         let look = look(cx);
+        let title: SharedString = match step {
+            Step::LetIn(signed) => {
+                fill(say(own::LET_IN_TITLE, cx), "name", &signed.1.nickname).into()
+            }
+            _ => say(words::DESKTOP_SIGN_IN_START_TITLE, cx).into(),
+        };
         let card = card(look)
-            .child(heading(words::DESKTOP_SIGN_IN_START_TITLE, 1, cx))
+            .child(heading_of(title, 1, cx))
             .children(self.where_to(look));
         let cancel = || {
             Button::new(
@@ -1141,6 +1327,24 @@ impl Entry {
                     .child(quiet(look, say(words::DESKTOP_SIGN_IN_WAITING, cx)))
                     .child(cancel())
             }
+            Step::LetIn(signed) => {
+                // The nickname last: it is the only part that somebody else wrote.
+                let address = signed.0.session().address().origin();
+                let help = fill(say(own::LET_IN_HELP, cx), "address", &address);
+                let help = fill(&help, "name", &signed.1.nickname);
+                let help = div()
+                    .id("let-in-help")
+                    .role(Role::Alert)
+                    .aria_label(help.clone())
+                    .child(help);
+                card.child(help).child(cancel()).child(Button::new(
+                    look,
+                    "let-in",
+                    say(own::LET_IN, cx),
+                    Tone::Primary,
+                    cx.listener(|this, _, window, cx| this.let_in(window, cx)),
+                ))
+            }
             Step::Checking => card
                 .child(quiet(look, say(words::COMMON_CHECKING, cx)))
                 .child(cancel()),
@@ -1150,7 +1354,7 @@ impl Entry {
             .children(self.line(look, cx))
             .child(card)
             .when(matches!(step, Step::Form), |page| {
-                page.child(if codes || BROWSER_RETURNS {
+                page.child(if codes || self.links.can_arrive() {
                     self.elsewhere(look, cx)
                 } else {
                     self.another(look, cx)
@@ -1161,7 +1365,8 @@ impl Entry {
 
     fn ways_in(&self, codes: bool, look: &'static Look, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut ways = Vec::new();
-        if BROWSER_RETURNS {
+        let returns = self.links.can_arrive();
+        if returns {
             let button = Button::new(
                 look,
                 "browser",
@@ -1179,7 +1384,7 @@ impl Entry {
             ways.push(button.into_any_element());
         }
         if codes {
-            let (label, tone) = if BROWSER_RETURNS {
+            let (label, tone) = if returns {
                 (words::DESKTOP_SIGN_IN_USE_CODE, Tone::Ghost)
             } else {
                 (words::LINK_CONTINUE, Tone::Primary)
@@ -1198,7 +1403,7 @@ impl Entry {
         } else {
             ways.push(quiet(look, say(own::NO_CODES, cx)).into_any_element());
         }
-        if BROWSER_RETURNS {
+        if returns {
             // These need what only a browser has: Turnstile, and the code or Invite itself.
             let mut other = |id: &'static str, word, way| {
                 let press =
@@ -1343,6 +1548,7 @@ fn what_went_wrong(trouble: Trouble) -> Word {
         Trouble::NeedsBrowser => own::NO_CODES,
         Trouble::OpenLinkInvalid => own::BAD_LINK,
         Trouble::OpenLinkElsewhere => own::LINK_ELSEWHERE,
+        Trouble::OpenLinkInvite => own::LINK_IS_INVITE,
         Trouble::OpenLinkUsed | Trouble::Expired => words::DESKTOP_SIGN_IN_EXPIRED,
         Trouble::BrowserUnsupported => own::BROWSER_UNSUPPORTED,
         Trouble::BrowserTaken => own::BROWSER_TAKEN,
@@ -1383,6 +1589,37 @@ pub fn said(look: &Look, text: SharedString, wrong: bool) -> AnyElement {
 }
 
 const WIDTH: f32 = 480.;
+/// How long the end of the program waits for a server.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// What the window does on this computer. It moves with the rest below.
+fn general(look: &'static Look, cx: &App) -> impl IntoElement + use<> {
+    let choices = settings::choices(cx);
+    let turn = move |on: &bool, _: &mut Window, cx: &mut App| {
+        let quit_on_close = *on;
+        settings::choose(
+            Choices {
+                quit_on_close,
+                ..choices
+            },
+            cx,
+        );
+    };
+    let label = say(words::DESKTOP_SETTINGS_QUIT_ON_CLOSE, cx);
+    card(look)
+        .child(heading(words::SETTINGS_GENERAL, 2, cx))
+        .child(switch(
+            look,
+            "quit-on-close",
+            label,
+            choices.quit_on_close,
+            turn,
+        ))
+        .child(quiet(
+            look,
+            say(words::DESKTOP_SETTINGS_QUIT_ON_CLOSE_HINT, cx),
+        ))
+}
 
 /// The language and theme. They move to the settings when there are some.
 fn appearance(look: &'static Look, cx: &App) -> impl IntoElement + use<> {

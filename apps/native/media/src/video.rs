@@ -196,6 +196,7 @@ pub struct Shown {
 /// Decodes until dropped, keeping only the newest picture.
 pub struct Watching {
     latest: Arc<Mutex<Option<Shown>>>,
+    shown: Arc<AtomicBool>,
     pub received: Arc<AtomicU64>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -206,11 +207,15 @@ impl Watching {
     pub fn start(track: RtcVideoTrack, on_picture: impl Fn() + Send + 'static) -> Self {
         let latest = Arc::new(Mutex::new(None));
         let received = Arc::new(AtomicU64::new(0));
+        let shown = Arc::new(AtomicBool::new(true));
         let mut stream = NativeVideoStream::new(track);
         let task = tokio::spawn({
-            let (latest, received) = (latest.clone(), received.clone());
+            let (latest, received, shown) = (latest.clone(), received.clone(), shown.clone());
             async move {
                 while let Some(frame) = stream.next().await {
+                    if !shown.load(Ordering::Acquire) {
+                        continue;
+                    }
                     let (width, height) = (frame.buffer.width(), frame.buffer.height());
                     let mut pixels = vec![0; (width * height * 4) as usize];
                     frame.buffer.to_argb(
@@ -232,9 +237,16 @@ impl Watching {
         });
         Self {
             latest,
+            shown,
             received,
             task,
         }
+    }
+
+    /// While nobody can see it, a picture is only decoded, which the next one needs. The
+    /// one after that is there within half a second, also from a window that stands still.
+    pub fn show(&self, shown: bool) {
+        self.shown.store(shown, Ordering::Release);
     }
 
     pub fn take(&self) -> Option<Shown> {
@@ -306,5 +318,32 @@ mod tests {
             "{:?}",
             &back[..4]
         );
+    }
+
+    /// Decoding goes on, so that the next picture can be shown when the window is back.
+    #[tokio::test]
+    async fn pictures_are_made_ready_only_while_somebody_can_see_them() {
+        let size = VideoResolution {
+            width: 64,
+            height: 64,
+        };
+        let source = NativeVideoSource::new(size, false);
+        let factory = PeerConnectionFactory::default();
+        let watching = Watching::start(factory.create_video_track("test", source.clone()), || {});
+        let frame = VideoFrame::new(VideoRotation::VideoRotation0, I420Buffer::new(64, 64));
+        let send = async |times| {
+            for _ in 0..times {
+                source.capture_frame(&frame);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            watching.received.load(Ordering::Relaxed)
+        };
+        let seen = send(5).await;
+        assert!(seen > 0 && watching.take().is_some());
+        watching.show(false);
+        let hidden = send(1).await;
+        assert_eq!(send(5).await, hidden);
+        watching.show(true);
+        assert!(send(5).await > hidden);
     }
 }

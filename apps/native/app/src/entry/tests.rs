@@ -1,15 +1,24 @@
 //! The whole window against a mock server: what a member sees and presses.
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
-use gpui::{Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    App, Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, Window, px,
+    size,
+};
 use serde_json::{Value, json};
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, sync::mpsc};
 use voxly_client::installations::Installations;
 use voxly_media::audio::Devices;
+use voxly_platform::{links::Links, tray::Labels};
 
 use crate::{
     app::{Start, Voxly},
+    desk::{Arrival, Desk},
     listen_to_keys, settings,
     web::words,
     words::Language,
@@ -26,11 +35,56 @@ const SELECT_ALL: &str = if cfg!(target_os = "macos") {
     "ctrl-a"
 };
 
+/// Notes what the window asks of the computer around it.
+#[derive(Default)]
+pub struct Around {
+    /// Whether there is an icon beside the clock.
+    pub icon: Cell<bool>,
+    pub hidden: Cell<bool>,
+    pub shown: Cell<usize>,
+    pub moved: Cell<usize>,
+    pub quit: Cell<usize>,
+    pub labels: RefCell<Option<Labels>>,
+}
+
+impl Desk for Around {
+    fn keeps_hidden(&self) -> bool {
+        self.icon.get()
+    }
+
+    fn label(&self, labels: Labels) {
+        self.labels.replace(Some(labels));
+    }
+
+    fn hide(&self, _: &mut Window, _: &mut App) {
+        self.hidden.set(true);
+    }
+
+    fn show(&self, _: &mut Window, _: &mut App) {
+        self.hidden.set(false);
+        self.shown.update(|times| times + 1);
+    }
+
+    fn bring_into_reach(&self, _: &mut Window, _: &mut App) {
+        self.moved.update(|times| times + 1);
+    }
+
+    fn quit(&self, _: &mut App) {
+        self.quit.update(|times| times + 1);
+    }
+
+    fn end(&self) {}
+}
+
 /// A computer, with what is saved on it from one start of the program to the next.
 pub struct Computer {
-    runtime: Runtime,
+    pub runtime: Runtime,
     pub folder: Folder,
     pub server: Server,
+    pub around: Rc<Around>,
+    pub links: Links,
+    /// To the program that was started last.
+    arrivals: RefCell<Option<mpsc::UnboundedSender<Arrival>>>,
 }
 
 impl Computer {
@@ -41,7 +95,17 @@ impl Computer {
             runtime,
             folder: Folder::new(),
             server,
+            around: Rc::default(),
+            links: Links::nowhere(),
+            arrivals: RefCell::default(),
         }
+    }
+
+    /// Something reaches the program from outside its window.
+    pub fn arrives(&self, what: Arrival, cx: &mut VisualTestContext) {
+        let arrivals = self.arrivals.borrow();
+        arrivals.as_ref().unwrap().send(what).unwrap();
+        cx.run_until_parked();
     }
 
     pub fn saved(&self) -> Installations {
@@ -72,12 +136,18 @@ impl Computer {
             cx.set_reduce_motion(true);
             listen_to_keys(cx);
         });
+        let (tell, arrivals) = mpsc::unbounded_channel();
+        self.arrivals.replace(Some(tell));
         let start = Start {
             address: None,
             link,
             keep: self.folder.keep(),
             saved: self.saved(),
             places: Some(self.folder.file("places.json")),
+            placement: Some(self.folder.file("window.json")),
+            links: self.links.clone(),
+            desk: self.around.clone(),
+            arrivals,
         };
         let runtime = self.runtime.handle().clone();
         let (voxly, cx) = cx.add_window_view(|window, cx| {
@@ -97,7 +167,7 @@ impl Computer {
         press(cx, "Connect");
     }
 
-    fn link(&self) -> String {
+    pub fn link(&self) -> String {
         let origin = self.server.address.replace(':', "%3A").replace('/', "%2F");
         format!("voxly://open?origin={origin}&launch=12345678-1234-1234-1234-123456789abc")
     }
@@ -133,6 +203,18 @@ pub fn wait_for(cx: &mut VisualTestContext, text: &str) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("“{text}” never came: {:#?}", nodes(cx));
+}
+
+/// What happens beside the window, where nothing shows it.
+#[track_caller]
+pub fn wait_until(done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it never happened");
 }
 
 pub fn focused(cx: &mut VisualTestContext) -> String {
@@ -465,6 +547,8 @@ fn a_link_to_an_unknown_address_is_asked_about_first(cx: &mut TestAppContext) {
     }
     let (_, cx) = computer.open(Some(computer.link()), cx);
     press(cx, "Open");
+    wait_for(cx, LET_IN);
+    press(cx, "Sign in");
     wait_for(cx, SIGNED_IN);
     assert_eq!(computer.saved().to_open(), Some(&computer.server.at()));
 
@@ -474,6 +558,75 @@ fn a_link_to_an_unknown_address_is_asked_about_first(cx: &mut TestAppContext) {
     let (_, cx) = computer.open(Some(computer.link()), cx);
     wait_for(cx, SIGNED_IN);
     assert_eq!(computer.server.times_asked(route), claims);
+}
+
+/// Asked before a link that the member did not start signs them in.
+pub const LET_IN: &str = "Sign in as Deniz?";
+pub const LOGOUT: &str = "POST /api/logout";
+
+#[gpui::test]
+fn a_link_that_starts_the_program_signs_nobody_in_unasked(cx: &mut TestAppContext) {
+    let computer = Computer::new();
+    let address = computer.server.at();
+    computer.saved().remember(&address, "One").unwrap();
+    let (_, cx) = computer.open(Some(computer.link()), cx);
+    wait_for(cx, LET_IN);
+    assert!(shows(cx, &address.origin()));
+    assert_eq!(focused(cx), "Cancel");
+    assert_eq!(computer.sessions(), 0);
+    assert_eq!(computer.saved().to_open(), None);
+
+    key(cx, "enter");
+    assert!(shows(cx, "Link code") && !shows(cx, LET_IN));
+    wait_until(|| computer.server.times_asked(LOGOUT) == 1);
+    assert_eq!(computer.sessions(), 0);
+    assert_eq!(computer.saved().to_open(), None);
+
+    // The member's own sign-in there works as ever, and asks nothing.
+    sign_in_with_code(cx);
+    wait_for(cx, SIGNED_IN);
+    assert_eq!(computer.sessions(), 1);
+    assert_eq!(computer.saved().to_open(), Some(&address));
+    assert_eq!(computer.server.times_asked(LOGOUT), 1);
+}
+
+#[gpui::test]
+fn a_link_the_member_agrees_to_signs_them_in_for_good(cx: &mut TestAppContext) {
+    let computer = Computer::new();
+    let address = computer.server.at();
+    computer.saved().remember(&address, "One").unwrap();
+    {
+        let (_, cx) = computer.open(Some(computer.link()), cx);
+        wait_for(cx, LET_IN);
+        press(cx, "Sign in");
+        wait_for(cx, SIGNED_IN);
+        assert!(!shows(cx, "cannot store your sign-in"));
+    }
+    assert_eq!(computer.sessions(), 1);
+    assert_eq!(computer.saved().to_open(), Some(&address));
+    assert_eq!(computer.server.times_asked(LOGOUT), 0);
+    let (_, cx) = computer.open(None, cx);
+    wait_for(cx, SIGNED_IN);
+}
+
+#[gpui::test]
+fn without_the_server_a_refused_sign_in_still_leaves_nothing_here(cx: &mut TestAppContext) {
+    let computer = Computer::new();
+    for _ in 0..10 {
+        let away = Instead::Say(http(503, "", &json!({})));
+        computer.server.instead(LOGOUT, away);
+    }
+    let (_, cx) = computer.open(Some(computer.link()), cx);
+    press(cx, "Open");
+    wait_for(cx, LET_IN);
+    press(cx, "Cancel");
+    assert!(shows(cx, "Link code"));
+    wait_until(|| computer.server.times_asked(LOGOUT) > 0);
+    assert_eq!(computer.sessions(), 0);
+    assert!(computer.saved().list().is_empty());
+
+    let (_, cx) = computer.open(None, cx);
+    assert!(shows(cx, "Installation address") && !shows(cx, SIGNED_IN));
 }
 
 #[gpui::test]
@@ -600,10 +753,8 @@ fn a_computer_that_cannot_protect_a_session_says_that_it_was_not_saved(cx: &mut 
         });
         let start = Start {
             address: Some(computer.server.address.clone()),
-            link: None,
-            keep: voxly_client::keep::Keep::nowhere(),
-            saved: Installations::default(),
-            places: None,
+            // As for a script: it can keep nothing.
+            ..Start::new(true)
         };
         let runtime = computer.runtime.handle().clone();
         let (voxly, cx) = cx.add_window_view(|window, cx| {

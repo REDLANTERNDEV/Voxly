@@ -28,7 +28,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "@playwright/test";
 import { io } from "socket.io-client";
 import { roleColors } from "@voxly/shared";
-import { freePort, healthy, root, serve, wait } from "./server.mjs";
+import { freePort, healthy, root, serve, someone, wait } from "./server.mjs";
 
 const pictures = process.argv[2] && resolve(process.argv[2]);
 const folder = await mkdtemp(join(tmpdir(), "voxly-native-rail-"));
@@ -39,6 +39,7 @@ const base = `http://127.0.0.1:${front}`;
 
 /** Marks what this script asks itself, so that the rest is Voxly Preview. */
 const own = { "x-lab": "1" };
+const member = () => someone(base, own);
 const isNative = ({ headers }) => !headers["x-lab"] && !headers["user-agent"]?.includes("Mozilla");
 const sockets = new Set();
 let held;
@@ -82,26 +83,6 @@ async function start() {
 async function stop() {
   server.kill();
   await once(server, "exit");
-}
-
-/** Someone who uses a browser. */
-function member() {
-  const cookies = new Map();
-  const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
-  const call = async (method, path, body) => {
-    const answer = await fetch(`${base}${path}`, {
-      method,
-      headers: { ...own, origin: base, cookie: cookie(), ...(body ? { "content-type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {})
-    });
-    assert.ok(answer.ok, `${method} ${path}: HTTP ${answer.status}`);
-    for (const line of answer.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
-      cookies.set(name, value);
-    }
-    return answer.status === 204 ? undefined : answer.json();
-  };
-  return { call, cookie, cookies };
 }
 
 /** In voice without sound: the server only knows what a member says of themselves. */

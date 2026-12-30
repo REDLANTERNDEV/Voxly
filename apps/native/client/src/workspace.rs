@@ -293,6 +293,11 @@ impl Workspace {
         self.known.joined()
     }
 
+    /// The server has been asked to let them in, and has not answered.
+    pub fn is_entering(&self) -> bool {
+        self.entering.is_some()
+    }
+
     pub fn activity(&self, server: &str) -> Option<Activity> {
         let rooms = &self.known.channels(server)?.rooms;
         if rooms.iter().any(|room| self.joined() == Some(&room.id)) {

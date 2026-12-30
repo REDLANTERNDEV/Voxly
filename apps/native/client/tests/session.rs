@@ -9,7 +9,7 @@ use support::{Folder, Instead, Server, http};
 use tokio::sync::oneshot;
 use voxly_client::{
     keep::Keep,
-    session::{Opened, Session, Standing, Why},
+    session::{Opened, Session, Standing, Unasked, Why},
     trouble::Trouble,
 };
 
@@ -475,6 +475,16 @@ async fn a_link_code_a_browser_sign_in_and_what_can_go_wrong_with_them() {
     );
     let error = session.claim(&link).await.err().unwrap();
     assert_eq!(Trouble::of(&error), Trouble::OpenLinkUsed);
+
+    // Both kinds of link look alike, and only the server knows which one it is.
+    server.expect_an_invite(launch);
+    let refusal = http(404, "", &json!({ "error": "authorization_invalid" }));
+    server.instead(
+        "POST /api/devices/desktop-authorizations",
+        Instead::Say(refusal),
+    );
+    let error = session.claim(&link).await.err().unwrap();
+    assert_eq!(Trouble::of(&error), Trouble::OpenLinkInvite);
     let elsewhere = link.replace("127.0.0.1", "localhost");
     let error = session.claim(&elsewhere).await.err().unwrap();
     assert_eq!(Trouble::of(&error), Trouble::OpenLinkElsewhere);
@@ -488,6 +498,63 @@ async fn a_link_code_a_browser_sign_in_and_what_can_go_wrong_with_them() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("nobody told the browser");
+}
+
+const LOGOUT: &str = "POST /api/logout";
+
+/// Signed in on the server, and not agreed to here.
+async fn unasked(server: &Server, folder: &Folder) -> Unasked {
+    let unasked = Session::fresh(server.at(), folder.keep())
+        .unwrap()
+        .unasked();
+    let claim = unasked.session().claim("ABCD-EFGH").await.unwrap();
+    unasked.session().collect(claim).await.unwrap();
+    unasked
+}
+
+#[tokio::test]
+async fn a_session_is_on_the_disk_only_once_the_member_agreed() {
+    let (server, folder) = (Server::start().await, Folder::new());
+    let waiting = unasked(&server, &folder).await;
+    assert!(folder.files().is_empty());
+    let session = waiting.accept();
+    assert!(session.is_kept());
+    assert_eq!(folder.files().len(), 1);
+    assert_eq!(server.times_asked(LOGOUT), 0);
+    assert!(matches!(session.standing().await, Standing::SignedIn(_)));
+    let opened = Session::open(server.at(), folder.keep()).await.unwrap();
+    assert!(matches!(opened, Opened::SignedIn(..)));
+}
+
+#[tokio::test]
+async fn a_session_the_member_did_not_want_ends_on_the_server_and_leaves_nothing() {
+    let (server, folder) = (Server::start().await, Folder::new());
+    unasked(&server, &folder).await.refuse().await;
+    assert_eq!(server.times_asked(LOGOUT), 1);
+    assert!(folder.files().is_empty());
+
+    // However it was let go of.
+    drop(unasked(&server, &folder).await);
+    for _ in 0..100 {
+        if server.times_asked(LOGOUT) == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(server.times_asked(LOGOUT), 2);
+    assert!(folder.files().is_empty());
+
+    // Nobody signed in, so there is nothing to end.
+    let session = Session::fresh(server.at(), folder.keep()).unwrap();
+    session.unasked().refuse().await;
+    assert_eq!(server.times_asked(LOGOUT), 2);
+
+    // A server that is away for a moment is asked again.
+    let away = Instead::Say(http(503, "", &json!({})));
+    server.instead(LOGOUT, away);
+    unasked(&server, &folder).await.refuse().await;
+    assert_eq!(server.times_asked(LOGOUT), 4);
+    assert!(folder.files().is_empty());
 }
 
 #[tokio::test]

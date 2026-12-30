@@ -23,6 +23,8 @@ pub enum Trouble {
     OpenLinkElsewhere,
     /// The sign-in the browser started has ended or was already used.
     OpenLinkUsed,
+    /// It carries an Invite and starts no sign-in.
+    OpenLinkInvite,
     BrowserUnsupported,
     BrowserTaken,
     BrowserLate,
@@ -56,6 +58,11 @@ impl Trouble {
             None => Self::Other,
         }
     }
+
+    /// Whether the same question may get an answer a little later.
+    pub fn may_pass(self) -> bool {
+        matches!(self, Self::Unreachable | Self::TooOften)
+    }
 }
 
 /// For the log and the headless client.
@@ -76,6 +83,7 @@ impl std::fmt::Display for Trouble {
             Self::OpenLinkInvalid => "That link is not valid",
             Self::OpenLinkElsewhere => "That link is for another Voxly address",
             Self::OpenLinkUsed => "That link has expired or was already used",
+            Self::OpenLinkInvite => "That link carries an Invite",
             Self::BrowserUnsupported => return links::Failure::Unsupported.fmt(formatter),
             Self::BrowserTaken => return links::Failure::Taken.fmt(formatter),
             Self::BrowserLate => return links::Failure::Late.fmt(formatter),

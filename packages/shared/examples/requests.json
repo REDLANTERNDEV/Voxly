@@ -474,5 +474,8 @@
         "ok": true
       }
     ]
+  },
+  "GET /api/invite-launches/:id": {
+    "answer": [{ "status": "waiting" }, { "status": "opened" }, { "status": "joined" }]
   }
 }

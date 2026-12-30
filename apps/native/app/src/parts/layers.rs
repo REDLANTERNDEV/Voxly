@@ -241,6 +241,11 @@ pub fn is_open(key: &ElementId, window: &mut Window, cx: &mut App) -> bool {
     of(window, cx).read(cx).open.iter().any(|it| it.key == *key)
 }
 
+pub fn is_topmost(key: &ElementId, window: &mut Window, cx: &mut App) -> bool {
+    let layers = of(window, cx).read(cx);
+    layers.open.last().is_some_and(|it| it.key == *key)
+}
+
 /// Whether the focus came by Tab, and not by a press or from a layer that gave it back.
 pub fn tabbed(window: &mut Window, cx: &mut App) -> bool {
     window.last_input_was_keyboard() && of(window, cx).read(cx).tabbed
@@ -266,6 +271,17 @@ pub fn close(key: &ElementId, window: &mut Window, cx: &mut App) {
     if let Some(index) = open.iter().position(|it| it.key == *key) {
         close_from(index, window, cx);
     }
+}
+
+/// Closes a layer and leaves open what lies over it, for one that goes by itself.
+pub fn close_beneath(key: &ElementId, window: &mut Window, cx: &mut App) {
+    if is_topmost(key, window, cx) {
+        return close(key, window, cx);
+    }
+    of(window, cx).update(cx, |layers, cx| {
+        layers.open.retain(|it| it.key != *key);
+        cx.notify();
+    });
 }
 
 fn close_from(index: usize, window: &mut Window, cx: &mut App) {

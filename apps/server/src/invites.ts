@@ -27,7 +27,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { InvitePreview } from "@voxly/shared";
+import type { InviteLaunchState, InvitePreview } from "@voxly/shared";
 import { z } from "zod";
 import { audit } from "./audit.js";
 import {
@@ -394,7 +394,9 @@ export function registerInviteRoutes(context: RouteContext) {
       [launchId, new Date().toISOString()]
     );
     if (!launch) return reply.code(404).send({ error: "invite_launch_invalid" });
-    return { status: launch.joined_at ? "joined" : launch.opened_at ? "opened" : "waiting" };
+    return {
+      status: launch.joined_at ? "joined" : launch.opened_at ? "opened" : "waiting"
+    } satisfies InviteLaunchState;
   });
 
   fastify.post("/api/servers/:serverId/invites", { config: authenticatedWriteLimit }, async (request, reply) => {

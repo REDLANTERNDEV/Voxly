@@ -38,6 +38,7 @@ import type {
   DeviceLinkClaim,
   DeviceSignInOutcome,
   DeviceSummary,
+  InviteLaunchState,
   InvitePreview,
   ServerRoomLayout,
   ServerWelcomeSettings,
@@ -445,7 +446,7 @@ export async function createInviteLaunch(inviteToken: string) {
 
 /** Whether the desktop app picked a hand-off up; an unknown or spent id is a 404. */
 export async function fetchInviteLaunch(launchId: string) {
-  return apiGet<{ status: "waiting" | "opened" | "joined" }>(`/api/invite-launches/${encodeURIComponent(launchId)}`);
+  return apiGet<InviteLaunchState>(`/api/invite-launches/${encodeURIComponent(launchId)}`);
 }
 
 export function claimAccessLink(token: string) {

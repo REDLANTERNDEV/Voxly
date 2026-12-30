@@ -55,6 +55,8 @@ impl Theme {
 pub struct Choices {
     pub language: Option<Language>,
     pub theme: Theme,
+    /// Instead of hiding the window, where there is an icon to bring it back with.
+    pub quit_on_close: bool,
 }
 
 impl Choices {
@@ -68,6 +70,7 @@ impl Choices {
                 .into_iter()
                 .find(|known| language == Some(known.code())),
             theme: theme.and_then(Theme::of).unwrap_or_default(),
+            quit_on_close: saved.get("quit-on-close") == Some(&Value::Bool(true)),
         }
     }
 
@@ -78,6 +81,7 @@ impl Choices {
         }
         saved["language"] = self.language.map(Language::code).into();
         saved["theme"] = self.theme.code().into();
+        saved["quit-on-close"] = self.quit_on_close.into();
     }
 }
 
@@ -127,6 +131,7 @@ pub fn choose_by_code(code: &str, cx: &mut App) {
     let choices = Choices {
         language: language.or(now.language),
         theme: Theme::of(code).unwrap_or(now.theme),
+        ..now
     };
     choose(choices, cx);
 }
@@ -190,6 +195,13 @@ pub fn follow(window: &mut Window, cx: &mut App) {
             // Windows has just put its own colours back.
             dress(window, cx);
         })
+        .detach();
+}
+
+/// Calls `changed` whenever the member chooses something else.
+pub fn observe(window: &mut Window, cx: &mut App, changed: impl Fn(&mut App) + 'static) {
+    window
+        .observe_global::<Settings>(cx, move |_, cx| changed(cx))
         .detach();
 }
 
@@ -272,6 +284,7 @@ mod tests {
             json!([1]),
             json!({ "theme": "sepia", "language": "de" }),
             json!({ "theme": 1, "language": null }),
+            json!({ "quit-on-close": "yes" }),
         ] {
             assert_eq!(Choices::read(&saved), Choices::default(), "{saved}");
         }
@@ -290,6 +303,7 @@ mod tests {
                 Choices {
                     language: Some(Language::English),
                     theme: Theme::Dark,
+                    quit_on_close: true,
                 },
                 cx,
             );
@@ -299,6 +313,7 @@ mod tests {
             start(Some(file.clone()), Some("tr-TR"), cx);
             assert_eq!(say(COMMON_CANCEL, cx), COMMON_CANCEL.en);
             assert_eq!(look(cx).bg, DARK.bg);
+            assert!(choices(cx).quit_on_close);
             choose(Choices::default(), cx);
             assert_eq!(say(COMMON_CANCEL, cx), COMMON_CANCEL.tr);
             assert_eq!(look(cx).bg, LIGHT.bg);

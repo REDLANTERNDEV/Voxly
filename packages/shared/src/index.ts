@@ -2526,6 +2526,11 @@ export interface DeviceLinkClaim {
   confirmation: string;
 }
 
+/** How far the app is with an Invite that a browser handed to it. */
+export interface InviteLaunchState {
+  status: "waiting" | "opened" | "joined";
+}
+
 /** A sign-in that waits for approval in the member's browser (ADR-0027). */
 export interface DesktopAuthorization {
   id: string;
@@ -2562,4 +2567,6 @@ export interface DesktopRequests {
   "POST /api/devices/desktop-authorizations": { body: { launchId: string }; answer: DesktopAuthorization };
   "POST /api/devices/desktop-authorizations/:id/collect": { body: { secret: string }; answer: DeviceSignInOutcome };
   "POST /api/devices/desktop-authorizations/:id/cancel": { body: { secret: string }; answer: { ok: boolean } };
+  /** Tells an Invite's hand-off from a sign-in, whose ids look alike in a `voxly:` link (ADR-0036). */
+  "GET /api/invite-launches/:id": { answer: InviteLaunchState };
 }

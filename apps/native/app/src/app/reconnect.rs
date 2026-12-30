@@ -38,7 +38,8 @@ impl Voxly {
         let blocked = self.open.is_some() && self.workspace.connection().blocked;
         let key = KEY.into();
         if !blocked || self.looking_around {
-            layers::close(&key, window, cx);
+            // A question that was asked over it still waits for its answer.
+            layers::close_beneath(&key, window, cx);
         } else if !layers::is_open(&key, window, cx) {
             let voxly = cx.weak_entity();
             let view = cx.new(|cx| {
