@@ -137,6 +137,12 @@ pub struct Look {
     pub presence_offline: Colour,
     pub presence_invisible: Colour,
     pub presence_invisible_ring: Colour,
+    pub bot_tag: Colour,
+    pub bot_tag_border: Colour,
+    pub bot_tag_text: Colour,
+    pub account_row_hover: Colour,
+    pub nickname_changed: Colour,
+    pub profile_backdrop: Colour,
     pub role_label_border: Colour,
     pub role_dot_plain: Colour,
     pub member_row_hover: Colour,
@@ -183,6 +189,7 @@ pub struct Look {
     pub shadow: Shadow,
     pub menu_shadow: Shadow,
     pub dialog_shadow: Shadow,
+    pub profile_shadow: Shadow,
     pub unsaved_shadow: Shadow,
 }
 
@@ -319,6 +326,12 @@ pub const LIGHT: Look = Look {
     presence_offline: Colour(0x626c77ff),
     presence_invisible: Colour(0xffffffff),
     presence_invisible_ring: Colour(0x626c77ff),
+    bot_tag: Colour(0xe1e5e9ff),
+    bot_tag_border: Colour(0x2b303673),
+    bot_tag_text: Colour(0x111317ff),
+    account_row_hover: Colour(0x11131712),
+    nickname_changed: Colour(0x7e848bff),
+    profile_backdrop: Colour(0x00000099),
     role_label_border: Colour(0xcbd2d9ff),
     role_dot_plain: Colour(0x626c77ff),
     member_row_hover: Colour(0xf2f4f6ff),
@@ -364,6 +377,7 @@ pub const LIGHT: Look = Look {
     shadow: Shadow { x: 0.0, y: 24.0, blur: 72.0, colour: Colour(0x11131724) },
     menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
     dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    profile_shadow: Shadow { x: 0.0, y: 24.0, blur: 80.0, colour: Colour(0x0000004d) },
     unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
@@ -500,6 +514,12 @@ pub const DARK: Look = Look {
     presence_offline: Colour(0x98a6b5ff),
     presence_invisible: Colour(0x12161bff),
     presence_invisible_ring: Colour(0x98a6b5ff),
+    bot_tag: Colour(0x29313aff),
+    bot_tag_border: Colour(0xe1e8ef73),
+    bot_tag_text: Colour(0xf2f4f7ff),
+    account_row_hover: Colour(0xf2f4f712),
+    nickname_changed: Colour(0x7a838cff),
+    profile_backdrop: Colour(0x00000099),
     role_label_border: Colour(0x2f3944ff),
     role_dot_plain: Colour(0x98a6b5ff),
     member_row_hover: Colour(0x171c22ff),
@@ -545,6 +565,7 @@ pub const DARK: Look = Look {
     shadow: Shadow { x: 0.0, y: 26.0, blur: 80.0, colour: Colour(0x00000075) },
     menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
     dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    profile_shadow: Shadow { x: 0.0, y: 24.0, blur: 80.0, colour: Colour(0x0000004d) },
     unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
@@ -681,6 +702,12 @@ pub const SCENE: Look = Look {
     presence_offline: Colour(0xa3afbcff),
     presence_invisible: Colour(0x12161bff),
     presence_invisible_ring: Colour(0xa3afbcff),
+    bot_tag: Colour(0x29313aff),
+    bot_tag_border: Colour(0xe1e8ef73),
+    bot_tag_text: Colour(0xf2f4f7ff),
+    account_row_hover: Colour(0xf2f4f712),
+    nickname_changed: Colour(0x7d838bff),
+    profile_backdrop: Colour(0x00000099),
     role_label_border: Colour(0x343a42ff),
     role_dot_plain: Colour(0xa3afbcff),
     member_row_hover: Colour(0x171c22ff),
@@ -726,6 +753,7 @@ pub const SCENE: Look = Look {
     shadow: Shadow { x: 0.0, y: 26.0, blur: 80.0, colour: Colour(0x00000075) },
     menu_shadow: Shadow { x: 0.0, y: 20.0, blur: 56.0, colour: Colour(0x0000005c) },
     dialog_shadow: Shadow { x: 0.0, y: 16.0, blur: 48.0, colour: Colour(0x00000033) },
+    profile_shadow: Shadow { x: 0.0, y: 24.0, blur: 80.0, colour: Colour(0x0000004d) },
     unsaved_shadow: Shadow { x: 0.0, y: 8.0, blur: 24.0, colour: Colour(0x00000038) },
 };
 
@@ -745,6 +773,9 @@ pub const ROLE_COLOURS: [(&str, Colour); 10] = [
 
 /// What a letter avatar is filled with.
 pub const AVATARS: [Colour; 9] = [Colour(0xb23434ff), Colour(0xb25415ff), Colour(0x8a6908ff), Colour(0x27824bff), Colour(0x107a71ff), Colour(0x2368aeff), Colour(0x4853b8ff), Colour(0x7443a5ff), Colour(0xa53475ff)];
+
+/// The same before an avatar darkens it, for the banner behind one.
+pub const BANNERS: [Colour; 9] = [Colour(0xd93f3fff), Colour(0xd9661aff), Colour(0xa8800aff), Colour(0x2f9e5bff), Colour(0x14958aff), Colour(0x2b7fd4ff), Colour(0x5865e0ff), Colour(0x8e52c9ff), Colour(0xc9408fff)];
 
 /// Which of `AVATARS` the web client gives an Account.
 #[cfg(test)]

@@ -9,16 +9,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use tokio::sync::{mpsc, oneshot};
 use voxly_contract::{
     Answer, Refusal,
     events::{
         self, JoinVoice, LeaveVoice, RtcSignalSent, SendRtcSignal, ServerEvent, SetMediaState,
-        SetVisualSubscriptions, VoiceSetMedia, VoiceSetVisualSubscriptions,
+        SetPresenceChoice, SetPresenceStatus, SetVisualSubscriptions, VoiceSetMedia,
+        VoiceSetVisualSubscriptions,
     },
-    people::{AccountDeletedReason, PublicUser},
-    requests::{GetRtcConfig, RtcIceServer},
+    people::{
+        AccountDeletedReason, MemberProfile, PresenceChoiceRequest, PresenceChoiceState,
+        PresenceStatus, PublicUser,
+    },
+    requests::{
+        ChangeNickname, GetMemberProfile, GetRtcConfig, GetServers, NicknameChange, RtcIceServer,
+    },
     rooms::JoinedServer,
     signal::{MediaKind, PeerSignal, should_initiate_peer_connection},
     version::Outdated,
@@ -40,13 +46,18 @@ use voxly_media::{
     stats::{PeerStats, summarize},
     video::{Share, Watching},
 };
-use voxly_platform::capture::Source;
+use voxly_platform::{
+    activity::{self, Activity, Watch},
+    capture::Source,
+};
 
 use crate::{
     health,
+    idle::{self, Idle},
     known::Channels,
     lists::Lists,
     realtime::{Realtime, RealtimeEvent},
+    roster::Roster,
     session::{self, Session, Standing, Why},
 };
 
@@ -75,7 +86,36 @@ pub enum ClientCommand {
     /// Asks for a Server's channels again, unless the list has only just arrived.
     Refresh(String),
     SignOut,
+    /// What this window sees of the member. The rest of the computer is looked at here.
+    Activity(Activity),
+    /// The server answers with the Status and until when.
+    SetStatus(PresenceChoiceRequest),
+    /// What a Profile card says of somebody in a Server.
+    AskProfile {
+        server: String,
+        user: String,
+        answer: oneshot::Sender<Profiled>,
+    },
+    /// The Servers as they are now, for whoever edits something in each. `None` if they did
+    /// not arrive.
+    AskServers(oneshot::Sender<Option<Vec<JoinedServer>>>),
+    /// The member's own nickname in one Server. Without one, the account nickname shows
+    /// there. The answer says whether it was saved; the new name comes as news.
+    SetNickname {
+        server: String,
+        nickname: Option<String>,
+        answer: oneshot::Sender<bool>,
+    },
     Stats(oneshot::Sender<Vec<PeerStats>>),
+}
+
+/// The answer to `AskProfile`.
+pub enum Profiled {
+    Here(MemberProfile),
+    /// They are no longer in that Server.
+    Former,
+    /// It can be asked again.
+    Failed,
 }
 
 /// How a call ended that the member did not leave.
@@ -94,6 +134,13 @@ pub enum ClientEvent {
         server: String,
         channels: Channels,
     },
+    /// Who is in one Server, whatever about them changed.
+    Roster {
+        server: String,
+        roster: Roster,
+    },
+    /// The Status the member picked, here or on another Device.
+    Status(PresenceChoiceState),
     /// Every list has arrived since the last connect.
     Listed,
     /// The channels of that Server did not arrive, or the Servers themselves. They are
@@ -141,6 +188,8 @@ pub enum ClientEvent {
     SignedOut(Why),
     /// The server could not be asked, so the member is still signed in.
     SignOutFailed,
+    /// The Status the member picked did not get through, so it is as it was.
+    StatusFailed,
     Problem(String),
 }
 
@@ -192,6 +241,9 @@ pub struct Client {
     standings: mpsc::UnboundedSender<Standing>,
     asking: bool,
     signed_out: Option<Why>,
+    idle: Idle,
+    watch: Watch,
+    connected: bool,
 }
 
 impl Client {
@@ -227,6 +279,9 @@ impl Client {
             standings,
             asking: false,
             signed_out: None,
+            idle: Idle::new(Instant::now(), Watch::is_machine_wide()),
+            watch: Watch::default(),
+            connected: false,
         };
         tokio::spawn(client.run(queue, messages, reported, answers));
         (commands, incoming)
@@ -241,6 +296,8 @@ impl Client {
     ) {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut look = tokio::time::interval(activity::LOOK_EVERY);
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let lists_at = self.lists.wake();
             let result = tokio::select! {
@@ -268,7 +325,16 @@ impl Client {
                     self.lists.woke();
                     Ok(())
                 }
-                // Out of a call nothing but a probe wakes this task at all.
+                _ = look.tick() => {
+                    if let Some(activity) = self.watch.look() {
+                        self.hear_activity(activity);
+                    }
+                    let timeout = idle::timeout(&self.lists.known);
+                    if self.idle.check(Instant::now(), timeout) {
+                        self.idle_turned();
+                    }
+                    Ok(())
+                }
                 _ = tick.tick(), if self.call.is_some() => self.tick().await,
             };
             if let Err(error) = result {
@@ -289,6 +355,25 @@ impl Client {
         }
         // Give the leave a moment to go out before the socket goes with this task.
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    /// One question whose answer goes to whoever asked, so that nothing else waits for it.
+    /// An error is here only for what it says about the session.
+    fn beside<A>(&self, ask: impl FnOnce(Session) -> A)
+    where
+        A: Future<Output = Result<()>> + Send + 'static,
+    {
+        let (session, standings) = (self.session.clone(), self.standings.clone());
+        let asking = ask(session.clone());
+        tokio::spawn(async move {
+            if let Err(error) = asking.await {
+                let text = session.without_address(&format!("{error:#}"));
+                log::info!("a question was not answered: {text}");
+                if session::refused(&error).is_some() {
+                    let _ = standings.send(session.standing().await);
+                }
+            }
+        });
     }
 
     /// Beside everything else: a lost connection has to come back meanwhile.
@@ -384,11 +469,101 @@ impl Client {
                 });
                 Ok(())
             }
+            ClientCommand::Activity(activity) => {
+                self.hear_activity(activity);
+                Ok(())
+            }
+            ClientCommand::SetStatus(status) => {
+                let (realtime, events) = (self.realtime.clone(), self.events.clone());
+                self.beside(async move |_| {
+                    let asked = match realtime.request::<SetPresenceChoice>(&status).await {
+                        Ok(Answer::Yes(kept)) => Ok(kept.state),
+                        Ok(Answer::No(_)) => Err(anyhow!("the Status was refused")),
+                        Err(error) => Err(error),
+                    };
+                    let _ = events.send(match &asked {
+                        Ok(state) => ClientEvent::Status(state.clone()),
+                        Err(_) => ClientEvent::StatusFailed,
+                    });
+                    asked.map(|_| ())
+                });
+                Ok(())
+            }
+            ClientCommand::AskProfile {
+                server,
+                user,
+                answer,
+            } => {
+                self.beside(async move |session| {
+                    let asked = session
+                        .ask_about_member::<GetMemberProfile>(&server, &user, &())
+                        .await;
+                    let (said, asked) = match asked {
+                        Ok(found) => (Profiled::Here(found.profile), Ok(())),
+                        Err(error) if session::is_reason(&error, "member_not_found") => {
+                            (Profiled::Former, Ok(()))
+                        }
+                        Err(error) => (Profiled::Failed, Err(error)),
+                    };
+                    let _ = answer.send(said);
+                    asked
+                });
+                Ok(())
+            }
+            ClientCommand::AskServers(answer) => {
+                self.beside(async move |session| {
+                    let asked = session.ask::<GetServers>(&()).await;
+                    let (servers, asked) = match asked {
+                        Ok(found) => (Some(found.servers), Ok(())),
+                        Err(error) => (None, Err(error)),
+                    };
+                    let _ = answer.send(servers);
+                    asked
+                });
+                Ok(())
+            }
+            ClientCommand::SetNickname {
+                server,
+                nickname,
+                answer,
+            } => {
+                let own = self.own.clone();
+                self.beside(async move |session| {
+                    let change = NicknameChange { nickname };
+                    let asked = session
+                        .ask_about_member::<ChangeNickname>(&server, &own, &change)
+                        .await;
+                    let _ = answer.send(asked.is_ok());
+                    asked.map(|_| ())
+                });
+                Ok(())
+            }
             ClientCommand::Stats(answer) => {
                 let _ = answer.send(self.stats().await);
                 Ok(())
             }
         }
+    }
+
+    fn hear_activity(&mut self, activity: Activity) {
+        if self.idle.hear(activity, Instant::now()) {
+            self.idle_turned();
+        }
+    }
+
+    fn idle_turned(&self) {
+        if self.connected {
+            self.say_whether_idle();
+        }
+    }
+
+    fn say_whether_idle(&self) {
+        self.realtime
+            .emit::<SetPresenceStatus>(&if self.idle.is_idle() {
+                PresenceStatus::Idle
+            } else {
+                PresenceStatus::Online
+            });
     }
 
     async fn join(&mut self, room: String, muted: bool, deafened: bool) -> Result<()> {
@@ -790,9 +965,15 @@ impl Client {
     async fn message(&mut self, message: RealtimeEvent) -> Result<()> {
         match message {
             RealtimeEvent::Connected => {
+                self.connected = true;
+                // The server takes whoever connects for somebody who is there.
+                if self.idle.is_idle() {
+                    self.say_whether_idle();
+                }
                 return self.recover().await;
             }
             RealtimeEvent::Disconnected => {
+                self.connected = false;
                 self.recovery = None;
                 self.away.get_or_insert_default();
                 self.lists.stop();
@@ -816,6 +997,7 @@ impl Client {
         let in_call = |room: &str| self.call.as_ref().is_some_and(|call| call.room == room);
         match event {
             ServerEvent::VoiceSnapshot(snapshot) => self.snapshot(snapshot).await?,
+            ServerEvent::PresenceChoice(status) => self.tell(ClientEvent::Status(status)),
             // The server ends the connection next, and would then only say "refused".
             ServerEvent::AccountDeleted(deleted) => {
                 let why = match deleted.reason {
@@ -974,6 +1156,9 @@ impl Client {
                     ..VoiceMediaChange::default()
                 },
             });
+        }
+        if speaking {
+            self.hear_activity(Activity::Input);
         }
         Ok(())
     }

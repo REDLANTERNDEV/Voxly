@@ -199,6 +199,13 @@ const parts: Record<string, [selector: string, property: string]> = {
   presence_invisible: [".presence-dot.is-invisible", "background"],
   presence_invisible_ring: [".presence-dot.is-invisible", "box-shadow"],
 
+  bot_tag: [".member-role-tag.is-bot", "background"],
+  bot_tag_border: [".member-role-tag.is-bot", "border"],
+  bot_tag_text: [".member-role-tag.is-bot", "color"],
+  account_row_hover: [".account-card-row:hover", "background"],
+  nickname_changed: [".profile-server-row.is-changed", "border-color"],
+  profile_backdrop: [".profile-dialog::backdrop", "background"],
+
   role_label_border: [".role-label", "border"],
   role_dot_plain: [".member-role-dot.is-plain", "box-shadow"],
   member_row_hover: [".member-row:hover", "background"],
@@ -240,6 +247,7 @@ const parts: Record<string, [selector: string, property: string]> = {
 const shadows: Record<string, string> = {
   menu_shadow: ".context-menu",
   dialog_shadow: ".chat-dialog",
+  profile_shadow: ".profile-dialog",
   unsaved_shadow: ".unsaved-bar"
 };
 
@@ -284,6 +292,7 @@ function lookFile(rules: readonly Rule[]) {
     `\n/// The Role palette, as the server names each colour.\npub const ROLE_COLOURS: [(&str, Colour); ${roleColors.length}] = [\n`,
     ...roleColors.map((color) => `    (${rustString(color)}, ${rustColour(parseColor(color))}),\n`),
     `];\n\n/// What a letter avatar is filled with.\npub const AVATARS: [Colour; ${avatarColors.length}] = [${avatarColors.map((color) => rustColour(avatar(color))).join(", ")}];\n`,
+    `\n/// The same before an avatar darkens it, for the banner behind one.\npub const BANNERS: [Colour; ${avatarColors.length}] = [${avatarColors.map((color) => rustColour(parseColor(color))).join(", ")}];\n`,
     "\n/// Which of `AVATARS` the web client gives an Account.\n#[cfg(test)]\npub const AVATAR_CASES: &[(&str, usize)] = &[\n",
     ...avatarIds.map((id) => `    (${rustString(id)}, ${avatarColors.indexOf(avatarColor(id))}),\n`),
     "];\n\n"

@@ -204,6 +204,51 @@ struct World {
     servers: Vec<(String, String, Value)>,
     /// `VoiceSnapshot` by channel.
     voice: BTreeMap<String, Value>,
+    /// Everybody in a Server, and those of them who are online, by Server.
+    people: BTreeMap<String, (Vec<Value>, Vec<Value>)>,
+    /// `RoleSummary[]` by Server.
+    roles: BTreeMap<String, Vec<Value>>,
+    /// `MemberProfile` by Server and person.
+    profiles: BTreeMap<(String, String), Value>,
+    /// The Status this member picked.
+    choice: Option<Value>,
+    /// What the connections of the member said last.
+    measured: Option<Value>,
+}
+
+impl World {
+    /// Without another word, the member is alone there and online.
+    fn people(&self, server: &str) -> (Vec<Value>, Vec<Value>) {
+        let alone = || (vec![me()], vec![me()]);
+        self.people.get(server).cloned().unwrap_or_else(alone)
+    }
+
+    fn roles(&self, server: &str) -> Vec<Value> {
+        let everyone = with(
+            role(server, "everyone", 0),
+            json!({ "name": null, "kind": "everyone" }),
+        );
+        self.roles.get(server).cloned().unwrap_or(vec![everyone])
+    }
+}
+
+/// The member themselves, as others see them.
+pub fn me() -> Value {
+    with(person("u"), json!({ "nickname": "Deniz" }))
+}
+
+/// Somebody with the ID `id`, whose name is `id` in capitals.
+pub fn person(id: &str) -> Value {
+    json!({ "userId": id, "nickname": id.to_uppercase(), "role": "member", "isBot": false })
+}
+
+/// A Role with the ID `id`, whose name is `id` in capitals.
+pub fn role(server: &str, id: &str, position: i64) -> Value {
+    json!({
+        "id": id, "serverId": server, "name": id.to_uppercase(), "color": null,
+        "position": position, "separate": false, "permissions": [], "kind": null,
+        "mentionable": false,
+    })
 }
 
 /// A channel anyone may enter, with the ID `id` and the name `id` in capitals.
@@ -358,6 +403,59 @@ impl Server {
         snapshot
     }
 
+    /// Everybody in a Server, and who of them is online, and tells nobody.
+    pub fn set_people(&self, server: &str, all: &[Value], online: &[Value]) {
+        let people = (all.to_vec(), online.to_vec());
+        self.world.lock().people.insert(server.into(), people);
+    }
+
+    pub fn set_roles(&self, server: &str, roles: &[Value]) {
+        self.world
+            .lock()
+            .roles
+            .insert(server.into(), roles.to_vec());
+    }
+
+    /// What is told of somebody. Without it, they are no longer there.
+    pub fn set_profile(&self, server: &str, user: &str, mutual: &[(&str, &str)]) {
+        let mutual = mutual
+            .iter()
+            .map(|(id, name)| json!({ "id": id, "name": name }));
+        let profile = json!({
+            "userId": user, "accountNickname": format!("account {user}"),
+            "joinedAt": "2026-03-05T12:00:00.000Z", "mutualServers": mutual.collect::<Vec<_>>(),
+        });
+        self.world
+            .lock()
+            .profiles
+            .insert((server.into(), user.into()), profile);
+    }
+
+    /// What was sent with every such event so far.
+    pub fn heard(&self, event: &str) -> Vec<Value> {
+        let heard = self.heard.lock();
+        let heard = heard.iter().filter(|(name, _)| name == event);
+        heard.map(|(_, argument)| argument.clone()).collect()
+    }
+
+    /// What a socket is told as it opens: the picked Status, and who is online where.
+    fn greeting(&self) -> Vec<String> {
+        let world = self.world.lock();
+        let online = json!({ "status": "online", "until": null });
+        let choice = world.choice.clone().unwrap_or(online);
+        let snapshots = world.servers.iter().map(|(id, ..)| {
+            let users = world.people(id).1;
+            json!([
+                "presence:serverSnapshot",
+                { "serverId": id, "users": users }
+            ])
+        });
+        let all = [json!(["presence:choice", choice])]
+            .into_iter()
+            .chain(snapshots);
+        all.map(|event| format!("42{event}")).collect()
+    }
+
     pub fn fall_silent(&self, silent: bool) {
         *self.silent.lock() = silent;
     }
@@ -383,7 +481,36 @@ impl Server {
                 None => accepted,
             }),
             "voice:setMediaState" => Some(accepted),
+            "presence:setStatus" => {
+                self.measure(argument);
+                None
+            }
+            "presence:setChoice" if *self.silent.lock() => None,
+            "presence:setChoice" => {
+                let timed = argument["duration"]["mode"] == "timed";
+                let until = timed.then_some("2099-01-01T12:00:00.000Z");
+                let state = json!({ "status": argument["status"], "until": until });
+                self.world.lock().choice = Some(state.clone());
+                self.send("presence:choice", state.clone());
+                let measured = self.world.lock().measured.clone();
+                self.measure(&measured.unwrap_or("online".into()));
+                Some(json!([{ "ok": true, "state": state }]))
+            }
             _ => None,
+        }
+    }
+
+    /// What a connection measured of the member goes to everybody, themselves too. What they
+    /// picked outranks it.
+    pub fn measure(&self, status: &Value) {
+        let mut world = self.world.lock();
+        world.measured = Some(status.clone());
+        let picked = world.choice.as_ref().map(|choice| &choice["status"]);
+        if picked.is_none_or(|status| status == "online") {
+            for (server, ..) in &world.servers {
+                let news = json!({ "serverId": server, "userId": "u", "status": status });
+                self.send("presence:serverStatus", news);
+            }
         }
     }
 
@@ -478,6 +605,9 @@ impl Server {
         }
         let mut told = self.sockets.subscribe();
         let _ = socket.send(Message::text(r#"40{"sid":"b"}"#)).await;
+        for event in self.greeting() {
+            let _ = socket.send(Message::text(event)).await;
+        }
         loop {
             tokio::select! {
                 message = socket.next() => match message {
@@ -514,7 +644,7 @@ impl Server {
             return self.socket(stream).await;
         }
         let mut request = Vec::new();
-        let head = loop {
+        let (head, body) = loop {
             let mut part = [0; 4096];
             let Ok(read) = stream.read(&mut part).await else {
                 return;
@@ -533,7 +663,10 @@ impl Server {
                 .find_map(|line| line.strip_prefix("content-length: ").map(str::to_owned))
                 .map_or(0, |length| length.trim().parse().unwrap());
             if body.len() >= length {
-                break head.to_owned();
+                break (
+                    head.to_owned(),
+                    serde_json::from_str(body).unwrap_or_default(),
+                );
             }
         };
         let route = head.split(' ').take(2).collect::<Vec<_>>().join(" ");
@@ -555,7 +688,7 @@ impl Server {
             let _ = stream.write_all(answer.as_bytes()).await;
             return;
         }
-        let answer = self.answer(&route, &cookies);
+        let answer = self.answer(&route, &cookies, &body);
         match instead {
             Some(Instead::Lose) => return,
             Some(Instead::Wait(told)) => drop(told.await),
@@ -564,7 +697,63 @@ impl Server {
         let _ = stream.write_all(answer.as_bytes()).await;
     }
 
-    fn answer(&self, route: &str, cookies: &[(String, String)]) -> String {
+    /// A route below `/api/servers`, to somebody signed in.
+    fn answer_about(&self, route: &str, headers: &str, body: &Value) -> String {
+        let mut world = self.world.lock();
+        if route == "GET /api/servers" {
+            let known = world.servers.iter().map(|(id, name, _)| {
+                json!({
+                    "id": id, "name": name, "role": "member", "nickname": null,
+                    "mentionCode": "4821", "afkTimeoutMinutes": 60,
+                })
+            });
+            let known: Vec<_> = known.collect();
+            return http(200, headers, &json!({ "servers": known }));
+        }
+        let (method, path) = route.split_once(' ').unwrap();
+        let mut parts = path.trim_start_matches("/api/servers/").split('/');
+        let server = parts.next().unwrap().to_owned();
+        let Some((_, _, channels)) = world.servers.iter().find(|(id, ..)| *id == server) else {
+            return http(403, headers, &json!({ "error": "server_forbidden" }));
+        };
+        match (method, &parts.collect::<Vec<_>>()[..]) {
+            ("GET", ["rooms"]) => http(200, headers, channels),
+            ("GET", ["directory"]) => {
+                http(200, headers, &json!({ "members": world.people(&server).0 }))
+            }
+            ("GET", ["roles"]) => {
+                let roles = world.roles(&server);
+                let answer = json!({ "roles": roles, "permissions": [], "rank": 0 });
+                http(200, headers, &answer)
+            }
+            ("GET", ["members", user, "profile"]) => {
+                match world.profiles.get(&(server, (*user).to_owned())) {
+                    Some(profile) => http(200, headers, &json!({ "profile": profile })),
+                    None => http(404, headers, &json!({ "error": "member_not_found" })),
+                }
+            }
+            ("PATCH", ["members", user, "nickname"]) => {
+                let (mut all, mut online) = world.people(&server);
+                let name = body["nickname"].as_str().unwrap_or("Deniz").to_owned();
+                let mut changed = Value::Null;
+                for person in all.iter_mut().chain(&mut online) {
+                    if person["userId"] == *user {
+                        person["nickname"] = name.clone().into();
+                        changed = person.clone();
+                    }
+                }
+                world.people.insert(server.clone(), (all, online));
+                drop(world);
+                changed.as_object_mut().unwrap().remove("status");
+                let news = json!({ "serverId": server, "user": changed });
+                self.send("server:memberUpdated", news);
+                http(200, headers, &json!({ "user": changed }))
+            }
+            _ => panic!("nobody should ask for {route}"),
+        }
+    }
+
+    fn answer(&self, route: &str, cookies: &[(String, String)], body: &Value) -> String {
         let mut rules = self.rules.lock();
         let id = if rules.somebody_else {
             "somebody-else"
@@ -631,23 +820,8 @@ impl Server {
                 Ok(headers) => http(204, &headers, &Value::Null),
                 Err(code) => http(401, "", &json!({ "error": code })),
             },
-            _ if route.starts_with("GET /api/servers") => match rules.authenticate(cookies) {
-                Ok(headers) => {
-                    let servers = &self.world.lock().servers;
-                    if route == "GET /api/servers" {
-                        let known = servers.iter();
-                        let known = known.map(|(id, name, _)| json!({ "id": id, "name": name }));
-                        let known: Vec<_> = known.collect();
-                        return http(200, &headers, &json!({ "servers": known }));
-                    }
-                    let asked = servers
-                        .iter()
-                        .find(|(id, ..)| route == format!("GET /api/servers/{id}/rooms"));
-                    match asked {
-                        Some((_, _, channels)) => http(200, &headers, channels),
-                        None => http(403, &headers, &json!({ "error": "server_forbidden" })),
-                    }
-                }
+            _ if route.contains(" /api/servers") => match rules.authenticate(cookies) {
+                Ok(headers) => self.answer_about(route, &headers, body),
                 Err(code) => http(401, "", &json!({ "error": code })),
             },
             other => panic!("nobody should ask for {other}"),

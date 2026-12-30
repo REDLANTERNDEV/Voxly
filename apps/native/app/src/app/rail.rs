@@ -42,7 +42,7 @@ const MOVE: &str = "move";
 pub const WORKSPACES: f32 = 52.;
 
 /// By what it is about, never by its place, which changes under the member's hands.
-fn named(what: &str, id: &str) -> ElementId {
+pub(super) fn named(what: &str, id: &str) -> ElementId {
     ElementId::Name(format!("{what}-{id}").into())
 }
 
@@ -589,8 +589,17 @@ impl Voxly {
         }
         let people = people
             .iter()
-            .map(|member| self.person(room, member, hears, cx));
-        let people: Vec<_> = people.collect();
+            .map(|member| self.person(room, member, hears, window, cx));
+        // The control in it is a button, and the list wants its own.
+        let people = people.zip(self.workspace.people(&room.id));
+        let people: Vec<_> = people
+            .map(|(person, member)| {
+                div()
+                    .id(named("in-voice", &member.user.user_id))
+                    .role(Role::ListItem)
+                    .child(person)
+            })
+            .collect();
         div()
             .flex()
             .flex_col()
@@ -618,7 +627,8 @@ impl Voxly {
         room: &RoomSummary,
         member: &VoiceMemberState,
         hears: bool,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let look = look(cx);
         let user = &member.user;
@@ -639,10 +649,13 @@ impl Voxly {
         let mut name = vec![user.nickname.as_str()];
         name.extend(live.then(|| say(words::COMMON_LIVE, cx)));
         name.extend(statuses.iter().map(|(_, word, _)| say(*word, cx)));
-        div()
-            .id(named(&format!("person-{}", room.id), &user.user_id))
-            .role(Role::ListItem)
-            .aria_label(SharedString::from(name.join(", ")))
+        let whose = Whose::Account {
+            id: &user.user_id,
+            name: &user.nickname,
+        };
+        let spoken = SharedString::from(name.join(", "));
+        let place = format!("person-{}", room.id);
+        self.opens_profile(look, &place, whose, spoken, window, cx)
             .min_h(px(30.))
             .flex()
             .items_center()

@@ -36,9 +36,9 @@ use super::{
 };
 use crate::{
     Dismiss, NextControl, PreviousControl,
-    settings::{look, say},
+    settings::{Said, look, say},
     web::icons,
-    words::{self as own, Word, fill},
+    words::{self as own, fill},
 };
 
 /// Enter was pressed in a field of one line.
@@ -72,8 +72,14 @@ enum Grain {
 
 pub struct Field {
     kind: Kind,
-    label: Word,
-    hint: fn(&App) -> SharedString,
+    label: Said,
+    hint: Option<Said>,
+    /// The label is only read out, since what is beside the field says it already.
+    bare: bool,
+    /// Lower, over a list that it searches.
+    small: bool,
+    /// Left free at its end for something that lies over it.
+    kept: f32,
     text: Text,
     /// What the text is elsewhere. Until someone edits it, the field shows this.
     saved: String,
@@ -101,7 +107,12 @@ pub struct Field {
 }
 
 impl Field {
-    pub fn new(kind: Kind, label: Word, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        kind: Kind,
+        label: impl Into<Said>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle().tab_stop(true).tab_index(0);
         // What was being composed stays, but the input method no longer has it.
         cx.on_blur(&focus, window, |this, window, cx| {
@@ -128,8 +139,11 @@ impl Field {
         .detach();
         Self {
             kind,
-            label,
-            hint: |_| SharedString::default(),
+            label: label.into(),
+            hint: None,
+            bare: false,
+            small: false,
+            kept: 0.,
             text: Text::default(),
             saved: String::new(),
             focus,
@@ -149,8 +163,23 @@ impl Field {
     }
 
     /// What it says while it is empty.
-    pub fn hint_with(mut self, hint: fn(&App) -> SharedString) -> Self {
-        self.hint = hint;
+    pub fn hint_with(mut self, hint: impl Into<Said>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
+    }
+
+    pub fn keep_free(mut self, kept: f32) -> Self {
+        self.kept = kept;
         self
     }
 
@@ -158,12 +187,12 @@ impl Field {
         self.text.as_str()
     }
 
-    /// Whether the member has written something that is not saved.
     /// As it is sent: without the space around it.
     pub fn trimmed(&self) -> &str {
         self.text().trim()
     }
 
+    /// Whether the member has written something that is not saved.
     pub fn edited(&self) -> bool {
         self.text() != self.saved
     }
@@ -182,6 +211,11 @@ impl Field {
     pub fn set(&mut self, text: &str, cx: &mut Context<Self>) {
         self.saved = text.into();
         self.reset(cx);
+    }
+
+    /// As if the member had deleted it all, which they can undo.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.fill_in("", cx);
     }
 
     /// Drops what the member has written.
@@ -205,7 +239,8 @@ impl Field {
     }
 
     fn hint(&self, cx: &App) -> SharedString {
-        (self.hint)(cx)
+        let hint = self.hint.as_ref();
+        hint.map(|hint| hint.now(cx)).unwrap_or_default()
     }
 
     fn covered(&self) -> bool {
@@ -767,7 +802,7 @@ impl EntityInputHandler for Field {
 impl Render for Field {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = look(cx);
-        let label = say(self.label, cx);
+        let label = self.label.now(cx);
         let focused = self.focus.is_focused(window);
         let lines = self.kind == Kind::Lines;
         let role = match self.kind {
@@ -781,8 +816,9 @@ impl Render for Field {
             .id("text")
             .restrict_scroll_to_axis()
             .track_scroll(&self.scroll)
-            .py(PADDING)
+            .py(if self.small { px(7.) } else { PADDING })
             .line_height(px(21.))
+            .when(self.small, |text| text.text_size(px(12.)))
             .map(|text| {
                 if lines {
                     text.max_h(px(138.)).overflow_y_scroll()
@@ -794,7 +830,7 @@ impl Render for Field {
         let input = div()
             .id("field")
             .role(role)
-            .aria_label(label)
+            .aria_label(label.clone())
             .aria_value(self.drawn_text())
             .aria_placeholder(self.hint(cx))
             .on_a11y_action(Action::SetValue, move |data, _, cx| {
@@ -820,11 +856,12 @@ impl Render for Field {
             .relative()
             .flex_1()
             .min_w_0()
-            .rounded(px(6.))
-            .bg(look.field)
+            .rounded(px(if self.small { 8. } else { 6. }))
+            .bg(if self.small { look.bg } else { look.field })
             .border_1()
             .border_color(look.border)
             .px(px(11.))
+            .pr(px(11. + self.kept))
             .when(focused, |input| {
                 input.children(focus_mark(look, Focus::Button, 6., 1.))
             })
@@ -836,7 +873,10 @@ impl Render for Field {
             .flex()
             .flex_col()
             .gap(px(7.))
-            .child(div().text_size(px(14.)).line_height(px(21.)).child(label))
+            .when(!self.bare, |field| {
+                let label = label.clone();
+                field.child(div().text_size(px(14.)).line_height(px(21.)).child(label))
+            })
             .child(
                 div()
                     .flex()
@@ -848,7 +888,7 @@ impl Render for Field {
                         } else {
                             (own::SHOW_TEXT, icons::EYE)
                         };
-                        let name = fill(say(word, cx), "name", label);
+                        let name = fill(say(word, cx), "name", &label);
                         let turn = cx.listener(|this, _, _, cx| {
                             this.revealed = !this.revealed;
                             this.moved(cx);

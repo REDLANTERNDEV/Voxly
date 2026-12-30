@@ -1,33 +1,23 @@
 //! How a person, their Roles and Voxly itself are shown.
 
-use gpui::{App, Div, FontWeight, Role, SharedString, div, img, prelude::*, px};
+use gpui::{AnyElement, App, Div, FontWeight, Role, SharedString, div, img, prelude::*, px};
+pub use voxly_client::roster::Presence;
 
 use crate::{
     look::{Colour, Icon, Look, avatar_colour, initial, role_colour},
-    settings::{fonts, say},
+    parts::{marks, tip::Tip},
+    settings::{fonts, language, say},
     web::{icons, look::ROLE_COLOURS, words},
     words::Word,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presence {
-    Online,
-    Idle,
-    DoNotDisturb,
-    Offline,
-    /// Seen only by the member who picked it.
-    Invisible,
-}
-
-impl Presence {
-    pub fn word(self) -> Word {
-        match self {
-            Self::Online => words::PRESENCE_ONLINE,
-            Self::Idle => words::PRESENCE_IDLE,
-            Self::DoNotDisturb => words::PRESENCE_DND,
-            Self::Offline => words::PRESENCE_OFFLINE,
-            Self::Invisible => words::PRESENCE_INVISIBLE,
-        }
+pub fn presence_word(presence: Presence) -> Word {
+    match presence {
+        Presence::Online => words::PRESENCE_ONLINE,
+        Presence::Idle => words::PRESENCE_IDLE,
+        Presence::DoNotDisturb => words::PRESENCE_DND,
+        Presence::Offline => words::PRESENCE_OFFLINE,
+        Presence::Invisible => words::PRESENCE_INVISIBLE,
     }
 }
 
@@ -41,7 +31,9 @@ pub enum Whose<'a> {
     Deleted,
 }
 
-/// A round letter avatar. `behind` is the surface it stands on, which rings the mark.
+/// A round letter avatar. `behind` is the surface it stands on, which rings the mark, and
+/// also an avatar so large that it lies half over a banner. The mark is only seen: what a
+/// row or a card says of somebody has the word.
 pub struct Avatar<'a> {
     pub whose: Whose<'a>,
     pub size: f32,
@@ -50,16 +42,26 @@ pub struct Avatar<'a> {
     pub behind: Colour,
 }
 
+/// What is left of the colours of somebody who is not there, and of the rest of their row.
+pub const AWAY: (f32, f32) = (0.35, 0.52);
+
 impl Avatar<'_> {
     pub fn draw(self, look: &Look, cx: &App) -> Div {
-        let (account, fill, colour, letter) = match self.whose {
-            Whose::Account { id, name } => (
-                id,
-                avatar_colour(id),
-                look.avatar_tinted_text,
-                initial(name),
-            ),
-            Whose::Deleted => ("", look.avatar, look.avatar_text, "—".into()),
+        self.draw_with(look, 1., cx)
+    }
+
+    /// Among the members, of somebody who is not there.
+    pub fn draw_away(self, look: &Look, cx: &App) -> Div {
+        self.draw_with(look, AWAY.0, cx).opacity(AWAY.1)
+    }
+
+    fn draw_with(self, look: &Look, saturation: f32, cx: &App) -> Div {
+        let (fill, colour, letter) = match self.whose {
+            Whose::Account { id, name } => {
+                let fill = avatar_colour(id).saturated(saturation);
+                (fill, look.avatar_tinted_text, initial(name))
+            }
+            Whose::Deleted => (look.avatar, look.avatar_text, "—".into()),
         };
         let circle = div()
             .size_full()
@@ -96,22 +98,28 @@ impl Avatar<'_> {
                         .border_color(look.speaking_ring),
                 )
             })
+            .when(self.size > 80., |avatar| {
+                avatar.rounded_full().bg(self.behind).p(px(6.))
+            })
             .child(circle)
-            .children(
-                self.presence
-                    .map(|presence| presence_mark(look, account, presence, self.behind, cx)),
-            )
+            .children(self.presence.map(|presence| {
+                // The last is how far inside the corner it is.
+                let (size, ring, inside) = match self.size {
+                    size if size > 90. => (24., 4., 8.),
+                    size if size > 80. => (22., 4., 6.),
+                    size if size > 50. => (16., 3., 0.),
+                    _ => (11., 2., 0.),
+                };
+                presence_mark(look, presence, size, ring, self.behind)
+                    .absolute()
+                    .right(px(inside))
+                    .bottom(px(inside))
+            }))
     }
 }
 
-/// A colour and a shape of its own for each, and its name for a screen reader.
-fn presence_mark(
-    look: &Look,
-    account: &str,
-    presence: Presence,
-    behind: Colour,
-    cx: &App,
-) -> impl IntoElement + use<> {
+/// A colour and a shape of its own for each. `size` counts the ring of `behind` around it.
+pub fn presence_mark(look: &Look, presence: Presence, size: f32, ring: f32, behind: Colour) -> Div {
     let fill = match presence {
         Presence::Online => look.presence_online,
         Presence::Idle => look.presence_idle,
@@ -120,7 +128,7 @@ fn presence_mark(
         Presence::Invisible => look.presence_invisible,
     };
     let mark = div()
-        .size(px(7.))
+        .size(px(size - 2. * ring))
         .rounded_full()
         .bg(fill)
         .flex()
@@ -140,13 +148,8 @@ fn presence_mark(
         _ => mark,
     };
     div()
-        .id(SharedString::from(format!("presence-{account}")))
-        .role(Role::Image)
-        .aria_label(say(presence.word(), cx))
-        .absolute()
-        .right_0()
-        .bottom_0()
-        .size(px(11.))
+        .flex_none()
+        .size(px(size))
         .rounded_full()
         .bg(behind)
         .flex()
@@ -156,17 +159,37 @@ fn presence_mark(
         .child(mark)
 }
 
+pub fn tint(look: &Look, colour: Option<&str>) -> Colour {
+    role_colour(colour).map_or(look.fg, |index| look.role_names[index])
+}
+
 /// A name in the colour of a Role, moved toward the text so that it can be read. The
 /// colour is as the server names it; without one it is an ordinary name.
 pub fn tinted(look: &Look, name: impl Into<SharedString>, colour: Option<&str>) -> Div {
-    let text = role_colour(colour).map_or(look.fg, |index| look.role_names[index]);
-    div().text_color(text).child(name.into())
+    div().text_color(tint(look, colour)).child(name.into())
+}
+
+/// After a name: the crown of a Server's owner, and what marks a Bot.
+pub fn standing(look: &'static Look, owner: bool, bot: bool, cx: &App) -> Vec<AnyElement> {
+    let mark = |id: &'static str, word: Word, child: AnyElement| {
+        let word = say(word, cx);
+        let mark = div().id(id).flex_none().tooltip(Tip::on_hover(look, word));
+        mark.child(child).into_any_element()
+    };
+    let crown = || icons::CROWN.draw(13., look.warn).into_any_element();
+    let bot_tag = || {
+        let text = language(cx).capitals(say(words::COMMON_BOT, cx));
+        marks::bot(look, text).into_any_element()
+    };
+    let crown = owner.then(|| mark("crown", words::MEMBER_SERVER_OWNER, crown()));
+    let bot = bot.then(|| mark("bot", words::MEMBER_BOT_ROLE, bot_tag()));
+    crown.into_iter().chain(bot).collect()
 }
 
 /// A Role as the server describes it.
 pub struct Label {
     pub name: SharedString,
-    pub colour: Option<&'static str>,
+    pub colour: Option<SharedString>,
 }
 
 /// A member's Roles, highest first. The dot repeats the colour; the name says the rest.
@@ -187,11 +210,11 @@ pub fn role_labels(look: &Look, roles: Vec<Label>, cx: &App) -> impl IntoElement
             .border_color(look.role_label_border)
             .text_size(px(12.))
             .line_height(px(18.))
-            .child(match role_colour(role.colour) {
+            .child(match role_colour(role.colour.as_deref()) {
                 Some(index) => dot.bg(ROLE_COLOURS[index].1),
                 None => dot.border(px(1.5)).border_color(look.role_dot_plain),
             })
-            .child(tinted(look, role.name, role.colour))
+            .child(tinted(look, role.name, role.colour.as_deref()))
     });
     div()
         .id("roles")

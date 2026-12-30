@@ -8,17 +8,19 @@ use std::{io::Write, sync::Arc, time::Duration};
 use log::LevelFilter;
 use parking_lot::Mutex;
 use serde_json::json;
-use support::{Folder, Instead, Server, channels, http, in_voice, is_lost, room};
-use tokio::sync::mpsc;
+use support::{Folder, Instead, Server, channels, http, in_voice, is_lost, person, role, room};
+use tokio::sync::{mpsc, oneshot};
 use voxly_client::{
-    Client, ClientEvent,
+    Client, ClientCommand, ClientEvent, Profiled,
     keep::Keep,
     known::Channels,
+    roster::{Members, Person, Roster},
     session::{Claim, Opened, Session, Standing},
     start_log,
 };
 use voxly_contract::{
-    requests::{GetServers, RoomsResponse},
+    people::{MemberProfile, RoleSummary},
+    requests::{GetServers, RoomsResponse, ServerDirectoryResponse, ServerRolesResponse},
     rooms::{CategorySummary, JoinedServer, RoomSummary},
 };
 use voxly_media::audio::Devices;
@@ -43,6 +45,17 @@ says_nothing!(
     JoinedServer,
     Channels,
     RoomsResponse
+);
+// And of whoever is in a Server.
+says_nothing!(
+    Roster,
+    Members,
+    Person,
+    RoleSummary,
+    MemberProfile,
+    Profiled,
+    ServerDirectoryResponse,
+    ServerRolesResponse
 );
 
 #[derive(Clone, Default)]
@@ -88,10 +101,24 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     ];
     server.set_channels("a", "Hideout", channels(&secret, &[hall]));
     server.set_voice("vault", &[in_voice("mallory")], Some(1000));
+    server.set_people("a", &[person("nemesis")], &[person("nemesis")]);
+    server.set_roles("a", &[role("a", "cabal", 1)]);
     let session = server.sign_in(folder.keep()).await;
     let user = session.me().await.unwrap();
-    let (_commands, mut events) = Client::start(session.clone(), user, Devices::Synthetic);
+    let (commands, mut events) = Client::start(session.clone(), user, Devices::Synthetic);
     until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
+    let unreadable = "HTTP/1.1 200 OK\r\n\r\n{\"profile\":\"nemesis\"}";
+    server.instead(
+        "GET /api/servers/a/members/nemesis/profile",
+        Instead::Say(unreadable.into()),
+    );
+    let (tell, told) = oneshot::channel();
+    let _ = commands.send(ClientCommand::AskProfile {
+        server: "a".into(),
+        user: "nemesis".into(),
+        answer: tell,
+    });
+    assert!(matches!(told.await.unwrap(), Profiled::Failed));
     // The channels are hidden from the member, one of them by being deleted.
     server.set_channels("a", "Hideout", channels(&[], &[]));
     let deleted = json!({ "serverId": "a", "deletedRoomId": "vault" });
@@ -140,7 +167,8 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     assert!(secrets.len() >= 3);
     let more = ["ABCD-EFGH", "claim-token", "voxly_session", "Deniz"];
     let names = [
-        "vault", "VAULT", "diary", "DIARY", "hall", "Hideout", "mallory", "MALLORY",
+        "vault", "VAULT", "diary", "DIARY", "hall", "Hideout", "mallory", "MALLORY", "nemesis",
+        "NEMESIS", "cabal", "CABAL",
     ];
     secrets.extend(names.map(String::from));
     secrets.extend(more.map(String::from));

@@ -14,6 +14,8 @@ use voxly_contract::{
     voice::VoiceMemberState,
 };
 
+use crate::roster::Roster;
+
 /// How far a new Call length may be from the one counted here before it is believed. Each
 /// arrives a little late, and by a different amount.
 const TOLERANCE: Duration = Duration::from_millis(1500);
@@ -103,6 +105,7 @@ impl Voice {
 pub struct Known {
     servers: Option<Vec<JoinedServer>>,
     channels: HashMap<String, Channels>,
+    rosters: HashMap<String, Roster>,
     voice: HashMap<String, Voice>,
     /// The channel of the member's own call. They can be moved into one before any list
     /// has it.
@@ -141,6 +144,11 @@ impl Known {
         self.joined.as_deref()
     }
 
+    /// Who is in that Server.
+    pub fn roster(&self, server: &str) -> Option<&Roster> {
+        self.rosters.get(server)
+    }
+
     pub(crate) fn set_servers(&mut self, servers: Vec<JoinedServer>) {
         self.servers = Some(servers);
         self.forget();
@@ -154,6 +162,13 @@ impl Known {
             self.forget();
         }
         known
+    }
+
+    /// Says whether the member is in that Server at all.
+    pub(crate) fn set_roster(&mut self, server: &str, roster: Roster) -> bool {
+        self.rosters.insert(server.into(), roster);
+        self.forget();
+        self.rosters.contains_key(server)
     }
 
     /// Says whether the member can see that channel at all.
@@ -171,8 +186,9 @@ impl Known {
     /// Drops what belongs to a Server or channel that is not in the lists.
     fn forget(&mut self) {
         let servers = self.servers.as_deref().unwrap_or_default();
-        self.channels
-            .retain(|id, _| servers.iter().any(|server| server.id == *id));
+        let is_in = |id: &String| servers.iter().any(|server| server.id == *id);
+        self.channels.retain(|id, _| is_in(id));
+        self.rosters.retain(|id, _| is_in(id));
         let (channels, joined) = (&self.channels, &self.joined);
         self.voice.retain(|id, voice| {
             let room = channels.values().find_map(|channels| channels.room(id));

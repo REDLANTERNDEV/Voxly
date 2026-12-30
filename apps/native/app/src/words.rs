@@ -103,12 +103,24 @@ own! {
     FORGET_TITLE: "Forget this address?", "Bu adres unutulsun mu?";
     FORGET_HELP: "{name} goes from this list. You stay signed in: when you add the address again, it opens without a new sign-in. To end the sign-in, open it and choose “{button}”.",
         "{name} bu listeden kalkar. Oturumun açık kalır: adresi yeniden eklersen yeni bir giriş gerekmeden açılır. Oturumu sonlandırmak için onu aç ve “{button}” seçeneğini kullan.";
-    SIGNED_IN_AS: "Signed in as {nickname}", "{nickname} olarak giriş yapıldı";
+    SIGNED_IN_AS: "Signed in to {name} as {nickname}",
+        "{name} kurulumunda {nickname} olarak giriş yaptın";
+    IN_BROWSER: "In your browser", "Tarayıcında";
+    // From Sunday and from January, as calendars count them.
+    DAYS: "Sun Mon Tue Wed Thu Fri Sat", "Paz Pzt Sal Çar Per Cum Cmt";
+    HALVES: "AM PM", "ÖÖ ÖS";
+    MONTHS: "January February March April May June July August September October November December",
+        "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık";
     SIGN_OUT_HELP: "You are signed in to {name} as {nickname}. This ends that on this computer, and your call if you are in one. To return you have to sign in again.",
         "{name} kurulumunda {nickname} olarak giriş yaptın. Bu, bu bilgisayardaki oturumunu ve varsa görüşmeni sonlandırır. Geri dönmek için yeniden giriş yapman gerekir.";
     ADDRESS_STAYS: "The address stays in Home.", "Adres Ana sayfada kalır.";
     SIGN_OUT_FAILED: "The installation could not be reached, so you are still signed in. Try again.",
         "Kuruluma ulaşılamadı, bu yüzden oturumun hâlâ açık. Yeniden dene.";
+    STATUS_FAILED: "Your Status could not be changed. Try again.",
+        "Durumun değiştirilemedi. Yeniden dene.";
+    UNSAVED_HELP: "The nicknames you wrote in {name} are not saved. Going on discards them.",
+        "{name} için yazdığın takma adlar kaydedilmedi. Devam edersen silinirler.";
+    UNSAVED_CONFIRM: "Discard changes", "Değişiklikleri sil";
     NOT_KEPT: "This computer cannot store your sign-in safely, so it was not saved. You will have to sign in again after you close Voxly Preview.",
         "Bu bilgisayar girişini güvenle saklayamıyor, bu yüzden kaydedilmedi. Voxly Preview’i kapattıktan sonra yeniden giriş yapman gerekecek.";
     OPENING: "Opening your installation…", "Kurulumun açılıyor…";

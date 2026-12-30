@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod dates;
 mod entry;
 #[cfg(any(debug_assertions, feature = "lab"))]
 mod gallery;

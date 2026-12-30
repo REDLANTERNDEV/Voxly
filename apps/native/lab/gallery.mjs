@@ -27,7 +27,7 @@ const Icons = await web("components/ui/Icons.js");
 const { translate } = await web("lib/i18n.js");
 const { ControlButton, StatusPill } = await web("components/ui/Primitives.js");
 const { AudioLevelControl } = await web("components/AudioControls.js");
-const { Avatar } = await web("components/ui/Avatar.js");
+const { Avatar, avatarTint } = await web("components/ui/Avatar.js");
 const { RoleLabels } = await web("components/ui/RoleLabels.js");
 const { RoleTintedName } = await web("components/ui/RoleTintedName.js");
 const { InviterName } = await web("components/ui/InviterName.js");
@@ -138,6 +138,14 @@ function page(t) {
   });
   const notices = (...items) =>
     h("div", { className: "notices", style: { width: 380 } }, h(NotificationViewport, { items, t, onDismiss: nothing, onExpire: nothing, onAction: nothing })); // prettier-ignore
+  const cardRow = (icon, label, props, note) =>
+    h(
+      "button",
+      { className: "account-card-row", type: "button", ...props },
+      icon,
+      h("span", null, label),
+      note ? h("span", { className: "account-card-note" }, note) : null
+    );
   const role = (color, name, kind) => ({ id: String(color), color, name, kind });
 
   const field = (label, width, tag, props) =>
@@ -185,7 +193,8 @@ function page(t) {
       h(StatusPill, { tone: "online" }, t("presence.online")),
       h(StatusPill, { tone: "live" }, t("common.live")),
       h(StatusPill, { tone: "warn" }, t("common.checking")),
-      h(StatusPill, { tone: "danger" }, t("common.muted"))
+      h(StatusPill, { tone: "danger" }, t("common.muted")),
+      h("span", { className: "member-role-tag is-bot" }, t("common.bot"))
     ),
     row(
       "avatar",
@@ -210,6 +219,60 @@ function page(t) {
           t,
           roles: [...roleColors.map((color) => role(color, null, "admin")), role(null, null, "everyone")]
         })
+      )
+    ),
+    row(
+      "in a card",
+      ...[
+        ["account-card-avatar", "idle"],
+        ["profile-card-avatar", "dnd"],
+        ["profile-preview-avatar", "invisible"]
+      ].map(([className, presence]) =>
+        h(Avatar, { userId: "ada", name: "ada", className }, h("span", { className: `presence-dot is-${presence}` }))
+      ),
+      h(
+        "div",
+        { className: "account-card", style: { padding: 0, width: 264 } },
+        h(
+          "div",
+          { className: "account-card-section" },
+          h(
+            "button",
+            { className: "account-card-row menu-submenu-trigger", type: "button" },
+            h("span", { className: "presence-dot is-dnd" }),
+            h(
+              "span",
+              { className: "menu-submenu-copy" },
+              h("span", null, t("presence.dnd")),
+              h("small", null, t("presence.for1h"))
+            ),
+            h("span", { className: "menu-submenu-caret" }, "›")
+          ),
+          cardRow(h(Icons.CopyIcon), t("shell.copyMentionCode"), {}, t("shell.mentionCodeCopied")),
+          cardRow(h(Icons.LeaveIcon), t("common.logout"), { className: "account-card-row is-danger" }),
+          cardRow(h(Icons.LeaveIcon), t("common.logout"), { className: "account-card-row is-danger", disabled: true })
+        )
+      ),
+      h(
+        "div",
+        { className: "member-row is-offline" },
+        h(Avatar, { userId: "ada", name: "ada" }, h("span", { className: "presence-dot is-offline" }))
+      ),
+      h(
+        "div",
+        { className: "profile-card", style: { width: 264 } },
+        h("div", { className: "profile-card-banner", style: avatarTint("ada") }),
+        h(
+          Avatar,
+          { userId: "ada", name: "ada", className: "profile-card-avatar" },
+          h("span", { className: "presence-dot is-online" })
+        ),
+        h("strong", null, "Ada ", h("span", { className: "member-role-tag is-bot" }, t("common.bot"))),
+        h(
+          "dl",
+          { className: "profile-card-facts" },
+          h("div", null, h("dt", null, t("profileCard.memberSince")), h("dd", null, "—"))
+        )
       )
     ),
     row(

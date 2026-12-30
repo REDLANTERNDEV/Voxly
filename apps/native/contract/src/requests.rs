@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    people::PublicUser,
+    people::{MemberProfile, Permission, PresenceUser, PublicUser, RoleSummary},
     rooms::{CategorySummary, JoinedServer, RoomSummary},
 };
 
@@ -69,6 +69,42 @@ pub struct RoomsResponse {
     pub rooms: Vec<RoomSummary>,
     pub categories: Vec<CategorySummary>,
     pub uncategorized_position: i64,
+}
+
+/// Everybody in a Server. Who of them is online comes over the socket.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ServerDirectoryResponse {
+    pub members: Vec<PresenceUser>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ServerRolesResponse {
+    pub roles: Vec<RoleSummary>,
+    /// The member's own.
+    pub permissions: Vec<Permission>,
+    /// The position of their highest Role.
+    pub rank: i64,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct MemberProfileResponse {
+    pub profile: MemberProfile,
+}
+
+/// Without one, the account nickname shows in that Server again.
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct NicknameChange {
+    pub nickname: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct NicknameChanged {
+    pub user: PresenceUser,
 }
 
 #[derive(Deserialize)]
@@ -169,7 +205,7 @@ pub enum DeviceSignInOutcome {
 
 pub trait Route {
     const METHOD: &'static str;
-    /// May hold one `:id`.
+    /// May hold one `:id`, and after it one `:member`.
     const PATH: &'static str;
     /// `()` for a route that is sent nothing.
     type Body: Serialize;
@@ -211,6 +247,10 @@ routes! {
     "POST" "/api/logout" => SignOut(()) -> (),
     "GET" "/api/servers" => GetServers(()) -> JoinedServersResponse,
     "GET" "/api/servers/:id/rooms" => GetServerRooms(()) -> RoomsResponse,
+    "GET" "/api/servers/:id/directory" => GetServerDirectory(()) -> ServerDirectoryResponse,
+    "GET" "/api/servers/:id/roles" => GetServerRoles(()) -> ServerRolesResponse,
+    "GET" "/api/servers/:id/members/:member/profile" => GetMemberProfile(()) -> MemberProfileResponse,
+    "PATCH" "/api/servers/:id/members/:member/nickname" => ChangeNickname(NicknameChange) -> NicknameChanged,
     "GET" "/api/rtc/config" => GetRtcConfig(()) -> RtcConfigResponse,
     "POST" "/api/devices/links/claim" => ClaimLink(LinkCode) -> DeviceLinkClaim,
     "POST" "/api/devices/links/collect" => CollectLink(ClaimToken) -> DeviceSignInOutcome,

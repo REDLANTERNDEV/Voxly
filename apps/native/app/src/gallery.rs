@@ -8,8 +8,7 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, KeyUpEvent, Keystroke, Modifiers,
-    MouseMoveEvent, OperatingSystem, PlatformInput, SharedString, Window, WindowBounds,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, SharedString, Window, WindowBounds,
     WindowOptions, div, point, prelude::*, px, relative, size,
 };
 use tokio::runtime::Handle;
@@ -19,10 +18,12 @@ use crate::{
     look::{Colour, Look, surfaces},
     parts::{
         buttons::{Button, IconButton, Segments, State, Tone},
+        cards::{self, CardRow, Lead},
         layers, loading, marks,
         marks::Pill,
         notices::{self, Notice, Notices},
         people::{self, Avatar, Label, Presence, Whose},
+        place::Place,
         scrollbar::Scrollbar,
         scrolled::Scrolled,
         slider::Slider,
@@ -176,30 +177,15 @@ impl Gallery {
                     ["quit"] => cx.quit(),
                     _ => {}
                 });
-                // These draw the window, which must not be busy with the gallery.
                 let _ = cx.update(|window, cx| match command.as_slice() {
                     ["blur"] => window.blur(cx),
-                    ["key", key] => {
-                        if let Ok(key) = Keystroke::parse_with_os(key, OperatingSystem::Windows) {
-                            window.dispatch_keystroke(key.clone(), cx);
-                            // A button acts when it comes up again.
-                            let up = KeyUpEvent { keystroke: key };
-                            window.dispatch_event(PlatformInput::KeyUp(up), cx);
+                    _ => {
+                        lab::act(&line, window, cx);
+                        // The script waits for this.
+                        if let ["picture", path] = command.as_slice() {
+                            println!("{path}");
                         }
                     }
-                    ["point", x, y] => {
-                        let event = MouseMoveEvent {
-                            position: point(number(x), number(y)),
-                            pressed_button: None,
-                            modifiers: Modifiers::default(),
-                        };
-                        window.dispatch_event(PlatformInput::MouseMove(event), cx);
-                    }
-                    ["picture", path] => {
-                        lab::picture(path, window, cx);
-                        println!("{path}");
-                    }
-                    _ => {}
                 });
                 if done.is_err() {
                     return;
@@ -368,6 +354,7 @@ impl Gallery {
     }
 
     fn marks(&self, look: &'static Look, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let in_cards = in_cards(look, cx);
         let word = |word| say(word, cx);
         let badges = [
             marks::count(look, "12"),
@@ -379,6 +366,10 @@ impl Gallery {
             marks::pill(look, word(words::COMMON_LIVE), Pill::Live),
             marks::pill(look, word(words::COMMON_CHECKING), Pill::Warn),
             marks::pill(look, word(words::COMMON_MUTED), Pill::Danger),
+            marks::bot(
+                look,
+                settings::language(cx).capitals(word(words::COMMON_BOT)),
+            ),
         ];
         let presences = [
             None,
@@ -433,7 +424,7 @@ impl Gallery {
             .iter()
             .map(|(colour, _)| Label {
                 name: word(words::ROLE_ADMIN).into(),
-                colour: Some(colour),
+                colour: Some((*colour).into()),
             })
             .chain([Label {
                 name: word(words::ROLE_EVERYONE).into(),
@@ -475,6 +466,7 @@ impl Gallery {
                     .w(px(900.))
                     .child(people::role_labels(look, labels, cx))],
             ),
+            row(look, "in a card", in_cards),
             row(look, "Role colours", [names]),
             row(
                 look,
@@ -509,6 +501,101 @@ impl Gallery {
             ),
         ]
     }
+}
+
+/// Avatars of three sizes, and what the member's own card offers.
+fn in_cards(look: &'static Look, cx: &App) -> Vec<AnyElement> {
+    let word = |word| say(word, cx);
+    let avatars = [
+        (52., Presence::Idle),
+        (84., Presence::DoNotDisturb),
+        (92., Presence::Invisible),
+    ];
+    let avatars = avatars.map(|(size, presence)| {
+        let avatar = Avatar {
+            whose: Whose::Account {
+                id: "ada",
+                name: "ada",
+            },
+            size,
+            speaking: false,
+            presence: Some(presence),
+            behind: look.surface,
+        };
+        avatar.draw(look, cx).into_any_element()
+    });
+    let place = Place::default();
+    let rows = [
+        CardRow::new(
+            look,
+            "card-status",
+            Lead::Presence(Presence::DoNotDisturb),
+            word(words::PRESENCE_DND),
+            nothing,
+        )
+        .detail(Some(word(words::PRESENCE_FOR1H).into()))
+        .opens(false, &place),
+        CardRow::new(
+            look,
+            "card-code",
+            Lead::Icon(icons::COPY),
+            word(words::SHELL_COPY_MENTION_CODE),
+            nothing,
+        )
+        .note(Some(word(words::SHELL_MENTION_CODE_COPIED))),
+        CardRow::new(
+            look,
+            "card-sign-out",
+            Lead::Icon(icons::LEAVE),
+            word(words::COMMON_LOGOUT),
+            nothing,
+        )
+        .danger(),
+        CardRow::new(
+            look,
+            "card-disabled",
+            Lead::Icon(icons::LEAVE),
+            word(words::COMMON_LOGOUT),
+            nothing,
+        )
+        .danger()
+        .disabled(true),
+    ];
+    let rows = div().w(px(264.)).child(cards::section(look, rows));
+    // Somebody who is not there, and the top of a Profile card.
+    let away = Avatar {
+        whose: Whose::Account {
+            id: "ada",
+            name: "ada",
+        },
+        size: 30.,
+        speaking: false,
+        presence: Some(Presence::Offline),
+        behind: look.surface,
+    };
+    let away = away.draw_away(look, cx).into_any_element();
+    let presence = Some(Presence::Online);
+    let since = word(words::PROFILE_CARD_MEMBER_SINCE);
+    let profile = div()
+        .w(px(264.))
+        .child(cards::face(
+            look,
+            ("ada", "ada"),
+            presence,
+            84.,
+            look.surface,
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .gap(px(5.))
+                .child("Ada")
+                .children(people::standing(look, true, true, cx)),
+        )
+        .child(cards::fact(look, "card-since", since, "—"));
+    let cards = [rows.into_any_element(), away, profile.into_any_element()];
+    avatars.into_iter().chain(cards).collect()
 }
 
 fn row(

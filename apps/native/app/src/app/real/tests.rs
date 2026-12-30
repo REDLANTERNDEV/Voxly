@@ -11,10 +11,11 @@ use std::{
 
 use gpui::{TestAppContext, VisualTestContext};
 use parking_lot::Mutex;
-use voxly_client::address::Address;
+use voxly_client::{ClientCommand, address::Address};
+use voxly_platform::activity::Activity;
 
 use super::{everything, title};
-use crate::entry::tests::{Computer, go_to, key, nodes, press, shows, wait_for};
+use crate::entry::tests::{Computer, choose, go_to, key, nodes, press, shows, wait_for};
 
 #[derive(Clone, Default)]
 struct Written(Arc<Mutex<Vec<u8>>>);
@@ -107,9 +108,16 @@ fn the_list_stays_right_against_a_real_server(cx: &mut TestAppContext) {
 
     let nothing_hidden = |cx: &mut VisualTestContext| {
         let all = everything(cx);
-        for name in &hidden {
+        for name in hidden.iter().filter(|name| **name != "Ferhunde") {
             assert!(!all.contains(name), "“{name}” is there: {all}");
         }
+        // They are in the Server, and in a channel that the member cannot see. So they are
+        // among the members, and nowhere else.
+        let nodes = nodes(cx).into_iter();
+        let labels = nodes.map(|aria| aria["label"].as_str().unwrap_or_default().to_owned());
+        let theirs: Vec<_> = labels.filter(|label| label.contains("Ferhunde")).collect();
+        assert!(theirs.len() <= 1, "{theirs:?}");
+        assert!(theirs.iter().all(|label| label == "Ferhunde, Online"));
     };
     nothing_hidden(cx);
 
@@ -147,6 +155,59 @@ fn the_list_stays_right_against_a_real_server(cx: &mut TestAppContext) {
     assert_eq!(title(cx), "renamed");
     change(cx, "delete-channel", &gone("renamed"));
     assert_eq!(title(cx), "general");
+
+    // Who is here, and how. None of it is asked for by opening anything.
+    let says = |text: &'static str| move |cx: &mut VisualTestContext| shows(cx, text);
+    change(cx, "come-online", &says("Şule, Online"));
+    change(cx, "be-busy", &says("Şule, Do Not Disturb"));
+    change(cx, "rename-member", &says("Selin, Do Not Disturb"));
+    change(cx, "create-role", &|cx| {
+        cx.run_until_parked();
+        voxly.read_with(cx, |voxly, _| {
+            let roster = voxly.workspace.roster();
+            let mut roles = roster.into_iter().flat_map(|roster| roster.roles());
+            roles.any(|role| role.name.as_deref() == Some("Guides"))
+        })
+    });
+    change(cx, "give-role", &says("Guides — 1"));
+    assert!(shows(cx, "Selin, Do Not Disturb"));
+    change(cx, "go-offline", &says("Selin, Offline"));
+    assert!(!shows(cx, "Guides — "));
+
+    // The card is this Server's, and its Servers are those both are in.
+    press(cx, "Selin, Offline");
+    until(cx, "their profile", says("Account nickname: Şule"));
+    assert!(shows(cx, "Mutual servers (1)") && shows(cx, "Guides"));
+    key(cx, "escape");
+
+    // A locked computer is Idle at once, and still is after a new connection.
+    assert_eq!(lab("native-status"), "online");
+    let does = |cx: &mut VisualTestContext, what| {
+        voxly.read_with(cx, |voxly, _| voxly.send(ClientCommand::Activity(what)));
+    };
+    does(cx, Activity::Locked);
+    until(cx, "Idle", says("Native, Idle"));
+    until(cx, "others are told", |_| lab("native-status") == "idle");
+    lab("cut");
+    until(cx, "a new connection", |_| lab("connections") == "1");
+    until(cx, "others are told again", |_| {
+        lab("native-status") == "idle"
+    });
+    does(cx, Activity::Input);
+    until(cx, "Online", says("Native, Online"));
+    until(cx, "others are told", |_| lab("native-status") == "online");
+
+    // Invisible is their own to see.
+    press(cx, "Native account menu");
+    press(cx, "Online");
+    for _ in 0..3 {
+        key(cx, "down");
+    }
+    key(cx, "right");
+    choose(cx, "Forever");
+    until(cx, "Invisible", says("Native, Invisible"));
+    assert_eq!(lab("native-status"), "offline");
+    println!("✓ people, a profile, Idle and Invisible");
 
     // Losing a channel, and what is held for it.
     change(cx, "create-diary", &row("diary, Private channel"));
@@ -219,7 +280,17 @@ fn the_list_stays_right_against_a_real_server(cx: &mut TestAppContext) {
 
     let log = String::from_utf8(written.0.lock().clone()).unwrap();
     assert!(log.lines().count() > 20, "nothing was logged");
-    let names = ["diary", "backstage", "Friends", "Club", "general", &diary];
+    let names = [
+        "diary",
+        "backstage",
+        "Friends",
+        "Club",
+        "general",
+        "Şule",
+        "Selin",
+        "Guides",
+        &diary,
+    ];
     for name in hidden.iter().chain(&names) {
         let line = log.lines().find(|line| line.contains(name));
         assert!(line.is_none(), "“{name}” is in the log: {line:?}");

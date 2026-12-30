@@ -50,6 +50,9 @@ pub enum Side {
     Left,
 }
 
+/// For what goes to the right or the left of its place, as long as there is room.
+pub const ASIDE: &[Side] = &[Side::Right, Side::Left, Side::Below, Side::Above];
+
 /// The first of the sides with room for it, or else the one with the most. Then it slides
 /// until it is inside the window. It has to be small enough for that: see `room`.
 fn beside(

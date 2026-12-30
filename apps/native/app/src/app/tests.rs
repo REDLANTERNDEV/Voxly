@@ -1,5 +1,7 @@
 //! The rails, the page and the overlay in a real window, against the mock server.
 
+#[path = "people/tests.rs"]
+mod people;
 #[path = "real/tests.rs"]
 mod real;
 
@@ -13,7 +15,8 @@ use voxly_client::ClientEvent;
 
 use super::Voxly;
 use crate::entry::tests::{
-    Computer, choose, focused, go_to, key, nodes, press, shows, sign_in_with_code,
+    Computer, SIGNED_IN, ask_to_sign_out, choose, focused, go_to, key, nodes, press, shows,
+    sign_in_with_code,
     support::{Instead, channels, http, in_voice, room, with},
     wait_for,
 };
@@ -190,7 +193,7 @@ fn the_side_buttons_of_the_mouse_go_back_and_forward(cx: &mut TestAppContext) {
     turn(cx, NavigationDirection::Forward);
     assert_eq!(title(cx), "CHESS");
     // Not behind a question.
-    press(cx, "Log Out");
+    ask_to_sign_out(cx);
     turn(cx, NavigationDirection::Forward);
     key(cx, "escape");
     assert_eq!(title(cx), "CHESS");
@@ -381,7 +384,7 @@ fn places_are_kept_for_remembered_addresses_only(cx: &mut TestAppContext) {
     press(cx, "Home");
     press(cx, "Remember installation");
     computer.connect(cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     settle(&voxly, cx);
     assert!(places(&computer).contains("chess"));
 
@@ -414,7 +417,7 @@ fn places_go_with_the_session_and_not_with_the_connection(cx: &mut TestAppContex
     wait_for(cx, "GENERAL");
     assert!(places(&computer).contains("chess"));
 
-    press(cx, "Log Out");
+    ask_to_sign_out(cx);
     press(cx, "Log Out");
     wait_for(cx, "Link code");
     assert!(!places(&computer).contains(&host), "{}", places(&computer));
@@ -441,7 +444,7 @@ fn no_question_follows_the_member_home(cx: &mut TestAppContext) {
         let refusal = Instead::Say(refusal.clone());
         computer.server.instead(socket, refusal);
     }
-    press(cx, "Log Out");
+    ask_to_sign_out(cx);
     computer.server.close_sockets();
     wait_for(cx, "Restoring your connection…");
     press(cx, "Home");

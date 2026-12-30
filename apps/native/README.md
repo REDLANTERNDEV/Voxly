@@ -7,8 +7,9 @@ a time after [the design](../../docs/designs/2026-12-29-native-desktop.md), and 
 Voxly under its own name until nothing is missing from it.
 
 So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
-channels with who is in voice, and holds a call, in English and Turkish and in both themes. It has
-no tray, updates or chat. Errors during a call are still in English only.
+channels with who is in voice and who else is a member, with their Status and Profile cards, and
+holds a call, in English and Turkish and in both themes. It has no tray, updates or chat. Errors
+during a call are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -27,7 +28,8 @@ Windows SDK, then run `cargo build --locked --release -p voxly-app` in this fold
 Start `voxly-preview.exe`, enter your Voxly address, press **Connect**, and choose **Sign in with
 browser**. A page opens in the browser, where you have to be signed in. Press **Open in desktop**,
 allow it, compare the number, and approve. A Link code from **Account & devices** works too, unless
-the server uses Turnstile. The bottom left says as whom you are signed in, and **Log Out** ends the sign-in when you are done.
+the server uses Turnstile. Your name at the bottom left opens a card that says as whom you are
+signed in. **Log Out** there ends the sign-in when you are done.
 
 The installed Voxly normally opens that link. While the program waits for it, ten minutes at most,
 it registers itself for your Windows user, and then removes that again. The installed app's own

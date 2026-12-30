@@ -132,11 +132,14 @@ async fn main() -> Result<()> {
                     say(json!({ "event": "signed-out", "why": format!("{why:?}") }));
                 }
                 Some(ClientEvent::SignOutFailed) => say(json!({ "event": "sign-out-failed" })),
+                Some(ClientEvent::StatusFailed) => say(json!({ "event": "status-failed" })),
                 Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
                 Some(
                     ClientEvent::Servers(_)
                     | ClientEvent::Channels { .. }
                     | ClientEvent::Late(_)
+                    | ClientEvent::Roster { .. }
+                    | ClientEvent::Status(_)
                     | ClientEvent::NotJoined
                     | ClientEvent::Members { .. },
                 ) => {}

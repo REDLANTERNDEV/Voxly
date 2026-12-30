@@ -3,9 +3,10 @@
 //! It answers from memory and never waits for the network, so a switch is immediate. It
 //! belongs to one Account at one Installation and goes with the session.
 
-use std::{collections::HashSet, path::PathBuf, time::Instant};
+use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Instant};
 
 use voxly_contract::{
+    people::{PresenceChoice, PresenceChoiceState, PresenceUser, PublicUser, UserRole},
     rooms::{JoinedServer, RoomKind, RoomSummary},
     voice::VoiceMemberState,
 };
@@ -16,6 +17,7 @@ use crate::{
     health::{Connection, Socket},
     known::{Channels, Known, Voice},
     places::Places,
+    roster::{Members, Own, Person, Presence, Roster},
 };
 
 /// More than anyone goes back.
@@ -44,7 +46,9 @@ pub enum Activity {
 }
 
 pub struct Workspace {
+    account: PublicUser,
     known: Known,
+    status: PresenceChoiceState,
     at: Option<Place>,
     back: Vec<Place>,
     forward: Vec<Place>,
@@ -58,10 +62,28 @@ pub struct Workspace {
     left: Option<String>,
 }
 
+/// Before anybody has signed in.
+impl Default for Workspace {
+    fn default() -> Self {
+        let nobody = PublicUser {
+            id: String::new(),
+            nickname: String::new(),
+            role: UserRole::Member,
+            banned_at: None,
+        };
+        Self::new(Places::default(), nobody)
+    }
+}
+
 impl Workspace {
-    pub fn new(places: Places) -> Self {
+    pub fn new(places: Places, account: PublicUser) -> Self {
         Self {
+            account,
             known: Known::default(),
+            status: PresenceChoiceState {
+                status: PresenceChoice::Online,
+                until: None,
+            },
             at: None,
             back: Vec::new(),
             forward: Vec::new(),
@@ -93,6 +115,10 @@ impl Workspace {
                 self.places.keep(server, room, category);
                 self.find_a_place(kind);
             }
+            ClientEvent::Roster { server, roster } => {
+                self.known.set_roster(server, roster.clone());
+            }
+            ClientEvent::Status(status) => self.status = status.clone(),
             ClientEvent::Members {
                 room,
                 members,
@@ -180,6 +206,78 @@ impl Workspace {
     /// A channel of any Server.
     pub fn any_room(&self, id: &str) -> Option<&RoomSummary> {
         self.known.room(id)
+    }
+
+    pub fn account(&self) -> &PublicUser {
+        &self.account
+    }
+
+    /// The Status the member picked, and until when.
+    pub fn status(&self) -> &PresenceChoiceState {
+        &self.status
+    }
+
+    /// What the member's own mark says. With Online picked that is what everybody else sees:
+    /// here the member can be away while they use Voxly on another computer.
+    pub fn presence(&self) -> Presence {
+        let mut rosters = self
+            .servers()
+            .iter()
+            .filter_map(|server| self.known.roster(&server.id));
+        Presence::own(
+            &self.status,
+            rosters.any(|roster| roster.is_idle(&self.account.id)),
+        )
+    }
+
+    /// The member as that Server knows them.
+    fn own<'a>(&'a self, server: &'a JoinedServer) -> Own<'a> {
+        let entry = self.known.roster(&server.id);
+        let entry = entry.and_then(|roster| roster.entry(&self.account.id));
+        let user = entry.map(Cow::Borrowed).unwrap_or_else(|| {
+            let nickname = server.nickname.as_ref().unwrap_or(&self.account.nickname);
+            Cow::Owned(PresenceUser {
+                mention_code: server.mention_code.clone(),
+                user_id: self.account.id.clone(),
+                nickname: nickname.clone(),
+                role: server.role.clone(),
+                role_ids: None,
+                status: None,
+                is_bot: None,
+            })
+        });
+        Own {
+            user,
+            presence: self.presence(),
+        }
+    }
+
+    /// Whom to list beside the channel that is open. `None` until anything is known.
+    pub fn members(&self, search: &str) -> Option<Members<'_>> {
+        let server = self.server()?;
+        let roster = self.known.roster(&server.id)?;
+        Some(roster.members(self.own(server), self.room(), search))
+    }
+
+    /// Somebody in the Server that is open. `None` once they are no longer in it.
+    pub fn person(&self, id: &str) -> Option<Person<'_>> {
+        let server = self.server()?;
+        self.known.roster(&server.id)?.person(id, self.own(server))
+    }
+
+    /// Whether that Account was deleted while this Server was known.
+    pub fn is_deleted(&self, id: &str) -> bool {
+        self.roster().is_some_and(|roster| roster.is_deleted(id))
+    }
+
+    /// Whether somebody is known to be no longer in the Server that is open.
+    pub fn has_left(&self, id: &str) -> bool {
+        let is_loaded = self.roster().is_some_and(Roster::is_loaded);
+        is_loaded && self.person(id).is_none()
+    }
+
+    pub fn roster(&self) -> Option<&Roster> {
+        self.known.roster(&self.server()?.id)
     }
 
     pub fn people(&self, room: &str) -> &[VoiceMemberState] {

@@ -11,12 +11,10 @@ use crate::{
     parts::{
         Control, Focus,
         buttons::{IconButton, State},
-        people::{Avatar, Whose},
         tip::Tip,
     },
     settings::{look, say},
     web::{icons, look::SIDEBAR, words},
-    words::{self as own, fill},
 };
 
 impl Voxly {
@@ -56,27 +54,18 @@ impl Voxly {
             .text_color(look.rail_fg)
             .children(status)
             .children(call)
-            .child(self.who(above, cx))
+            .child(self.who(above, window, cx))
             .into_any_element()
     }
 
-    /// Who the member is here, and the ways out.
-    fn who(&self, below_something: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// Who the member is here, and the way out.
+    fn who(
+        &self,
+        below_something: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let look = look(cx);
-        let title = self.open.as_ref();
-        let title = title.map(|address| self.entry.read(cx).title_of(address));
-        let title = SharedString::from(title.unwrap_or_default());
-        let avatar = Avatar {
-            whose: Whose::Account {
-                id: &self.own,
-                name: &self.nickname,
-            },
-            size: 28.,
-            speaking: false,
-            presence: None,
-            behind: look.rail_bg,
-        };
-        let who = fill(say(own::SIGNED_IN_AS, cx), "nickname", &self.nickname);
         div()
             .flex()
             .items_center()
@@ -84,38 +73,7 @@ impl Voxly {
             .when(below_something, |row| {
                 row.pt(px(8.)).border_t_1().border_color(look.rail_border)
             })
-            .child(
-                div()
-                    .id("who")
-                    .role(Role::Label)
-                    .aria_label(SharedString::from(who))
-                    .flex_1()
-                    .min_w_0()
-                    .pl(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(avatar.draw(look, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .line_height(px(17.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight(590.))
-                                    .truncate()
-                                    .child(self.nickname.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(look.rail_muted)
-                                    .truncate()
-                                    .child(title),
-                            ),
-                    ),
-            )
+            .child(self.chip(window, cx))
             .child(
                 IconButton::new(
                     look,
@@ -125,16 +83,6 @@ impl Voxly {
                     cx.listener(|this, _, window, cx| this.go_home(window, cx)),
                 )
                 .focus(&self.home),
-            )
-            .child(
-                IconButton::new(
-                    look,
-                    "sign-out",
-                    say(words::COMMON_LOGOUT, cx),
-                    icons::LEAVE,
-                    cx.listener(|this, _, window, cx| this.ask_sign_out(window, cx)),
-                )
-                .disabled(self.signing_out),
             )
             .into_any_element()
     }

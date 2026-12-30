@@ -3,6 +3,7 @@
 //! both themes, and words already in the member's language.
 
 pub mod buttons;
+pub mod cards;
 pub mod dialogs;
 pub mod field;
 pub mod layers;
@@ -53,6 +54,8 @@ pub enum Focus {
     /// The same band inside the outline.
     Checkbox,
     Outline,
+    /// An outline inside it, where what is around would cut one off.
+    Inside,
 }
 
 impl Control {
@@ -107,6 +110,7 @@ fn focus_mark(look: &Look, focus: Focus, radius: f32, border: f32) -> Vec<Div> {
         Focus::Button => vec![soft, band(2., 1., look.focus_line)],
         Focus::Checkbox => vec![soft, band(4., 2., look.accent)],
         Focus::Outline => vec![band(4., 2., look.focus_outline)],
+        Focus::Inside => vec![band(0., 2., look.accent)],
     };
     if let Some(outer) = mark.pop() {
         // So that a page or a dialog scrolls to it.

@@ -13,7 +13,7 @@ use crate::{
         loading,
     },
     settings::{fonts, look, say},
-    web::{icons, look::MEMBERBAR, words},
+    web::{icons, words},
     words::{self as own, Word},
 };
 
@@ -21,7 +21,6 @@ impl Voxly {
     /// The web's wide layout: the two rails above the dock, the page, and the members.
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.count_calls(cx);
-        let look = look(cx);
         let in_call = self.workspace.room();
         let in_call = in_call.is_some_and(|room| self.workspace.joined() == Some(&room.id));
         let rails = div()
@@ -39,23 +38,11 @@ impl Voxly {
             .gap(px(GAP))
             .child(rails)
             .child(self.dock(window, cx));
-        // Who is in the Server comes here. A voice channel takes its room.
+        // A voice channel takes the room of the list, and without a Server nobody is in it.
         let room = self.workspace.room();
         let is_voice = room.is_some_and(|room| room.kind != RoomKind::Text);
-        let members = (!is_voice).then(|| {
-            div()
-                .flex_none()
-                .w(px(MEMBERBAR))
-                .h_full()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(look.panel_separator)
-                .bg(linear_gradient(
-                    160.,
-                    linear_color_stop(look.surface_warm, 0.),
-                    linear_color_stop(look.surface, 0.3),
-                ))
-        });
+        let has_members = !is_voice && self.workspace.server().is_some();
+        let members = has_members.then(|| self.members(window, cx));
         let turn = |back| {
             cx.listener(move |this: &mut Self, _: &gpui::MouseDownEvent, _, cx| {
                 this.turn(back, cx);
@@ -72,7 +59,7 @@ impl Voxly {
                 turn(false),
             )
             .child(left)
-            .child(self.page(in_call, cx))
+            .child(self.page(in_call, window, cx))
             .children(members)
             .into_any_element()
     }
@@ -96,11 +83,11 @@ impl Voxly {
         });
     }
 
-    fn page(&self, in_call: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn page(&self, in_call: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let look = look(cx);
         let room = self.workspace.room();
         let body = if in_call {
-            self.stage(cx)
+            self.stage(window, cx)
         } else if let Some(room) = room {
             self.seen_from_outside(room, cx)
         } else if self.workspace.is_loaded() && self.workspace.servers().is_empty() {

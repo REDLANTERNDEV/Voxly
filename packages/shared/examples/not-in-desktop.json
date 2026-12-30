@@ -13,7 +13,6 @@
       "MusicCommandKind"
     ],
     "Between the server and a Music bot.": ["MusicPublishAck", "MusicCommandAck"],
-    "Arrives with Native 07, people and profile cards.": ["MemberProfile"],
     "Arrives with Native 20, reactions and the emoji catalogue.": ["ChatEmojiGroup", "ChatEmojiEntry"],
     "Arrives with Native 22, unread markers and notifications.": [
       "ServerNotificationMute",
@@ -41,6 +40,6 @@
       "AuditLogEntry",
       "AuditLogPage"
     ],
-    "Arrives with Native 26, Roles.": ["Permission", "RoleSummary", "RoleChange", "ServerRolesResponse"]
+    "Arrives with Native 26, Roles.": ["RoleChange"]
   }
 }

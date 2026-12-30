@@ -481,7 +481,7 @@ describe("a change on this side only", () => {
       after("export function validMentionRanges", "export function shouldRing() { return true; }\n$&"),
       /"shouldRing" is exported/
     );
-    assert.match(after("export interface MemberProfile", "interface MemberProfile"), /"MemberProfile" does not belong/);
+    assert.match(after("export interface DeviceSummary", "interface DeviceSummary"), /"DeviceSummary" does not belong/);
   });
 });
 

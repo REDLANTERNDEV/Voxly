@@ -16,7 +16,7 @@ use crate::{
 impl Field {
     /// What a browser offers in a field.
     pub(super) fn open_menu(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
-        let (this, name) = (cx.entity(), self.label);
+        let (this, name) = (cx.entity(), self.label.clone());
         let items = move |cx: &App| {
             let field = this.read(cx);
             let nothing = field.text.selected().is_empty();

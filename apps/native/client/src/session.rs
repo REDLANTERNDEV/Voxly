@@ -422,9 +422,19 @@ impl Session {
 
     /// `id` goes where the route's path has `:id`. An error names the path without it.
     pub(crate) async fn ask_about<R: Route>(&self, id: &str, body: &R::Body) -> Result<R::Answer> {
+        self.ask_about_member::<R>(id, "", body).await
+    }
+
+    /// The same for somebody in a Server: `member` goes where the path has `:member`.
+    pub(crate) async fn ask_about_member<R: Route>(
+        &self,
+        id: &str,
+        member: &str,
+        body: &R::Body,
+    ) -> Result<R::Answer> {
         let method = Method::from_bytes(R::METHOD.as_bytes())?;
         let body = Some(serde_json::to_value(body)?).filter(|body| !body.is_null());
-        let path = R::PATH.replace(":id", id);
+        let path = R::PATH.replace(":id", id).replace(":member", member);
         let (status, bytes) = self.send(method, &path, body.as_ref()).await?;
         if !status.is_success() {
             // The status and the server's own code, never the body: it can hold a token.
@@ -682,10 +692,17 @@ pub(crate) fn is_forbidden(error: &anyhow::Error) -> bool {
     answered.is_some_and(|answered| matches!(answered.status, 403 | 404))
 }
 
+/// Whether that is what the server gave as its reason.
+pub(crate) fn is_reason(error: &anyhow::Error, code: &str) -> bool {
+    let answered = error.downcast_ref::<Answered>();
+    answered.is_some_and(|answered| answered.code == code)
+}
+
 fn when(error: anyhow::Error, code: &str, trouble: Trouble) -> anyhow::Error {
-    match error.downcast_ref::<Answered>() {
-        Some(answered) if answered.code == code => trouble.into(),
-        _ => error,
+    if is_reason(&error, code) {
+        trouble.into()
+    } else {
+        error
     }
 }
 

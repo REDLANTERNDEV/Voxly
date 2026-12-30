@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { chromium } from "@playwright/test";
 import { io } from "socket.io-client";
+import { roleColors } from "@voxly/shared";
 import { freePort, healthy, root, serve, wait } from "./server.mjs";
 
 const pictures = process.argv[2] && resolve(process.argv[2]);
@@ -105,13 +106,17 @@ function member() {
 
 /** In voice without sound: the server only knows what a member says of themselves. */
 const voices = [];
-async function enter(who, room, media = {}) {
+function browse(who) {
   const socket = io(base, {
     transports: ["websocket"],
     forceNew: true,
     extraHeaders: { ...own, origin: base, cookie: who.cookie() }
   });
   voices.push(socket);
+  return socket;
+}
+async function enter(who, room, media = {}) {
+  const socket = browse(who);
   await once(socket, "connect");
   const quiet = { mic: true, camera: false, screen: false, deafened: false, speaking: false };
   const joined = await socket.emitWithAck("voice:join", { roomId: room, media: { ...quiet, ...media } });
@@ -136,6 +141,33 @@ async function room(server, name, kind = "text", more = {}) {
 async function category(server, name) {
   const { category } = await owner.call("POST", at(server, "/categories"), { name });
   known[name] = category.id;
+}
+async function role(name, more = {}) {
+  const { role } = await owner.call("POST", at("first", "/roles"), { name });
+  known[name] = role.id;
+  await owner.call("PATCH", at("first", `/roles/${role.id}`), more);
+}
+const give = (who, name) => owner.call("PUT", at("first", `/members/${who.id}/roles/${known[name]}`));
+
+/** Online without being in voice. */
+async function appear(who) {
+  const socket = browse(who);
+  await once(socket, "connect");
+  return socket;
+}
+async function choose(who, choice) {
+  const { ok } = await (who.socket ??= await appear(who)).emitWithAck("presence:setChoice", choice);
+  assert.ok(ok, JSON.stringify(choice));
+}
+/** Who is online in the first Server, as somebody who comes just now is told. */
+async function presence(who) {
+  const socket = browse(who);
+  const told = new Promise((done) =>
+    socket.on("presence:serverSnapshot", ({ serverId, users }) => serverId === known.first && done(users))
+  );
+  const users = await told;
+  socket.disconnect();
+  return users;
 }
 const only = (...users) => ({ access: { isPrivate: true, listed: false, userIds: users } });
 const listed = (...users) => ({ access: { isPrivate: true, listed: true, userIds: users } });
@@ -198,6 +230,20 @@ const actions = {
   "kick-from-club": () => owner.call("POST", at("club", `/members/${native.id}/kick`)),
   "return-to-club": () => invite(native, "club"),
   "club-id": () => known.club,
+  "come-online": async () => {
+    people[1].socket = await appear(people[1]);
+  },
+  "be-busy": () => choose(people[1], { status: "dnd", duration: { mode: "indefinite" } }),
+  "go-offline": () => people[1].socket.disconnect(),
+  "rename-member": () => owner.call("PATCH", at("first", `/members/${people[1].id}/nickname`), { nickname: "Selin" }),
+  cut: () => sockets.forEach((socket) => socket.destroy()),
+  "create-role": () => role("Guides", { separate: true, color: roleColors[3] }),
+  "give-role": () => give(people[1], "Guides"),
+  /** What the server last told others of the member at the window. */
+  "native-status": async () => {
+    const seen = await presence(people[1]);
+    return seen.find(({ userId }) => userId === native.id)?.status ?? "offline";
+  },
   /** The next answer about the Club's channels stays here. */
   hold: () => {
     held = { path: at("club", "/rooms") };
@@ -255,6 +301,15 @@ async function compare() {
   await enter(people[0], known.voice, { screen: true, camera: true });
   await enter(people[1], known.voice, { mic: false, deafened: true });
   await enter(people[2], known["Board room"], { mic: false });
+
+  // Somebody of every kind in the list of members.
+  await role("Guides", { separate: true, color: roleColors[3] });
+  await role("Night shift", { color: roleColors[0] });
+  await give(people[1], "Guides");
+  await give(people[1], "Night shift");
+  await give(native, "Night shift");
+  await choose(people[1], { status: "dnd", duration: { mode: "indefinite" } });
+  await owner.call("PATCH", at("club", `/members/${native.id}/nickname`), { nickname: "Kulüpte" });
 
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
@@ -317,6 +372,46 @@ async function compare() {
   tell(`server ${known.first}`);
   tell(`open ${known.text}`);
   await both("text");
+  // What opens over the page. The window is pressed where the first page has it.
+  const press = async (find) => {
+    const box = await find(pages[0].page).boundingBox();
+    for (const { page } of pages) await find(page).click();
+    tell("theme light");
+    tell("language en");
+    await wait(300);
+    tell(`click ${Math.round(box.x + box.width / 2)} ${Math.round(box.y + box.height / 2)}`);
+    await wait(700);
+  };
+  const leave = async () => {
+    for (const { page } of pages) await page.keyboard.press("Escape");
+    tell("key escape");
+    await wait(300);
+  };
+  const row = (name) => (page) => page.locator(".member-row", { hasText: name }).first();
+  const chip = (page) => page.locator(".account-menu > summary:visible");
+  await press(chip);
+  await both("account");
+  await press((page) => page.locator(".account-status-row"));
+  await both("status");
+  await leave();
+  await leave();
+  await press(row("Şule"));
+  await both("profile");
+  await leave();
+  await press(row("Native"));
+  await both("own-profile");
+  await leave();
+  await press(chip);
+  await press((page) => page.locator("button.account-card-row:not(.account-status-row)").first());
+  await wait(500);
+  await press((page) => page.locator(".profile-server-field input").first());
+  for (const { page } of pages) await page.keyboard.type("Someone");
+  for (const letter of "someone") tell(`key ${letter}`);
+  await both("nicknames");
+  for (const { page } of pages) await page.locator(".profile-unsaved .btn-ghost").click();
+  for (let typed = "someone".length; typed > 0; typed--) tell("key backspace");
+  await wait(300);
+  await leave();
   tell(`open ${known.voice}`);
   await wait(1500);
   await both("call");

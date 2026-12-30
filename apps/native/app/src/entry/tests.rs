@@ -183,6 +183,16 @@ pub fn choose(cx: &mut VisualTestContext, row: &str) {
     panic!("no “{row}” in the menu: {:#?}", nodes(cx));
 }
 
+/// What is there for whoever is signed in.
+pub const SIGNED_IN: &str = "account menu";
+
+/// As far as the question.
+#[track_caller]
+pub fn ask_to_sign_out(cx: &mut VisualTestContext) {
+    press(cx, "Deniz account menu");
+    press(cx, "Log Out");
+}
+
 pub fn sign_in_with_code(cx: &mut VisualTestContext) {
     wait_for(cx, "Link code");
     go_to(cx, "Link code");
@@ -201,7 +211,7 @@ fn an_address_is_added_once_and_opens_by_itself_from_then_on(cx: &mut TestAppCon
         cx.simulate_input("Home server");
         press(cx, "Connect");
         sign_in_with_code(cx);
-        wait_for(cx, "Log Out");
+        wait_for(cx, SIGNED_IN);
         assert!(!shows(cx, "cannot store your sign-in"));
     }
     let saved = computer.saved();
@@ -212,7 +222,7 @@ fn an_address_is_added_once_and_opens_by_itself_from_then_on(cx: &mut TestAppCon
     // As after closing the program, or restarting the computer.
     let claims = computer.server.times_asked("POST /api/devices/links/claim");
     let (_, cx) = computer.open(None, cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     let again = computer.server.times_asked("POST /api/devices/links/claim");
     assert_eq!(claims, again, "it signed in again");
 }
@@ -260,7 +270,7 @@ fn an_address_is_saved_only_when_wanted_and_when_voxly_answers(cx: &mut TestAppC
     key(cx, "space");
     computer.connect(cx);
     sign_in_with_code(cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     assert!(computer.saved().list().is_empty());
 }
 
@@ -286,7 +296,7 @@ fn forgetting_an_address_keeps_the_member_signed_in(cx: &mut TestAppContext) {
     assert_eq!(computer.server.times_asked("POST /api/logout"), 0);
 
     computer.connect(cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
 }
 
 #[gpui::test]
@@ -297,14 +307,14 @@ fn signing_out_ends_the_session_and_keeps_the_address(cx: &mut TestAppContext) {
     computer.saved().remember(&address, "Home server").unwrap();
     let (_, cx) = computer.open(None, cx);
     press(cx, "Launch Home server");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
 
     // The server cannot be told, so nothing is over.
     let broken = http(500, "", &json!({}));
     computer
         .server
         .instead("POST /api/logout", Instead::Say(broken));
-    press(cx, "Log Out");
+    ask_to_sign_out(cx);
     assert!(shows(cx, "Sign out?"));
     assert!(shows(cx, "You are signed in to Home server as Deniz."));
     // The safe choice has the focus.
@@ -313,7 +323,7 @@ fn signing_out_ends_the_session_and_keeps_the_address(cx: &mut TestAppContext) {
     wait_for(cx, "you are still signed in");
     assert_eq!(computer.sessions(), 1);
 
-    press(cx, "Log Out");
+    ask_to_sign_out(cx);
     press(cx, "Log Out");
     wait_for(cx, "You signed out on this computer.");
     wait_for(cx, "Link code");
@@ -330,8 +340,11 @@ fn the_window_says_who_is_signed_in(cx: &mut TestAppContext) {
     wait_for(cx, "Link code");
     assert!(!shows(cx, "Deniz"));
     sign_in_with_code(cx);
-    wait_for(cx, "Log Out");
-    assert!(shows(cx, "Signed in as Deniz"));
+    wait_for(cx, SIGNED_IN);
+    assert!(shows(cx, "Deniz account menu"));
+    press(cx, "Deniz account menu");
+    let place = computer.server.at().short();
+    assert!(shows(cx, &format!("Signed in to {place} as Deniz")));
     cx.update(|_, cx| {
         let language = Some(Language::Turkish);
         settings::choose(
@@ -342,7 +355,10 @@ fn the_window_says_who_is_signed_in(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(shows(cx, "Deniz olarak giriş yapıldı"));
+    assert!(shows(
+        cx,
+        &format!("{place} kurulumunda Deniz olarak giriş yaptın")
+    ));
 }
 
 #[gpui::test]
@@ -353,7 +369,7 @@ fn a_session_that_ended_elsewhere_says_so_in_the_webs_words(cx: &mut TestAppCont
     computer.saved().remember(&address, "").unwrap();
     let (_, cx) = computer.open(None, cx);
     press(cx, &format!("Launch {}", address.short()));
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
 
     computer.server.revoke();
     computer.server.close_sockets();
@@ -378,7 +394,7 @@ fn a_session_that_ends_while_the_member_is_at_home_takes_nothing_from_them(
     // While typing.
     let (_, cx) = computer.open(None, cx);
     press(cx, "Launch One");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     press(cx, "Home");
     go_to(cx, "Installation address");
     computer.server.revoke();
@@ -389,7 +405,7 @@ fn a_session_that_ends_while_the_member_is_at_home_takes_nothing_from_them(
     // On the way to another one, it is said afterwards.
     press(cx, "Launch One");
     sign_in_with_code(cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     press(cx, "Home");
     press(cx, "Launch Other");
     wait_for(cx, "Link code");
@@ -417,8 +433,8 @@ fn a_question_goes_with_the_installation_it_was_about(cx: &mut TestAppContext) {
         .unwrap();
     let (_, cx) = computer.open(None, cx);
     press(cx, "Launch One");
-    wait_for(cx, "Log Out");
-    press(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
+    ask_to_sign_out(cx);
     assert!(shows(cx, "Sign out?"));
     computer.server.revoke();
     computer.server.close_sockets();
@@ -449,14 +465,14 @@ fn a_link_to_an_unknown_address_is_asked_about_first(cx: &mut TestAppContext) {
     }
     let (_, cx) = computer.open(Some(computer.link()), cx);
     press(cx, "Open");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     assert_eq!(computer.saved().to_open(), Some(&computer.server.at()));
 
     // It is known now, and the member is in: they keep the Account they have.
     let route = "POST /api/devices/desktop-authorizations";
     let claims = computer.server.times_asked(route);
     let (_, cx) = computer.open(Some(computer.link()), cx);
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     assert_eq!(computer.server.times_asked(route), claims);
 }
 
@@ -509,7 +525,7 @@ fn an_unreachable_address_can_be_left_for_another(cx: &mut TestAppContext) {
     assert_eq!(computer.sessions(), 1, "a failure signed the member out");
     press(cx, "Choose another installation");
     press(cx, "Launch Home server");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
 }
 
 #[gpui::test]
@@ -520,7 +536,7 @@ fn home_is_there_while_an_installation_is_open(cx: &mut TestAppContext) {
     computer.saved().remember(&address, "Home server").unwrap();
     let (_, cx) = computer.open(None, cx);
     press(cx, "Launch Home server");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     let asked = computer.server.times_asked("GET /api/health");
 
     press(cx, "Home");
@@ -536,7 +552,7 @@ fn home_is_there_while_an_installation_is_open(cx: &mut TestAppContext) {
     assert!(computer.saved().is_default(&address));
 
     press(cx, "Launch Friends");
-    assert!(shows(cx, "Log Out"));
+    assert!(shows(cx, SIGNED_IN));
     assert_eq!(
         computer.server.times_asked("GET /api/health"),
         asked,
@@ -553,7 +569,7 @@ fn leaving_a_call_for_another_installation_is_asked_about_first(cx: &mut TestApp
     saved.remember(&other.server.at(), "Other").unwrap();
     let (voxly, cx) = one.open(None, cx);
     press(cx, "Launch One");
-    wait_for(cx, "Log Out");
+    wait_for(cx, SIGNED_IN);
     voxly.update(cx, |voxly, _| voxly.pretend_to_be_in_a_call());
 
     press(cx, "Home");
@@ -569,7 +585,7 @@ fn leaving_a_call_for_another_installation_is_asked_about_first(cx: &mut TestApp
     // Nobody got in there yet, so the first is still open.
     press(cx, "Choose another installation");
     press(cx, "Back to One");
-    assert!(shows(cx, "Log Out"));
+    assert!(shows(cx, SIGNED_IN));
     assert!(one.server.sockets() > 0);
 }
 
@@ -640,7 +656,7 @@ fn a_version_that_stopped_fitting_is_said_to_a_member_at_home(cx: &mut TestAppCo
     for elsewhere in [false, true] {
         let (_, cx) = computer.open(None, cx);
         press(cx, "Launch One");
-        wait_for(cx, "Log Out");
+        wait_for(cx, SIGNED_IN);
         press(cx, "Home");
         assert_eq!(focused(cx), "Back to One");
         if elsewhere {

@@ -16,7 +16,8 @@ use gpui::{
 
 use super::{
     layers::{self, Layer, surface},
-    place::{Beside, Place, Side, room},
+    people::{Presence, presence_mark},
+    place::{ASIDE, Beside, Place, Side, room},
     switches::tick,
     tip::Tip,
 };
@@ -65,6 +66,10 @@ pub struct Row {
     icon: Option<Icon>,
     /// A dot before the label. Without a colour it is hollow.
     dot: Option<Option<Colour>>,
+    /// The mark that Status would give, in the same place.
+    presence: Option<Presence>,
+    /// Whether it is the one of several that is so now.
+    picked: Option<bool>,
     danger: bool,
     can: Can,
     what: What,
@@ -78,6 +83,8 @@ impl Row {
             detail: None,
             icon: None,
             dot: None,
+            presence: None,
+            picked: None,
             danger: false,
             can: Can::Yes,
             what,
@@ -127,6 +134,16 @@ impl Row {
         self
     }
 
+    pub fn presence(mut self, presence: Presence) -> Self {
+        self.presence = Some(presence);
+        self
+    }
+
+    pub fn picked(mut self, picked: bool) -> Self {
+        self.picked = Some(picked);
+        self
+    }
+
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
@@ -170,6 +187,8 @@ pub struct Menu {
     key: ElementId,
     name: Said,
     place: Place,
+    /// It opens to the side of its place, as a list does from a row.
+    aside: bool,
     items: Items,
     levels: Vec<Level>,
     focus: FocusHandle,
@@ -238,15 +257,39 @@ impl Menu {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let (key, focus) = (key.into(), cx.focus_handle());
+        Self::open_at(key.into(), name.into(), (place, false), items, window, cx);
+    }
+
+    /// From a row, to its side.
+    pub fn open_aside(
+        key: impl Into<ElementId>,
+        name: impl Into<Said>,
+        place: Place,
+        items: impl Fn(&App) -> Vec<Item> + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        Self::open_at(key.into(), name.into(), (place, true), items, window, cx);
+    }
+
+    fn open_at(
+        key: ElementId,
+        name: Said,
+        (place, aside): (Place, bool),
+        items: impl Fn(&App) -> Vec<Item> + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let focus = cx.focus_handle();
         let covers = Rc::<RefCell<Vec<_>>>::default();
         // At the pointer it only ever opens. Beside a button, the button closes it too.
         let toggles = place.bounds().size != Size::default();
         let menu = cx.new(|cx| {
             let mut menu = Self {
                 key: key.clone(),
-                name: name.into(),
+                name,
                 place,
+                aside,
                 items: Rc::new(items),
                 levels: vec![Level::default()],
                 focus: focus.clone(),
@@ -518,6 +561,7 @@ impl Menu {
             .debug_selector(|| format!("row-{}", row.id))
             .role(match row.what {
                 What::Check { .. } => Role::MenuItemCheckBox,
+                What::Do(_) if row.picked.is_some() => Role::MenuItemRadio,
                 _ => Role::MenuItem,
             })
             .aria_label(row.label.clone())
@@ -542,7 +586,12 @@ impl Menu {
             .line_height(px(21.))
             .text_color(text)
             .when(!disabled, |it| it.cursor_pointer())
-            .when(chosen && !disabled, |it| it.bg(fill))
+            .when(chosen && !disabled || row.picked == Some(true), |it| {
+                it.bg(fill)
+            })
+            .when_some(row.picked, |it, picked| {
+                it.aria_toggled(Toggled::from(picked))
+            })
             .when(chosen, |it| it.child(level.place.mark()))
             .when(marked, |it| {
                 it.child(
@@ -593,6 +642,10 @@ impl Menu {
                     None => dot.border(px(1.5)).border_color(look.role_dot_plain),
                 })
             })
+            .children(
+                row.presence
+                    .map(|presence| presence_mark(look, presence, 11., 0., look.surface)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -632,7 +685,7 @@ impl Menu {
             .iter()
             .any(|item| matches!(item, Item::Row(row) if !matches!(row.what, What::Do(_))));
         let width = match (depth, rich) {
-            (0, _) => 220.,
+            (0, _) if !self.aside => 220.,
             (_, true) => 248.,
             (_, false) => 180.,
         };
@@ -669,6 +722,7 @@ impl Menu {
             .gap(px(2.))
             .children(rows);
         let (place, gap, sides): (_, _, &[Side]) = match depth.checked_sub(1) {
+            None if self.aside => (&self.place, 8., ASIDE),
             None => (&self.place, 0., &[Side::Below, Side::Above]),
             Some(parent) => {
                 let parent = &self.levels[parent];
@@ -676,7 +730,7 @@ impl Menu {
                 let sides: &[Side] = if parent.went.get() == Side::Left {
                     &[Side::Left, Side::Right, Side::Below, Side::Above]
                 } else {
-                    &[Side::Right, Side::Left, Side::Below, Side::Above]
+                    ASIDE
                 };
                 (&parent.place, 8., sides)
             }
@@ -704,7 +758,7 @@ impl Menu {
             .child(Tip::draw(look(cx), why.clone(), cx));
         Some(Beside {
             place: level.place.clone(),
-            sides: &[Side::Right, Side::Left, Side::Below, Side::Above],
+            sides: ASIDE,
             gap: 14.,
             went: Rc::default(),
             covers: self.covers.clone(),

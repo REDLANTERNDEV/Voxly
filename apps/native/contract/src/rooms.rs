@@ -5,6 +5,8 @@
 
 use serde::Deserialize;
 
+use crate::people::UserRole;
+
 words! {
     pub enum RoomKind {
         Text = "text",
@@ -15,9 +17,16 @@ words! {
 /// A Server the Account is a member of.
 #[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct JoinedServer {
     pub id: String,
     pub name: String,
+    /// The member's own here.
+    pub role: UserRole,
+    /// What they are called here only. Without it, the account nickname shows.
+    pub nickname: Option<String>,
+    pub mention_code: Option<String>,
+    pub afk_timeout_minutes: u32,
 }
 
 /// A channel as this member may see it.

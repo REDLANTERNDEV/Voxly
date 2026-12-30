@@ -2478,11 +2478,34 @@ export interface RoomsResponse {
 export interface JoinedServer {
   id: string;
   name: string;
+  role: UserRole;
+  /** What they are called here only; null where the account nickname shows. */
+  nickname: string | null;
+  mentionCode: string | null;
+  afkTimeoutMinutes: AfkTimeoutMinutes;
 }
 
 /** In the order the rail shows them. */
 export interface JoinedServersResponse {
   servers: JoinedServer[];
+}
+
+/** Every member of a Server, here or not. Who is online comes over the socket. */
+export interface ServerDirectoryResponse {
+  members: PresenceUser[];
+}
+
+export interface MemberProfileResponse {
+  profile: MemberProfile;
+}
+
+/** Null takes the nickname of a Server away, and the account nickname shows again. */
+export interface NicknameChange {
+  nickname: string | null;
+}
+
+export interface NicknameChanged {
+  user: PresenceUser;
 }
 
 export interface RtcIceServer {
@@ -2529,6 +2552,10 @@ export interface DesktopRequests {
   "POST /api/logout": { answer: undefined };
   "GET /api/servers": { answer: JoinedServersResponse };
   "GET /api/servers/:id/rooms": { answer: RoomsResponse };
+  "GET /api/servers/:id/directory": { answer: ServerDirectoryResponse };
+  "GET /api/servers/:id/roles": { answer: ServerRolesResponse };
+  "GET /api/servers/:id/members/:member/profile": { answer: MemberProfileResponse };
+  "PATCH /api/servers/:id/members/:member/nickname": { body: NicknameChange; answer: NicknameChanged };
   "GET /api/rtc/config": { answer: RtcConfigResponse };
   "POST /api/devices/links/claim": { body: { code: string }; answer: DeviceLinkClaim };
   "POST /api/devices/links/collect": { body: { claimToken: string }; answer: DeviceSignInOutcome };

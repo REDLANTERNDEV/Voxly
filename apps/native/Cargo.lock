@@ -6568,6 +6568,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "jiff 1.1.1",
  "log",
  "parking_lot",
  "serde_json",

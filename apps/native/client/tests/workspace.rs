@@ -1,102 +1,20 @@
 //! What a member sees of their Servers and channels while the server changes them.
 
+mod member;
 mod support;
 
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
+use member::Member;
 use serde_json::json;
 use support::{Folder, Instead, Server, channels, http, in_voice, room, with};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use voxly_client::{
-    Client, ClientCommand, ClientEvent,
+    ClientEvent,
     health::{Connection, Socket},
     places::Places,
-    session::Session,
     workspace::{Activity, Workspace},
 };
-use voxly_media::audio::Devices;
-
-struct Member {
-    workspace: Workspace,
-    commands: mpsc::UnboundedSender<ClientCommand>,
-    events: mpsc::UnboundedReceiver<ClientEvent>,
-    problems: Vec<String>,
-}
-
-impl Member {
-    async fn start(server: &Server, folder: &Folder) -> Self {
-        let session = server.sign_in(folder.keep()).await;
-        let mut member = Self::with(&session, places(server, &folder.file("places.json"))).await;
-        member.listed().await;
-        member
-    }
-
-    async fn with(session: &Session, places: Places) -> Self {
-        let user = session.me().await.unwrap();
-        let (commands, events) = Client::start(session.clone(), user, Devices::Synthetic);
-        Self {
-            workspace: Workspace::new(places),
-            commands,
-            events,
-            problems: Vec::new(),
-        }
-    }
-
-    async fn next(&mut self) -> ClientEvent {
-        let event = tokio::time::timeout(Duration::from_secs(10), self.events.recv());
-        let event = event.await.expect("nothing happened").expect("it ended");
-        if let ClientEvent::Problem(text) = &event {
-            self.problems.push(text.clone());
-        }
-        self.workspace.hear(&event);
-        event
-    }
-
-    /// Until everything has arrived that is asked for after a connect.
-    async fn listed(&mut self) {
-        while !matches!(self.next().await, ClientEvent::Listed) {}
-    }
-
-    async fn until(&mut self, what: &str, wanted: impl Fn(&Workspace) -> bool) {
-        let seen = async {
-            while !wanted(&self.workspace) {
-                self.next().await;
-            }
-        };
-        let seen = tokio::time::timeout(Duration::from_secs(10), seen).await;
-        seen.unwrap_or_else(|_| panic!("never: {what}"));
-    }
-
-    /// Long enough for an answer that must change nothing to have done its harm.
-    async fn a_moment(&mut self) {
-        let _ = tokio::time::timeout(Duration::from_millis(300), async {
-            loop {
-                self.next().await;
-            }
-        })
-        .await;
-    }
-
-    fn open_server(&mut self, server: &str) {
-        if let Some(command) = self.workspace.open_server(server) {
-            let _ = self.commands.send(command);
-        }
-    }
-
-    fn names(&self) -> Vec<&str> {
-        let channels = self.workspace.channels().expect("no channels yet");
-        channels.rooms.iter().map(|room| &*room.name).collect()
-    }
-
-    fn at(&self) -> (&str, Option<&str>) {
-        let server = self.workspace.server().map_or("", |server| &server.name);
-        (server, self.workspace.room().map(|room| &*room.name))
-    }
-}
-
-fn places(server: &Server, file: &Path) -> Places {
-    Places::read(Some(file.to_owned()), &server.at(), "u")
-}
 
 async fn two_servers() -> Server {
     let server = Server::start().await;

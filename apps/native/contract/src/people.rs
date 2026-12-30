@@ -23,6 +23,26 @@ words! {
         Invisible = "invisible",
     }
 
+    /// The two Roles every Server has. The others are made by members.
+    pub enum RoleKind {
+        Everyone = "everyone",
+        Admin = "admin",
+    }
+
+    pub enum Permission {
+        CreateInvites = "createInvites",
+        ManageChannels = "manageChannels",
+        ManageServer = "manageServer",
+        ManageRoles = "manageRoles",
+        ManageMembers = "manageMembers",
+        VoiceModeration = "voiceModeration",
+        MoveMembers = "moveMembers",
+        ManageMessages = "manageMessages",
+        ManageInvites = "manageInvites",
+        ViewAuditLog = "viewAuditLog",
+        Administrator = "administrator",
+    }
+
     pub enum AccountDeletedReason {
         RequestApproved = "request_approved",
         OwnerInitiated = "owner_initiated",
@@ -53,6 +73,43 @@ pub struct PresenceUser {
     pub status: Option<PresenceStatus>,
     /// Without it, a person.
     pub is_bot: Option<bool>,
+}
+
+#[derive(Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RoleSummary {
+    pub id: String,
+    pub server_id: String,
+    /// Without one, each client words it by its kind.
+    pub name: Option<String>,
+    pub color: Option<String>,
+    /// The highest is first in every list.
+    pub position: i64,
+    /// Those who hold it have a group of their own among the members.
+    pub separate: bool,
+    pub permissions: Vec<Permission>,
+    pub kind: Option<RoleKind>,
+    pub mentionable: bool,
+}
+
+/// What a Profile card asks for: one person, as this member may see them.
+#[derive(Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct MemberProfile {
+    pub user_id: String,
+    pub account_nickname: String,
+    pub joined_at: String,
+    /// Only those both are in.
+    pub mutual_servers: Vec<MutualServer>,
+}
+
+#[derive(Clone, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct MutualServer {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

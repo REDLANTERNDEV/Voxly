@@ -9,13 +9,13 @@ it gets fixes only, and nothing here may change it.
 
 ## Crates
 
-| Crate      | What it holds                                                                           | Uses                            |
-| ---------- | --------------------------------------------------------------------------------------- | ------------------------------- |
-| `app`      | The GPUI interface; the program is `voxly-preview`                                      | all the others                  |
-| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                     | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                   | `platform`, `contract`          |
-| `platform` | Capture, the `voxly:` link, encryption, files, language, title bar, Preview's own names | none of ours                    |
-| `contract` | Wire types and the peer rules of `packages/shared`                                      | none of ours                    |
+| Crate      | What it holds                                                                                              | Uses                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                                                         | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                        | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                      | `platform`, `contract`          |
+| `platform` | Capture, input and locking, the `voxly:` link, encryption, files, language, title bar, Preview's own names | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                                                         | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
   everything else is tested without a window. `contract/tests/boundaries.rs`
@@ -93,7 +93,10 @@ that folder.
 - What can be higher than the window scrolls with `parts/scrolled`, so that the keyboard reaches
   all of it.
 - Put what opens beside something at a `Place`. `parts/place.rs` alone decides where there is
-  room.
+  room. `Menu::open_aside` and `Layer::aside` try the sides first, for what must not cover the
+  list it came from.
+- A mark that says something, such as a presence dot, needs its word in the name of the control
+  that holds it.
 
 A new part, or a new state of one, belongs in `app/src/gallery.rs` and in `lab/gallery.mjs`,
 which saves pictures of it beside the web client's own, in both themes and languages. Look at
@@ -246,6 +249,37 @@ them: `rail.rs`, `page.rs`, `dock.rs` and `reconnect.rs`.
 - The web's reconnect overlay cannot be read in the light theme. Preview uses the theme's own
   text there, and does not copy that.
 
+## Members, Status and Profile Cards
+
+ADR-0035, ADR-0040 and ADR-0047 hold the why. In `client`, `roster.rs` holds who is in a Server
+and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/src/app` draws them:
+`members.rs`, `account.rs`, `profile.rs` and `nicknames.rs`.
+
+- Only presence says that somebody is online. A directory, a Role or a nickname changes how a
+  member looks and never whether they are there, and an update without a Status keeps the known one.
+- Invisible comes from the member's own choice in `Workspace` and shows on their own row and
+  avatar only. Never write it into the roster.
+- With Online picked, the member's own mark is what the server measured. It alone knows whether
+  every one of their connections is Idle.
+- `platform::activity` says that there was input or that the computer was locked. Never let it
+  say what was typed, where, or in which program. Outside Windows it sees nothing, and only
+  input in the window counts.
+- Only a change of Idle is sent, and it is said once more after a connect if it is still true.
+  Locking makes the member Idle at once but does not bring the move to the AFK room closer:
+  `Idle::moves_to` counts real input, and only where input in every program is seen. Calls use
+  that rule from #69 on.
+- Every name or face that opens a Profile card goes through `opens_profile` with a `Whose`. A
+  Deleted account opens nothing, and an open card closes when its Account is deleted. That is not
+  a Former member, whose card says that they left.
+- A Profile is asked for one person at a time, and an answer about somebody else is dropped.
+  `member_not_found` means a Former member; any other failure can be tried again. The card names
+  only Servers that the member is in too.
+- A Bot has its tag and is in no count of members.
+- Unsaved nicknames refuse every way out until they are saved or reset. Home stays in reach
+  without a connection, so they are kept there, and asked about before another Installation or
+  closing the window would lose them.
+- Dates are written by `dates.rs`, in the member's language.
+
 ## Calls
 
 - The desktop is an ordinary mesh peer: the same join, the same comparison of
@@ -273,8 +307,9 @@ them: `rail.rs`, `page.rs`, `dock.rs` and `reconnect.rs`.
   WebSocket library would write its request, and that holds the session.
 - A type that holds a session, cookie or launch secret does not implement
   `Debug`. List a new one in `client/tests/secrecy.rs`. Signals do, and carry connection passwords: never log one.
-- The types of a Server, a channel and a category have no `Debug` either: a member can lose
-  sight of a channel, and a log stays.
+- The types of a Server, a channel, a category, a Role and a person have no `Debug` either: a
+  member can lose sight of a channel, what somebody is called is not for others to read, and a
+  log stays.
 - Installations are reached over HTTPS. Plain HTTP is for loopback only.
   Redirects are not followed.
 
@@ -305,9 +340,10 @@ wrote down, and throws it away. From the repository root:
 npm run build -w @voxly/server && node apps/native/lab/session.mjs
 ```
 
-After changing the lists or the rails, try them on a real server too. It creates, renames, moves
-and deletes channels, takes access away, holds an answer back and restarts, and searches the
-tree for screen readers and the loudest log for Hidden channels:
+After changing the lists, the rails, members, Status or the Profile card, try them on a real
+server too. It creates, renames, moves and deletes channels, changes presence, nicknames and
+Roles, takes access away, holds an answer back and restarts, and searches the tree for screen
+readers and the loudest log for Hidden channels:
 
 ```bash
 npm run build -w @voxly/server && node apps/native/lab/rail.mjs

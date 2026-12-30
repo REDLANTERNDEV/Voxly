@@ -54,6 +54,8 @@ pub enum Outcome {
     /// The address was forgotten, or the session there is over. What is kept for whoever
     /// was in goes too.
     Forget(Address),
+    /// What is not saved in the open Installation can go.
+    Discard,
 }
 
 #[derive(Clone, Copy)]
@@ -83,6 +85,8 @@ pub struct Entered {
 pub struct Current {
     pub address: Address,
     pub in_call: bool,
+    /// The member has written something there that is not saved.
+    pub unsaved: bool,
 }
 
 enum Page {
@@ -416,7 +420,32 @@ impl Entry {
         self.go(going, window, cx);
     }
 
-    /// Asks first when that would end a call.
+    /// Before something that would lose what is not saved.
+    pub fn ask_about_unsaved(
+        &mut self,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = &self.current else { return };
+        let (this, title) = (cx.weak_entity(), self.title_of(&current.address));
+        let question = Question {
+            title: words::UNSAVED_MESSAGE.into(),
+            copy: (move |cx: &App| fill(say(own::UNSAVED_HELP, cx), "name", &title).into()).into(),
+            confirm: own::UNSAVED_CONFIRM.into(),
+            tone: Tone::Danger,
+            typed: None,
+            act: std::rc::Rc::new(move |window, cx| {
+                let _ = this.update(cx, |this, cx| then(this, window, cx));
+            }),
+        };
+        question
+            .dialog("unsaved", window, cx)
+            .otherwise(&self.first)
+            .open(window, cx);
+    }
+
+    /// Asks first when that would end a call or lose something unsaved.
     fn go(&mut self, going: Going, window: &mut Window, cx: &mut Context<Self>) {
         let Some(current) = &self.current else {
             return self.travel(going, window, cx);
@@ -424,6 +453,16 @@ impl Entry {
         if current.address == going.address {
             self.remember(&going.remember, &going.address, cx);
             return cx.emit(Outcome::Back);
+        }
+        if current.unsaved {
+            let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                if let Some(current) = &mut this.current {
+                    current.unsaved = false;
+                }
+                cx.emit(Outcome::Discard);
+                this.go(going.clone(), window, cx);
+            };
+            return self.ask_about_unsaved(go, window, cx);
         }
         if !current.in_call {
             return self.travel(going, window, cx);

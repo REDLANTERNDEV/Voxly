@@ -1,17 +1,95 @@
 {
-  "GET /api/health": { "answer": [{ "status": "ok" }] },
+  "GET /api/health": {
+    "answer": [
+      {
+        "status": "ok"
+      }
+    ]
+  },
   "GET /api/config": {
-    "answer": [{ "contractVersion": 1, "turnstile": null }, { "turnstile": { "siteKey": "example" } }, {}]
+    "answer": [
+      {
+        "contractVersion": 1,
+        "turnstile": null
+      },
+      {
+        "turnstile": {
+          "siteKey": "example"
+        }
+      },
+      {}
+    ]
   },
   "GET /api/me": {
     "answer": [
-      { "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
-      { "user": { "id": "user-deniz", "nickname": "Deniz", "role": "member", "bannedAt": "2026-12-29T18:00:00.000Z" } }
+      {
+        "user": {
+          "id": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "bannedAt": null
+        }
+      },
+      {
+        "user": {
+          "id": "user-deniz",
+          "nickname": "Deniz",
+          "role": "member",
+          "bannedAt": "2026-12-29T18:00:00.000Z"
+        }
+      }
     ]
   },
   "POST /api/session/confirm": {},
   "POST /api/logout": {},
-  "GET /api/servers": { "answer": [{ "servers": [{ "id": "server-1", "name": "Friends" }] }] },
+  "GET /api/servers": {
+    "answer": [
+      {
+        "servers": [
+          {
+            "id": "server-1",
+            "name": "Friends",
+            "role": "owner",
+            "nickname": null,
+            "mentionCode": null,
+            "afkTimeoutMinutes": 60
+          },
+          {
+            "id": "server-2",
+            "name": "Club",
+            "role": "member",
+            "nickname": "Captain",
+            "mentionCode": "4821",
+            "afkTimeoutMinutes": 15
+          },
+          {
+            "id": "server-3",
+            "name": "Raid",
+            "role": "member",
+            "nickname": null,
+            "mentionCode": "4821",
+            "afkTimeoutMinutes": 30
+          },
+          {
+            "id": "server-4",
+            "name": "Chess",
+            "role": "member",
+            "nickname": null,
+            "mentionCode": "4821",
+            "afkTimeoutMinutes": 120
+          },
+          {
+            "id": "server-5",
+            "name": "Music",
+            "role": "member",
+            "nickname": null,
+            "mentionCode": "4821",
+            "afkTimeoutMinutes": 240
+          }
+        ]
+      }
+    ]
+  },
   "GET /api/servers/:id/rooms": {
     "answer": [
       {
@@ -43,8 +121,242 @@
             "accessRoleIds": ["role-1"]
           }
         ],
-        "categories": [{ "id": "category-1", "serverId": "server-1", "name": "Games", "position": 1 }],
+        "categories": [
+          {
+            "id": "category-1",
+            "serverId": "server-1",
+            "name": "Games",
+            "position": 1
+          }
+        ],
         "uncategorizedPosition": 0
+      }
+    ]
+  },
+  "GET /api/servers/:id/directory": {
+    "answer": [
+      {
+        "members": [
+          {
+            "userId": "user-ada",
+            "nickname": "Ada",
+            "role": "owner",
+            "mentionCode": "0001",
+            "roleIds": ["role-1"],
+            "isBot": false
+          },
+          {
+            "userId": "bot-1",
+            "nickname": "Music",
+            "role": "member",
+            "isBot": true
+          }
+        ]
+      }
+    ]
+  },
+  "GET /api/servers/:id/roles": {
+    "answer": [
+      {
+        "roles": [
+          {
+            "id": "role-admin",
+            "serverId": "server-1",
+            "name": null,
+            "color": null,
+            "position": 11,
+            "separate": true,
+            "permissions": [
+              "createInvites",
+              "manageChannels",
+              "manageServer",
+              "manageRoles",
+              "manageMembers",
+              "voiceModeration",
+              "moveMembers",
+              "manageMessages",
+              "manageInvites",
+              "viewAuditLog",
+              "administrator"
+            ],
+            "kind": "admin",
+            "mentionable": true
+          },
+          {
+            "id": "role-1",
+            "serverId": "server-1",
+            "name": "Raiders",
+            "color": "#c9408f",
+            "position": 10,
+            "separate": false,
+            "permissions": ["createInvites"],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-2",
+            "serverId": "server-1",
+            "name": "Red",
+            "color": "#d93f3f",
+            "position": 9,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-3",
+            "serverId": "server-1",
+            "name": "Orange",
+            "color": "#d9661a",
+            "position": 8,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-4",
+            "serverId": "server-1",
+            "name": "Yellow",
+            "color": "#a8800a",
+            "position": 7,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-5",
+            "serverId": "server-1",
+            "name": "Green",
+            "color": "#2f9e5b",
+            "position": 6,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-6",
+            "serverId": "server-1",
+            "name": "Teal",
+            "color": "#14958a",
+            "position": 5,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-7",
+            "serverId": "server-1",
+            "name": "Blue",
+            "color": "#2b7fd4",
+            "position": 4,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-8",
+            "serverId": "server-1",
+            "name": "Indigo",
+            "color": "#5865e0",
+            "position": 3,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-9",
+            "serverId": "server-1",
+            "name": "Purple",
+            "color": "#8e52c9",
+            "position": 2,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-10",
+            "serverId": "server-1",
+            "name": "Grey",
+            "color": "#7a8591",
+            "position": 1,
+            "separate": false,
+            "permissions": [],
+            "kind": null,
+            "mentionable": false
+          },
+          {
+            "id": "role-everyone",
+            "serverId": "server-1",
+            "name": null,
+            "color": null,
+            "position": 0,
+            "separate": false,
+            "permissions": [],
+            "kind": "everyone",
+            "mentionable": false
+          }
+        ],
+        "permissions": [
+          "createInvites",
+          "manageChannels",
+          "manageServer",
+          "manageRoles",
+          "manageMembers",
+          "voiceModeration",
+          "moveMembers",
+          "manageMessages",
+          "manageInvites",
+          "viewAuditLog",
+          "administrator"
+        ],
+        "rank": 2
+      }
+    ]
+  },
+  "GET /api/servers/:id/members/:member/profile": {
+    "answer": [
+      {
+        "profile": {
+          "userId": "user-ada",
+          "accountNickname": "Ada",
+          "joinedAt": "2026-12-29T18:00:00.000Z",
+          "mutualServers": [
+            {
+              "id": "server-1",
+              "name": "Friends"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "PATCH /api/servers/:id/members/:member/nickname": {
+    "body": [
+      {
+        "nickname": "Captain"
+      },
+      {
+        "nickname": null
+      }
+    ],
+    "answer": [
+      {
+        "user": {
+          "userId": "user-ada",
+          "nickname": "Captain",
+          "role": "owner",
+          "mentionCode": "0001",
+          "roleIds": ["role-1"],
+          "isBot": false
+        }
       }
     ]
   },
@@ -52,7 +364,9 @@
     "answer": [
       {
         "iceServers": [
-          { "urls": "stun:turn.example.com:3478" },
+          {
+            "urls": "stun:turn.example.com:3478"
+          },
           {
             "urls": ["turn:turn.example.com:3478?transport=udp"],
             "username": "1798567200:user-ada",
@@ -61,37 +375,104 @@
         ],
         "expiresAt": 1798567200
       },
-      { "iceServers": [], "expiresAt": null }
+      {
+        "iceServers": [],
+        "expiresAt": null
+      }
     ]
   },
   "POST /api/devices/links/claim": {
-    "body": [{ "code": "ABCD-EFGH" }],
-    "answer": [{ "claimToken": "example-claim", "confirmation": "42" }]
+    "body": [
+      {
+        "code": "ABCD-EFGH"
+      }
+    ],
+    "answer": [
+      {
+        "claimToken": "example-claim",
+        "confirmation": "42"
+      }
+    ]
   },
   "POST /api/devices/links/collect": {
-    "body": [{ "claimToken": "example-claim" }],
+    "body": [
+      {
+        "claimToken": "example-claim"
+      }
+    ],
     "answer": [
-      { "status": "approved", "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
-      { "status": "pending" },
-      { "status": "refused" },
-      { "status": "expired" }
+      {
+        "status": "approved",
+        "user": {
+          "id": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "bannedAt": null
+        }
+      },
+      {
+        "status": "pending"
+      },
+      {
+        "status": "refused"
+      },
+      {
+        "status": "expired"
+      }
     ]
   },
   "POST /api/devices/desktop-authorizations": {
-    "body": [{ "launchId": "0b0e7a52-6c1f-4f0e-9d0a-3f6b0c1d2e3f" }],
-    "answer": [{ "id": "authorization-1", "secret": "example-secret", "confirmation": "42", "expiresInSeconds": 180 }]
+    "body": [
+      {
+        "launchId": "0b0e7a52-6c1f-4f0e-9d0a-3f6b0c1d2e3f"
+      }
+    ],
+    "answer": [
+      {
+        "id": "authorization-1",
+        "secret": "example-secret",
+        "confirmation": "42",
+        "expiresInSeconds": 180
+      }
+    ]
   },
   "POST /api/devices/desktop-authorizations/:id/collect": {
-    "body": [{ "secret": "example-secret" }],
+    "body": [
+      {
+        "secret": "example-secret"
+      }
+    ],
     "answer": [
-      { "status": "approved", "user": { "id": "user-ada", "nickname": "Ada", "role": "owner", "bannedAt": null } },
-      { "status": "pending" },
-      { "status": "refused" },
-      { "status": "expired" }
+      {
+        "status": "approved",
+        "user": {
+          "id": "user-ada",
+          "nickname": "Ada",
+          "role": "owner",
+          "bannedAt": null
+        }
+      },
+      {
+        "status": "pending"
+      },
+      {
+        "status": "refused"
+      },
+      {
+        "status": "expired"
+      }
     ]
   },
   "POST /api/devices/desktop-authorizations/:id/cancel": {
-    "body": [{ "secret": "example-secret" }],
-    "answer": [{ "ok": true }]
+    "body": [
+      {
+        "secret": "example-secret"
+      }
+    ],
+    "answer": [
+      {
+        "ok": true
+      }
+    ]
   }
 }

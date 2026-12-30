@@ -21,6 +21,7 @@ pub fn count(look: &Look, text: impl Into<SharedString>) -> Div {
         .px(px(2.))
         .text_size(px(11.))
         .line_height(px(16.5))
+        .font_weight(FontWeight::NORMAL)
 }
 
 /// Messages not read yet. Those that mention the member stand out.
@@ -52,6 +53,20 @@ pub fn tag(look: &Look, text: impl Into<SharedString>) -> Div {
         .text_size(px(11.))
         .line_height(px(16.5))
         .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// Beside the name of a Bot.
+pub fn bot(look: &Look, text: impl Into<SharedString>) -> Div {
+    mark(text, look.bot_tag_text)
+        .px(px(6.))
+        .py(px(3.))
+        .rounded_full()
+        .border_1()
+        .border_color(look.bot_tag_border)
+        .bg(look.bot_tag)
+        .text_size(px(10.))
+        .line_height(px(10.))
+        .font_weight(FontWeight::BOLD)
 }
 
 /// On a picture that is being shared.

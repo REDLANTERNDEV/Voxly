@@ -36,6 +36,14 @@ impl Colour {
         };
         Self(channel(24) | channel(16) | channel(8) | (self.0 & 0xff))
     }
+
+    /// With `share` of its saturation, as the web's `saturate` filter leaves it.
+    pub fn saturated(self, share: f32) -> Self {
+        let [red, green, blue] = [24, 16, 8].map(|shift| (self.0 >> shift & 0xff) as f32);
+        let grey = 0.213 * red + 0.715 * green + 0.072 * blue;
+        let channel = |colour: f32| (grey + (colour - grey) * share).round() as u32;
+        Self(channel(red) << 24 | channel(green) << 16 | channel(blue) << 8 | (self.0 & 0xff))
+    }
 }
 
 impl From<Colour> for Rgba {
@@ -159,12 +167,22 @@ pub fn surfaces(look: &Look) -> [(&'static str, Colour); 8] {
     ]
 }
 
-/// The colour the web client gives an Account's letter avatar.
-pub fn avatar_colour(account: &str) -> Colour {
+/// Which of the web client's colours an Account has.
+fn colour_of(account: &str) -> usize {
     let hash = account.encode_utf16().fold(0x811c_9dc5_u32, |hash, unit| {
         (hash ^ u32::from(unit)).wrapping_mul(0x0100_0193)
     });
-    web::AVATARS[hash as usize % web::AVATARS.len()]
+    hash as usize % web::AVATARS.len()
+}
+
+/// What an Account's letter avatar is filled with.
+pub fn avatar_colour(account: &str) -> Colour {
+    web::AVATARS[colour_of(account)]
+}
+
+/// Behind the avatar at the top of a card.
+pub fn banner_colour(look: &Look, account: &str) -> Colour {
+    web::BANNERS[colour_of(account)].over(look.graphite_a, 0.62)
 }
 
 /// The letter on an avatar.

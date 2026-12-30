@@ -19,7 +19,7 @@ use gpui::{
 };
 
 use super::{
-    place::{Beside, Place, Side, room},
+    place::{ASIDE, Beside, Place, Side, room},
     scrollbar::Scrollbar,
     scrolled::Scrolled,
 };
@@ -43,6 +43,8 @@ pub enum Weight {
     Question,
     /// Something to read or work in, with a title and a close button.
     Titled,
+    /// As large as the window allows, and scrolls by itself.
+    Wide,
     /// Nothing else can be used, and it goes by itself.
     Blocking,
 }
@@ -59,6 +61,8 @@ pub struct Layer {
     otherwise: Option<FocusHandle>,
     may_leave: Option<MayLeave>,
     scrolled: Scrolled,
+    /// Where a popover goes, the first that has room.
+    sides: &'static [Side],
     /// It belongs to a button, whose next press closes it.
     toggles: bool,
     covers: Rc<RefCell<Vec<Bounds<Pixels>>>>,
@@ -83,6 +87,7 @@ impl Layer {
             otherwise: None,
             may_leave: None,
             scrolled: Scrolled::default(),
+            sides: &[Side::Below, Side::Above, Side::Right, Side::Left],
             toggles: false,
             covers: Rc::default(),
         }
@@ -132,6 +137,17 @@ impl Layer {
     /// The control that has the focus at first, instead of the whole layer.
     pub fn first(mut self, focus: &FocusHandle) -> Self {
         self.first = Some(focus.clone());
+        self
+    }
+
+    /// The whole layer, for when what had the focus in it goes.
+    pub fn handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    /// To the right or the left of its place, if there is room, and not below or above it.
+    pub fn aside(mut self) -> Self {
+        self.sides = ASIDE;
         self
     }
 
@@ -468,7 +484,7 @@ fn popover(layer: &Layer, place: &Place, window: &Window, cx: &App) -> AnyElemen
         .into_any_element();
     Beside {
         place: place.clone(),
-        sides: &[Side::Below, Side::Above, Side::Right, Side::Left],
+        sides: layer.sides,
         gap: 8.,
         went: Rc::new(Cell::default()),
         covers: layer.covers.clone(),
@@ -495,6 +511,14 @@ fn dialog(layer: &Layer, weight: Weight, top: bool, window: &Window, cx: &App) -
             look.dialog_shadow,
             460.,
             650.,
+        ),
+        Weight::Wide => (
+            look.profile_backdrop,
+            look.border,
+            12.,
+            look.profile_shadow,
+            960.,
+            720.,
         ),
         Weight::Blocking => (
             look.reconnect_backdrop,
@@ -544,7 +568,14 @@ fn dialog(layer: &Layer, weight: Weight, top: bool, window: &Window, cx: &App) -
                 .w(px(width))
                 .max_w_full()
                 .max_h((view.height - px(32.)).min(px(height)))
-                .map(|panel| scrolls(panel, layer, padding, cx))
+                .map(|panel| match weight {
+                    Weight::Wide => panel
+                        .h(px(height))
+                        .flex()
+                        .flex_col()
+                        .child(layer.view.clone()),
+                    _ => scrolls(panel, layer, padding, cx),
+                })
                 .map(|panel| match weight {
                     Weight::Blocking => panel.bg(linear_gradient(
                         155.,

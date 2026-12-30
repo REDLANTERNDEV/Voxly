@@ -1,16 +1,25 @@
 //! The window: an Installation with its Servers and channels, the call, and the way in.
 
+mod account;
 mod dock;
+mod members;
+mod nicknames;
 mod page;
+mod profile;
 mod rail;
 mod reconnect;
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, ObjectFit,
-    Pixels, RenderImage, Role, SharedString, Size, Task, Window, div, img, prelude::*, px,
-    relative, size,
+    AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight, MouseDownEvent,
+    MouseEvent, MouseMoveEvent, ObjectFit, Pixels, RenderImage, Role, ScrollEvent, SharedString,
+    Size, Task, WeakEntity, Window, div, img, prelude::*, px, relative, size,
 };
 use tokio::{
     runtime::Handle,
@@ -30,7 +39,10 @@ use voxly_media::{
     stats::PeerStats,
     video::{Shown, Watching, preview},
 };
-use voxly_platform::capture::{self, Source, SourceKind};
+use voxly_platform::{
+    activity::Activity,
+    capture::{self, Source, SourceKind},
+};
 
 use crate::{
     entry::{Current, Entered, Entry, Outcome, said},
@@ -39,6 +51,7 @@ use crate::{
     parts::{
         buttons::{Button, Tone},
         dialogs::Question,
+        field::{Field, Kind},
         layers,
         people::{Avatar, Whose},
         scrolled::Scrolled,
@@ -47,6 +60,11 @@ use crate::{
     settings::{self, Said, fonts, look, say},
     web::{look::SCENE, words},
     words::{self as own, Word, fill},
+};
+
+use self::{
+    account::{ACCOUNT, Account},
+    nicknames::Nicknames,
 };
 
 /// Between the panels of the window, and around them a little more.
@@ -66,6 +84,9 @@ struct Choice {
     source: Source,
     picture: Option<Arc<RenderImage>>,
 }
+
+/// Between two times the client is told that the member is here.
+const ACTIVE_FOR: Duration = Duration::from_secs(5);
 
 /// The question before it.
 const SIGN_OUT: &str = "sign-out-question";
@@ -110,10 +131,15 @@ pub struct Voxly {
     home: FocusHandle,
     /// The Installation that is open.
     open: Option<Address>,
-    own: String,
-    /// The member's own nickname. A browser may have been signed in as somebody else than
-    /// they thought, so the window says who it is.
-    nickname: SharedString,
+    account: Account,
+    /// The Profile card that opened last.
+    profile: Option<profile::Open>,
+    /// The dialog with the member's nicknames, while it is open or keeps something unsaved.
+    nicknames: Option<Entity<Nicknames>>,
+    /// Finds somebody in the list of members.
+    search: Entity<Field>,
+    /// When the client was last told that the member did something here.
+    active: Option<Instant>,
     commands: Option<mpsc::UnboundedSender<ClientCommand>>,
     hearing: Option<Task<()>>,
     /// The open Installation's Servers and channels, as this Account sees them.
@@ -122,6 +148,7 @@ pub struct Voxly {
     places: Option<PathBuf>,
     servers: Scrolled,
     channels: Scrolled,
+    members: Scrolled,
     /// Counts the Calls in the rail.
     second: Option<Task<()>>,
     /// The voice channel that the member is asked about, who is in another.
@@ -176,12 +203,23 @@ impl Voxly {
                     this.go_back(window, cx);
                 }
                 Outcome::Forget(address) => this.forget_places(address, None),
+                Outcome::Discard => this.nicknames = None,
             },
         )
         .detach();
+        let this = cx.weak_entity();
+        let keys = cx.intercept_keystrokes(move |_, _, cx| {
+            let _ = this.update(cx, |this, cx| this.is_active(cx));
+        });
+        keys.detach();
         if lab {
             Self::follow_lab(&runtime, window, cx);
         }
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let may_close = this.update(cx, |this, cx| this.may_close(window, cx));
+            may_close.unwrap_or(true)
+        });
         cx.on_app_quit(|this, _| {
             this.workspace.settle();
             std::future::ready(())
@@ -194,14 +232,23 @@ impl Voxly {
             looking_around: true,
             home: cx.focus_handle(),
             open: None,
-            own: String::new(),
-            nickname: SharedString::default(),
+            account: Account::new(cx),
+            profile: None,
+            nicknames: None,
+            search: cx.new(|cx| {
+                Field::new(Kind::Line, words::MEMBER_SEARCH, window, cx)
+                    .hint_with(words::MEMBER_SEARCH)
+                    .bare()
+                    .small()
+            }),
+            active: None,
             commands: None,
             hearing: None,
-            workspace: Workspace::new(Places::default()),
+            workspace: Workspace::default(),
             places: start.places,
             servers: Scrolled::default(),
             channels: Scrolled::default(),
+            members: Scrolled::default(),
             second: None,
             moving: None,
             muted: false,
@@ -229,13 +276,11 @@ impl Voxly {
     fn enter(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
         let (session, user) = (entered.session.clone(), entered.user.clone());
-        self.own = user.id.clone();
-        self.nickname = user.nickname.clone().into();
         self.open = Some(session.address().clone());
         let is_remembered = self.entry.read(cx).remembers(session.address());
         let file = self.places.clone().filter(|_| is_remembered);
         let places = Places::read(file, session.address(), &user.id);
-        self.workspace = Workspace::new(places);
+        self.workspace = Workspace::new(places, user.clone());
         self.said = entered.said.map(|word| (word.into(), false));
         let _runtime = self.runtime.enter();
         let (commands, mut events) = Client::start(session, user, self.devices);
@@ -259,8 +304,9 @@ impl Voxly {
             && !self.workspace.saves_places()
             && self.entry.read(cx).remembers(address)
         {
+            let account = self.workspace.account().id.clone();
             self.workspace
-                .save_places_in(path.clone(), address, &self.own);
+                .save_places_in(path.clone(), address, &account);
         }
     }
 
@@ -280,7 +326,9 @@ impl Voxly {
         self.hearing = None;
         self.open = None;
         // Nothing of one Account is there for the next.
-        self.workspace = Workspace::new(Places::default());
+        self.workspace = Workspace::default();
+        self.nicknames = None;
+        self.search.update(cx, |search, cx| search.set("", cx));
         self.sharing = None;
         self.stats = None;
         self.said = None;
@@ -316,12 +364,16 @@ impl Voxly {
         Some(Current {
             address: self.open.clone()?,
             in_call: self.workspace.joined().is_some(),
+            unsaved: self.nicknames.is_some(),
         })
     }
 
     /// They are about the open Installation, and are asked nowhere else.
     fn close_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         layers::close(&SIGN_OUT.into(), window, cx);
+        layers::close(&ACCOUNT.into(), window, cx);
+        self.put_nicknames_away(window, cx);
+        self.close_profile(window, cx);
         self.close_move(window, cx);
     }
 
@@ -341,6 +393,9 @@ impl Voxly {
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.looking_around = false;
         window.focus(&self.home, cx);
+        if self.nicknames.is_some() {
+            self.open_nicknames(window, cx);
+        }
         self.show_connection(window, cx);
         cx.notify();
     }
@@ -363,7 +418,7 @@ impl Voxly {
             return;
         };
         let (this, entry) = (cx.weak_entity(), self.entry.clone());
-        let nickname = self.nickname.clone();
+        let nickname = self.workspace.account().nickname.clone();
         let question = Question {
             title: words::AUTH_SIGN_OUT_TITLE.into(),
             copy: (move |cx: &App| {
@@ -396,6 +451,17 @@ impl Voxly {
             .open(window, cx);
     }
 
+    /// The member did something in this window. Input elsewhere is looked for by the client,
+    /// where the computer tells.
+    fn is_active(&mut self, cx: &App) {
+        let now = cx.background_executor().now();
+        let is_new = |last: Instant| now - last >= ACTIVE_FOR;
+        if self.active.is_none_or(is_new) {
+            self.active = Some(now);
+            self.send(ClientCommand::Activity(Activity::Input));
+        }
+    }
+
     fn event(&mut self, event: ClientEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace.hear(&event);
         self.check_move(window, cx);
@@ -403,8 +469,10 @@ impl Voxly {
             ClientEvent::Servers(_)
             | ClientEvent::Channels { .. }
             | ClientEvent::Listed
+            | ClientEvent::Status(_)
             | ClientEvent::NotJoined
             | ClientEvent::Late(_) => {}
+            ClientEvent::Roster { .. } => self.close_profile_of_nobody(window, cx),
             ClientEvent::Connection(_) => {
                 if !self.workspace.is_live() {
                     // Nothing can be shared now, as the dock says.
@@ -413,11 +481,12 @@ impl Voxly {
                 self.show_connection(window, cx);
             }
             ClientEvent::Members { room, members, .. } => {
+                let own = self.workspace.account().id.clone();
                 if self.workspace.joined() == Some(&room) {
                     // Cameras open by themselves; a share waits to be watched.
                     for member in members
                         .iter()
-                        .filter(|member| member.media.camera && member.user.user_id != self.own)
+                        .filter(|member| member.media.camera && member.user.user_id != own)
                     {
                         self.send(ClientCommand::Watch {
                             user: member.user.user_id.clone(),
@@ -477,7 +546,7 @@ impl Voxly {
             }
             ClientEvent::SignedOut(why) => {
                 if let Some(address) = self.open.clone() {
-                    self.forget_places(&address, Some(&self.own.clone()));
+                    self.forget_places(&address, Some(&self.workspace.account().id.clone()));
                 }
                 self.is_over(window, cx, |entry, address, looking_around, window, cx| {
                     entry.signed_out(address, why, looking_around, window, cx);
@@ -486,6 +555,9 @@ impl Voxly {
             ClientEvent::SignOutFailed => {
                 self.signing_out = false;
                 self.said = Some((own::SIGN_OUT_FAILED.into(), true));
+            }
+            ClientEvent::StatusFailed => {
+                self.said = Some((own::STATUS_FAILED.into(), true));
             }
             ClientEvent::Problem(text) => {
                 log::warn!("{text}");
@@ -639,8 +711,7 @@ impl Voxly {
         let mut lines = lab::lines(runtime);
         cx.spawn_in(window, async move |this, cx| {
             while let Some(line) = lines.recv().await {
-                if let Some(path) = line.strip_prefix("picture ") {
-                    let _ = cx.update(|window, cx| lab::picture(path, window, cx));
+                if let Ok(true) = cx.update(|window, cx| lab::act(&line, window, cx)) {
                     continue;
                 }
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -694,7 +765,7 @@ impl Voxly {
     }
 
     /// The member's own call.
-    fn stage(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn stage(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let members = self
             .workspace
             .joined()
@@ -707,7 +778,7 @@ impl Voxly {
         let tiles: Vec<_> = members
             .iter()
             .enumerate()
-            .map(|(index, member)| self.member_tile(index, member, !shares.is_empty(), cx))
+            .map(|(index, member)| self.member_tile(index, member, !shares.is_empty(), window, cx))
             .collect();
         div()
             .flex_1()
@@ -786,6 +857,7 @@ impl Voxly {
         index: usize,
         member: &VoiceMemberState,
         small: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let user = member.user.user_id.clone();
@@ -809,6 +881,14 @@ impl Voxly {
             presence: None,
             behind: SCENE.surface,
         };
+        let nickname = SharedString::from(member.user.nickname.clone());
+        let whose = Whose::Account {
+            id: &user,
+            name: &member.user.nickname,
+        };
+        let name = self
+            .opens_profile(&SCENE, "tile", whose, nickname.clone(), window, cx)
+            .child(nickname);
         div()
             .relative()
             .w(px(width))
@@ -845,10 +925,12 @@ impl Voxly {
                             .aria_label(say(word, cx))
                             .child(icon.draw(15., colour))
                     }))
-                    .child(SharedString::from(member.user.nickname.clone())),
+                    .child(name),
             )
             .when(
-                member.media.screen && !watching && member.user.user_id != self.own,
+                member.media.screen
+                    && !watching
+                    && member.user.user_id != self.workspace.account().id,
                 |tile| {
                     tile.child(
                         div()
@@ -1082,6 +1164,27 @@ fn why_removed(reason: &Removed) -> (Word, bool) {
     }
 }
 
+impl Voxly {
+    /// To every movement of the mouse in the window, whatever it is for. An element hears
+    /// only of what is over it, and a dialog is over them all.
+    fn listens(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        fn hear<E: MouseEvent>(this: WeakEntity<Voxly>, window: &mut Window) {
+            window.on_mouse_event(move |_: &E, phase, _, cx| {
+                if phase.capture() {
+                    let _ = this.update(cx, |this, cx| this.is_active(cx));
+                }
+            });
+        }
+        let this = cx.weak_entity();
+        let listen = move |_, (), window: &mut Window, _: &mut App| {
+            hear::<MouseMoveEvent>(this.clone(), window);
+            hear::<MouseDownEvent>(this.clone(), window);
+            hear::<ScrollEvent>(this.clone(), window);
+        };
+        gpui::canvas(|_, _, _| (), listen).absolute().size_0()
+    }
+}
+
 fn name_pill() -> Div {
     div()
         .absolute()
@@ -1122,7 +1225,8 @@ impl Render for Voxly {
             .size_full()
             .relative()
             .child(page)
-            .children(picker.map(|choices| self.picker_dialog(choices, cx)));
+            .children(picker.map(|choices| self.picker_dialog(choices, cx)))
+            .child(self.listens(cx));
         layers::root(page.into_any_element(), window, cx)
             .bg(look.bg)
             .text_color(look.fg)
