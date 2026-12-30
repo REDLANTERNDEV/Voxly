@@ -3,6 +3,8 @@
 //! It holds no member's session for longer than that takes. Whoever gets in is handed to
 //! the window, which keeps its call while the member looks around here.
 
+mod updates;
+
 use std::{collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{
@@ -42,6 +44,7 @@ use crate::{
         switches::Toggle,
     },
     settings::{self, Choices, Theme, fonts, look, say},
+    update::Updates,
     web::{icons, words},
     words::{self as own, Language, Word, fill, outdated},
 };
@@ -57,6 +60,8 @@ pub enum Outcome {
     Discard,
     /// The program can end without it.
     Quit,
+    /// The member wants the version that waits.
+    Update,
 }
 
 #[derive(Clone, Copy)]
@@ -207,6 +212,7 @@ pub struct Entry {
     saved: Installations,
     links: Links,
     desk: Rc<dyn Desk>,
+    updates: Entity<Updates>,
     current: Option<Current>,
     /// What ended while the member was busy elsewhere, until they have been told.
     ended: HashMap<Address, Ending>,
@@ -232,9 +238,11 @@ impl Entry {
         runtime: Handle,
         lab: bool,
         start: &Start,
+        updates: Entity<Updates>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         let address = cx.new(|cx| {
             let example = |_: &App| "chat.example.com".into();
             Field::new(Kind::Line, own::ADDRESS, window, cx).hint_with(example)
@@ -264,6 +272,7 @@ impl Entry {
             saved: start.saved.clone(),
             links: start.links.clone(),
             desk: start.desk.clone(),
+            updates,
             current: None,
             ended: HashMap::new(),
             page: Page::Home,
@@ -438,8 +447,13 @@ impl Entry {
         !matches!(step, Step::Form)
     }
 
-    pub fn say_about_updates(&mut self, cx: &mut Context<Self>) {
-        self.said = Some((own::NO_UPDATES_YET, false));
+    /// The member asked for a newer version, and Home is shown.
+    pub fn look_for_updates(&mut self, cx: &mut Context<Self>) {
+        if self.updates.read(cx).are_possible() {
+            self.updates.update(cx, |updates, _| updates.look());
+        } else {
+            self.said = Some((own::NO_UPDATES_YET, false));
+        }
         cx.notify();
     }
 
@@ -1110,6 +1124,7 @@ impl Entry {
             .children(self.line(look, cx))
             .children(saved)
             .child(connect)
+            .children(self.updates(look, cx))
             .children(self.desk.keeps_hidden().then(|| general(look, cx)))
             .child(appearance(look, cx))
             .into_any_element()

@@ -1,0 +1,108 @@
+# Prepares the files of a Voxly Preview release: installer, signature, manifest. It publishes
+# nothing: docs/desktop-releases.md says what a person does with them.
+name: Voxly Preview release candidate
+
+# GitHub offers a manual start only for workflows on the default branch. A tag starts this
+# from any branch, and says which commit a release came from. To start it by hand, choose
+# the tag instead of a branch.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['preview-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-release
+  cancel-in-progress: false
+
+jobs:
+  # What is wrong with the channel or the version shows before the long build.
+  channel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.channel.outputs.version }}
+      endpoint: ${{ steps.channel.outputs.endpoint }}
+      base: ${{ steps.channel.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - id: channel
+        env:
+          PREVIEW_UPDATE_PUBLIC_KEY: ${{ vars.PREVIEW_UPDATE_PUBLIC_KEY }}
+          ENDPOINT: ${{ vars.PREVIEW_UPDATE_ENDPOINT }}
+          BASE: ${{ vars.PREVIEW_RELEASE_BASE_URL }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/preview-v*) export PREVIEW_VERSION="${GITHUB_REF#refs/tags/preview-v}" ;;
+            *) echo 'Start this from a tag preview-vVERSION' >&2; exit 1 ;;
+          esac
+          releases="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          export PREVIEW_UPDATE_ENDPOINT="${ENDPOINT:-$releases/preview-stable/latest.json}"
+          export PREVIEW_RELEASE_BASE_URL="${BASE:-$releases/preview-v$PREVIEW_VERSION/}"
+          node apps/native/release/release.mjs check
+          {
+            echo "version=$PREVIEW_VERSION"
+            echo "endpoint=$PREVIEW_UPDATE_ENDPOINT"
+            echo "base=$PREVIEW_RELEASE_BASE_URL"
+          } >> "$GITHUB_OUTPUT"
+
+  # Whatever the build runs, it runs without the key.
+  build:
+    needs: channel
+    uses: ./.github/workflows/native-windows.yml
+    with:
+      update_endpoint: ${{ needs.channel.outputs.endpoint }}
+      update_key: ${{ vars.PREVIEW_UPDATE_PUBLIC_KEY }}
+
+  sign:
+    needs: [channel, build]
+    # Has the key, and waits for a reviewer.
+    environment: preview-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PREVIEW_VERSION: ${{ needs.channel.outputs.version }}
+      PREVIEW_UPDATE_ENDPOINT: ${{ needs.channel.outputs.endpoint }}
+      PREVIEW_UPDATE_PUBLIC_KEY: ${{ vars.PREVIEW_UPDATE_PUBLIC_KEY }}
+      PREVIEW_RELEASE_BASE_URL: ${{ needs.channel.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      # For the signer, which package-lock.json pins. No package runs anything of its own.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: voxly-preview-installer-unsigned
+          path: ${{ runner.temp }}/installer
+      - name: Sign the installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.PREVIEW_UPDATE_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.PREVIEW_UPDATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo 'The environment preview-production has no PREVIEW_UPDATE_PRIVATE_KEY' >&2
+            exit 1
+          fi
+          npx --no-install tauri signer sign --app-version "$PREVIEW_VERSION" \
+            "$RUNNER_TEMP/installer/voxly-preview-$PREVIEW_VERSION-x64-setup.exe"
+      - name: Check the signature and prepare the files
+        run: |
+          node apps/native/release/release.mjs prepare \
+            "$RUNNER_TEMP/installer/voxly-preview-$PREVIEW_VERSION-x64-setup.exe" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: voxly-preview-${{ needs.channel.outputs.version }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 14

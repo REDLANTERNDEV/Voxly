@@ -35,7 +35,8 @@ impl Voxly {
                 .child(text)
         });
         let call = self.call(window, cx);
-        let above = status.is_some() || call.is_some();
+        let update = self.update_notice(window, cx);
+        let above = status.is_some() || call.is_some() || update.is_some();
         div()
             .flex_none()
             .w(px(super::rail::WORKSPACES + super::GAP + SIDEBAR))
@@ -54,6 +55,7 @@ impl Voxly {
             .text_color(look.rail_fg)
             .children(status)
             .children(call)
+            .children(update)
             .child(self.who(above, window, cx))
             .into_any_element()
     }

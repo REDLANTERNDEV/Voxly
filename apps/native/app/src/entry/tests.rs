@@ -7,19 +7,23 @@ use std::{
 };
 
 use gpui::{
-    App, Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, Window, px,
-    size,
+    App, Entity, KeyUpEvent, Keystroke, Modifiers, Task, TestAppContext, VisualTestContext, Window,
+    px, size,
 };
 use serde_json::{Value, json};
 use tokio::{runtime::Runtime, sync::mpsc};
-use voxly_client::installations::Installations;
+use voxly_client::{
+    installations::Installations,
+    updates::{Updater, Version, Waiting},
+};
 use voxly_media::audio::Devices;
-use voxly_platform::{links::Links, tray::Labels};
+use voxly_platform::{links::Links, setup::Running, tray::Labels};
 
 use crate::{
     app::{Start, Voxly},
     desk::{Arrival, Desk},
     listen_to_keys, settings,
+    update::Began,
     web::words,
     words::Language,
 };
@@ -45,6 +49,25 @@ pub struct Around {
     pub moved: Cell<usize>,
     pub quit: Cell<usize>,
     pub labels: RefCell<Option<Labels>>,
+    pub windows: Cell<Windows>,
+    /// What Windows was asked to install.
+    pub installs: RefCell<Vec<Version>>,
+    /// Whether the program was started again, and as a new version.
+    pub again: Cell<Option<bool>>,
+    /// And with which link.
+    pub link: RefCell<Option<String>>,
+    /// An installer that takes its time.
+    pub running: RefCell<Option<Running>>,
+}
+
+/// What Windows and the member do about an installer.
+#[derive(Clone, Copy, Default)]
+pub enum Windows {
+    #[default]
+    Installs,
+    Breaks,
+    IsRefused,
+    StartsNothing,
 }
 
 impl Desk for Around {
@@ -69,6 +92,24 @@ impl Desk for Around {
         self.moved.update(|times| times + 1);
     }
 
+    fn install(&self, waiting: &Waiting, _: &mut Window, _: &mut App) -> Task<Began> {
+        self.installs.borrow_mut().push(waiting.version);
+        if let Some(running) = self.running.take() {
+            return Task::ready(Began::Yes(running));
+        }
+        Task::ready(match self.windows.get() {
+            Windows::Installs => Began::Yes(Running::new(|| true)),
+            Windows::Breaks => Began::Yes(Running::new(|| false)),
+            Windows::IsRefused => Began::Refused,
+            Windows::StartsNothing => Began::Failed,
+        })
+    }
+
+    fn start_again(&self, updated: bool, link: Option<String>) {
+        self.again.set(Some(updated));
+        self.link.replace(link);
+    }
+
     fn quit(&self, _: &mut App) {
         self.quit.update(|times| times + 1);
     }
@@ -83,6 +124,8 @@ pub struct Computer {
     pub server: Server,
     pub around: Rc<Around>,
     pub links: Links,
+    /// Where updates come from, once there is a place.
+    pub updater: Option<Updater>,
     /// To the program that was started last.
     arrivals: RefCell<Option<mpsc::UnboundedSender<Arrival>>>,
 }
@@ -97,14 +140,19 @@ impl Computer {
             server,
             around: Rc::default(),
             links: Links::nowhere(),
+            updater: None,
             arrivals: RefCell::default(),
         }
     }
 
     /// Something reaches the program from outside its window.
+    /// For what comes from another thread.
+    pub fn telling(&self) -> mpsc::UnboundedSender<Arrival> {
+        self.arrivals.borrow().clone().unwrap()
+    }
+
     pub fn arrives(&self, what: Arrival, cx: &mut VisualTestContext) {
-        let arrivals = self.arrivals.borrow();
-        arrivals.as_ref().unwrap().send(what).unwrap();
+        self.telling().send(what).unwrap();
         cx.run_until_parked();
     }
 
@@ -147,6 +195,8 @@ impl Computer {
             placement: Some(self.folder.file("window.json")),
             links: self.links.clone(),
             desk: self.around.clone(),
+            updater: self.updater.clone(),
+            update_failed: self.around.again.get() == Some(false),
             arrivals,
         };
         let runtime = self.runtime.handle().clone();

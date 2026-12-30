@@ -212,3 +212,173 @@ process has no elevation. Existing per-user installations require the
 [data-preserving reinstall](desktop.md#move-an-existing-per-user-install-to-program-files)
 before relying on machine-wide updates. Do not treat a macOS build as Windows
 migration or UAC acceptance.
+
+## Voxly Preview releases
+
+Everything above is about today's app. Voxly Preview (`apps/native`) has its own channel, key,
+environment and workflow, and shares none of them
+([ADR-0052](adr/0052-preview-updates-itself-from-a-channel-of-its-own.md)). No key, environment,
+tag or release for it has been created yet.
+
+| What                    | Where                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| Workflow                | `Voxly Preview release candidate`, started by a tag `preview-vVERSION`             |
+| What programs ask for   | `https://github.com/OWNER/REPOSITORY/releases/download/preview-stable/latest.json` |
+| Folder of the installer | `https://github.com/OWNER/REPOSITORY/releases/download/preview-vVERSION/`          |
+| Version                 | `version` under `[workspace.package]` in `apps/native/Cargo.toml`                  |
+
+The workflow checks the channel and version, builds and tests Preview, and installs, updates and
+removes it on GitHub's Windows computer beside a stand-in for today's Voxly. Then it waits for a
+reviewer. After the approval it signs the installer and uploads the files of the release. **It
+publishes nothing.** The build and its tests never see the key. `libwebrtc` and NSIS come from the
+addresses in `apps/native/release/pins.json` and are used only if their size and SHA-256 match. The
+installer has no Windows certificate, so Windows warns about an unknown publisher.
+
+### Once: the key
+
+Use a computer you trust, with a current checkout, and run everything from the repository root. The
+commands with `gh` need the GitHub CLI, signed in as an administrator of the repository.
+
+1. Install the tools. `package-lock.json` pins the signer:
+
+   ```bash
+   npm ci
+   ```
+
+2. Create the key. Choose a long password when it asks, and keep it in a password manager:
+
+   ```bash
+   npx --no-install tauri signer generate -w "$HOME/voxly-preview-update.key"
+   ```
+
+   This writes two files into your home folder: `voxly-preview-update.key`, the private key, and
+   `voxly-preview-update.key.pub`, the public one. Never paste the private key or the password into a
+   chat, an issue or a log, and never commit them. Do not reuse the key of today's app.
+
+3. Keep a backup. Put both files in two places that do not fail together, such as a password manager
+   and an encrypted drive, and note who else can reach them. **Without the key and its password no
+   installed Preview can be updated again.** GitHub does not give a secret back, so it is no backup.
+
+4. Try the backup. Copy the private key from it to `restored.key` in your home folder, and sign
+   something with it. It asks for the password:
+
+   ```bash
+   echo test > "$HOME/voxly-key-test" && npx --no-install tauri signer sign -f "$HOME/restored.key" "$HOME/voxly-key-test"
+   ```
+
+   What it prints is a signature and not secret. Then remove what the test made:
+
+   ```bash
+   rm "$HOME/restored.key" "$HOME/voxly-key-test" "$HOME/voxly-key-test.sig"
+   ```
+
+### Once: GitHub
+
+1. Open **Settings → Environments → New environment** and name it `preview-production`.
+2. Turn on **Required reviewers** and add whoever may approve a release. Leave **Prevent self-review**
+   off if you are the only one. Turn off **Allow administrators to bypass configured protection
+   rules**. Save.
+3. Under **Deployment branches and tags** choose **Selected branches and tags**, then add a rule for a
+   **tag** with the pattern `preview-v*`. Add nothing else.
+4. Under **Settings → Rules → Rulesets** create an active **tag** ruleset for `preview-v*` that
+   restricts creations, updates and deletions, with only the maintainers in its bypass list.
+5. Put the private key and its password into that environment. The second command asks for the
+   password:
+
+   ```bash
+   gh secret set PREVIEW_UPDATE_PRIVATE_KEY --env preview-production < "$HOME/voxly-preview-update.key"
+   ```
+
+   ```bash
+   gh secret set PREVIEW_UPDATE_KEY_PASSWORD --env preview-production
+   ```
+
+6. Put the public key into the **repository**, not the environment: the build needs it, and runs
+   outside the environment.
+
+   ```bash
+   gh variable set PREVIEW_UPDATE_PUBLIC_KEY < "$HOME/voxly-preview-update.key.pub"
+   ```
+
+7. Check that the two secrets and the variable are there:
+
+   ```bash
+   gh secret list --env preview-production && gh variable list
+   ```
+
+8. Remove the private key from this computer once the backup has worked:
+
+   ```bash
+   rm "$HOME/voxly-preview-update.key"
+   ```
+
+| Name                          | Kind and level                       | Value                                                                                         |
+| ----------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `PREVIEW_UPDATE_PRIVATE_KEY`  | Secret of the environment            | Content of `voxly-preview-update.key`                                                         |
+| `PREVIEW_UPDATE_KEY_PASSWORD` | Secret of the environment            | Its password                                                                                  |
+| `PREVIEW_UPDATE_PUBLIC_KEY`   | Variable of the **repository**       | Content of `voxly-preview-update.key.pub`                                                     |
+| `PREVIEW_UPDATE_ENDPOINT`     | Variable of the repository, optional | Another https address of `latest.json`, for a channel that is not on GitHub                   |
+| `PREVIEW_RELEASE_BASE_URL`    | Variable of the repository, optional | Another https folder for the installers, ending in `/`. Every version is then in the same one |
+
+The address and the public key become part of the program. To change either later, release a version
+that the installed programs still find and trust, and that has the new one.
+
+### Each release
+
+`0.1.0` stands for the version. The first one is `0.1.0`, which `apps/native/Cargo.toml` already has.
+
+1. For a later version, raise `version` in `apps/native/Cargo.toml`, run
+   `cargo update --workspace --offline` in `apps/native`, and commit both files. A version is three
+   numbers, higher than every one before.
+2. Push the commit, and wait until **Voxly Preview for Windows** has passed for it.
+3. Tag that commit `preview-v0.1.0`, and push the tag. This starts the workflow. The version in the
+   tag has to be the one in `Cargo.toml`.
+4. Open **Actions → Voxly Preview release candidate** and the run for the tag. When everything under
+   `build` has passed, `sign` waits. Compare the commit with the one you meant, then choose **Review
+   deployments**, tick `preview-production` and press **Approve and deploy**.
+5. Download the files into a new folder, and check them. `RUN` is the number in the run's address:
+
+   ```bash
+   gh run download RUN --name voxly-preview-0.1.0 --dir voxly-preview-0.1.0
+   ```
+
+   ```bash
+   (cd voxly-preview-0.1.0 && shasum -a 256 -c SHA256SUMS)
+   ```
+
+   There are five: the installer, its `.sig`, `latest.json`, `provenance.json` and `SHA256SUMS`.
+
+6. Try the installer on Windows 11 with the steps in
+   [the README of Preview](../apps/native/README.md#check-it-on-windows-11).
+7. Publish the version. Its files never change after this:
+
+   ```bash
+   gh release create preview-v0.1.0 voxly-preview-0.1.0/* --verify-tag --prerelease --latest=false --title "Voxly Preview 0.1.0" --notes "Voxly Preview for 64-bit Windows 10 and 11."
+   ```
+
+8. Download the installer from that release in a browser that is not signed in to GitHub, and compare
+   its SHA-256 with `SHA256SUMS`.
+9. Only now offer it to installed programs. The first time, create the channel. `COMMIT` is the full ID
+   of the tagged commit:
+
+   ```bash
+   gh release create preview-stable voxly-preview-0.1.0/latest.json --target COMMIT --prerelease --latest=false --title "Voxly Preview update channel" --notes "Installed programs read latest.json here. To install Voxly Preview, take the newest version instead."
+   ```
+
+   Every later time, replace the file:
+
+   ```bash
+   gh release upload preview-stable voxly-preview-0.1.0/latest.json --clobber
+   ```
+
+10. With the version before installed on a Windows computer, take the update. The sign-in, addresses
+    and settings are still there. The first release has nothing to update from, so this is part of
+    the second.
+
+If a version turns out bad, upload the `latest.json` of the one before to `preview-stable`. That stops
+more programs from taking it. Those that have it do not go back, so release a higher version with the
+fix. If somebody else may have the private key, remove `latest.json` from `preview-stable`, create a
+new key, and tell people to install the next version by hand.
+
+A fork does the same with its own key and its own releases. Nothing in the source names the
+maintainer's channel.

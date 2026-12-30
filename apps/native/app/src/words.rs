@@ -164,6 +164,42 @@ own! {
     CHECK_FOR_UPDATES: "Check for updates", "Güncellemeleri kontrol et";
     NO_UPDATES_YET: "Voxly Preview cannot update itself yet. Get the newest version from where you got this one.",
         "Voxly Preview henüz kendini güncelleyemiyor. En yeni sürümü bunu aldığın yerden edin.";
+    STARTING: "Starting Voxly Preview", "Voxly Preview başlatılıyor";
+    CHECKING: "Checking for updates…", "Güncellemeler denetleniyor…";
+    UPDATING: "Updating Voxly Preview", "Voxly Preview güncelleniyor";
+    DOWNLOADING: "Downloading {version}…", "{version} indiriliyor…";
+    INSTALLING: "Installing {version}. Voxly Preview reopens by itself.",
+        "{version} kuruluyor. Voxly Preview kendiliğinden yeniden açılır.";
+    NOT_INSTALLED: "Update not installed", "Güncelleme kurulamadı";
+    REOPENING: "Reopening your current version.", "Mevcut sürümün yeniden açılıyor.";
+    UPDATE_PROGRESS: "Update progress", "Güncellemenin ilerlemesi";
+    UPDATES: "Desktop updates", "Masaüstü güncellemeleri";
+    THIS_VERSION: "You have version {version}.", "Sende {version} sürümü var.";
+    UPDATE_IDLE: "Voxly Preview looks for updates when it starts, and every hour.",
+        "Voxly Preview güncellemeleri başlarken ve her saat denetler.";
+    UPDATE_CURRENT: "Voxly Preview is up to date.", "Voxly Preview güncel.";
+    UPDATE_AVAILABLE: "Version {version} is available.", "{version} sürümü mevcut.";
+    UPDATE_READY: "Version {version} is verified and ready to install.",
+        "{version} sürümü doğrulandı ve kurulmaya hazır.";
+    UPDATE_STARTING: "Starting the installer. Windows asks for your permission.",
+        "Yükleyici başlatılıyor. Windows iznini ister.";
+    UPDATE_UNREACHABLE: "The update service cannot be reached. Voxly Preview works as before. Try again later.",
+        "Güncelleme hizmetine ulaşılamıyor. Voxly Preview eskisi gibi çalışır. Daha sonra yeniden dene.";
+    UPDATE_NOT_GENUINE: "The update could not be verified, so nothing was installed. Try again, or get the newest version from where you got this one.",
+        "Güncelleme doğrulanamadı, bu yüzden hiçbir şey kurulmadı. Yeniden dene veya en yeni sürümü bunu aldığın yerden edin.";
+    UPDATE_NOT_FOR_THIS: "The update that is offered does not fit this program, so nothing was installed.",
+        "Sunulan güncelleme bu programa uymuyor, bu yüzden hiçbir şey kurulmadı.";
+    UPDATE_FAILED: "The update could not be installed, and you still have the version from before. Try again, or get the newest version from where you got this one.",
+        "Güncelleme kurulamadı, önceki sürümün duruyor. Yeniden dene veya en yeni sürümü bunu aldığın yerden edin.";
+    UPDATE_DOWNLOAD: "Download update", "Güncellemeyi indir";
+    UPDATE_STOP: "Cancel download", "İndirmeyi iptal et";
+    UPDATE_INSTALL: "Install and restart", "Kur ve yeniden başlat";
+    UPDATE_DISCARD: "Discard update", "Güncellemeyi sil";
+    UPDATE_TITLE: "Install version {version}?", "{version} sürümü kurulsun mu?";
+    UPDATE_HELP: "Voxly Preview closes, installs it and opens again. Windows asks for your permission first. Your sign-in, addresses and settings stay.",
+        "Voxly Preview kapanır, güncellemeyi kurar ve yeniden açılır. Windows önce iznini ister. Oturumun, adreslerin ve ayarların kalır.";
+    UPDATE_ENDS: "This ends your call, camera and screen sharing here.",
+        "Bu, buradaki görüşmeni, kameranı ve ekran paylaşımını sonlandırır.";
     QUIT: "Quit…", "Çık…";
     QUIT_TITLE: "Quit Voxly Preview?", "Voxly Preview’den çıkılsın mı?";
     QUIT_HELP: "Quitting ends your call, camera and screen sharing here, and closes Voxly Preview.",

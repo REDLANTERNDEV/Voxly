@@ -6,6 +6,8 @@ mod around;
 mod people;
 #[path = "real/tests.rs"]
 mod real;
+#[path = "updates/tests.rs"]
+mod updates;
 
 use std::time::Duration;
 

@@ -1,12 +1,19 @@
 //! What is around the window: the icon beside the clock, hiding, and the end of the program.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, path::PathBuf};
 
-use gpui::{App, Window};
+use gpui::{App, Task, Window};
+use voxly_client::updates::Waiting;
 use voxly_platform::{
     instance::Message,
+    setup,
     tray::{Choice, Labels, Tray},
     window::Handle,
+};
+
+use crate::{
+    arguments,
+    update::{self, Began},
 };
 
 /// What reaches the program from outside its window.
@@ -48,6 +55,11 @@ pub trait Desk {
     fn show(&self, window: &mut Window, cx: &mut App);
     /// The monitors have changed.
     fn bring_into_reach(&self, window: &mut Window, cx: &mut App);
+    /// Asks Windows to start the installer, which asks the member.
+    fn install(&self, waiting: &Waiting, window: &mut Window, cx: &mut App) -> Task<Began>;
+    /// Once the installer is done. `updated` when there is another version now, and `link` when
+    /// one came meanwhile.
+    fn start_again(&self, updated: bool, link: Option<String>);
     fn quit(&self, cx: &mut App);
     /// The program ends, one way or another.
     fn end(&self);
@@ -55,12 +67,16 @@ pub trait Desk {
 
 pub struct Computer {
     tray: RefCell<Option<Tray>>,
+    /// Where this program was started from. The installer gives its file another name while
+    /// it runs.
+    program: Option<PathBuf>,
 }
 
 impl Computer {
     pub fn new(tray: Option<Tray>) -> Self {
         Self {
             tray: RefCell::new(tray),
+            program: std::env::current_exe().ok(),
         }
     }
 }
@@ -99,6 +115,23 @@ impl Desk for Computer {
     fn bring_into_reach(&self, window: &mut Window, cx: &mut App) {
         if let Some(handle) = Handle::of(window) {
             cx.spawn(async move |_| handle.bring_into_reach()).detach();
+        }
+    }
+
+    fn install(&self, waiting: &Waiting, window: &mut Window, cx: &mut App) -> Task<Began> {
+        update::begin(waiting, window, cx)
+    }
+
+    fn start_again(&self, updated: bool, link: Option<String>) {
+        let option = match &link {
+            // A link counts alone. What it opens matters more than how the update went.
+            Some(link) => link,
+            None if updated => arguments::UPDATED,
+            None => arguments::UPDATE_FAILED,
+        };
+        let program = self.program.as_ref();
+        if let Some(Err(error)) = program.map(|program| setup::start(program, option)) {
+            log::error!("the program did not start again: {error}");
         }
     }
 

@@ -17,6 +17,7 @@ pub mod roster;
 pub mod session;
 pub mod trouble;
 mod trust;
+pub mod updates;
 pub mod workspace;
 
 pub use client::{Client, ClientCommand, ClientEvent, Profiled, Removed};

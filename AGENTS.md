@@ -114,6 +114,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | Whether the desktop draws its own interface, and what may still use a webview       | ADR-0049; `apps/native/AGENTS.md` — Crates                                                                                                          |
 | What keeps Voxly Preview apart from an installed Voxly                              | `apps/native/AGENTS.md` — Identity                                                                                                                  |
 | How a native desktop joins the mesh, captures a game, and why nothing is injected   | ADR-0050; `apps/native/AGENTS.md` — Calls                                                                                                           |
+| How Voxly Preview is installed and updated, and what its signature covers           | ADR-0052; `apps/native/AGENTS.md` — Installer and Updates; `docs/desktop-releases.md` — Voxly Preview releases                                      |
 | What Game activity may name, who sees it, and why it starts on                      | ADR-0051 (proposed)                                                                                                                                 |
 
 ## Repository Map

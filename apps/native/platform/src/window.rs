@@ -57,7 +57,7 @@ impl Handle {
 
 #[cfg(windows)]
 impl Handle {
-    fn window(self) -> windows::Win32::Foundation::HWND {
+    pub(crate) fn raw(self) -> windows::Win32::Foundation::HWND {
         windows::Win32::Foundation::HWND(self.window as *mut _)
     }
 
@@ -65,7 +65,7 @@ impl Handle {
         use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, ShowWindow};
         // SAFETY: nothing is borrowed. A window that is gone fails the call.
         unsafe {
-            let _ = ShowWindow(self.window(), if shown { SW_SHOW } else { SW_HIDE });
+            let _ = ShowWindow(self.raw(), if shown { SW_SHOW } else { SW_HIDE });
         }
     }
 
@@ -74,8 +74,8 @@ impl Handle {
         use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_RESTORE, ShowWindow};
         // SAFETY: nothing is borrowed. A window that is gone fails the calls.
         unsafe {
-            if IsIconic(self.window()).as_bool() {
-                let _ = ShowWindow(self.window(), SW_RESTORE);
+            if IsIconic(self.raw()).as_bool() {
+                let _ = ShowWindow(self.raw(), SW_RESTORE);
             }
         }
     }
@@ -93,7 +93,7 @@ impl Handle {
             },
         };
 
-        let window = self.window();
+        let window = self.raw();
         // SAFETY: the rectangle outlives the call that fills it.
         unsafe {
             // Windows finds a screen for a minimized one when it gets its size back.

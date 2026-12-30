@@ -6,7 +6,7 @@ resolver = "2"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
-version = "0.0.0"
+version = "0.1.0"
 
 [profile.release]
 debug = "line-tables-only"

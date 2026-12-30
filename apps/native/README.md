@@ -9,16 +9,26 @@ Voxly under its own name until nothing is missing from it.
 So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
 channels with who is in voice and who else is a member, with their Status and Profile cards, and
 holds a call, in English and Turkish and in both themes. It has an icon beside the clock, runs
-once, and opens `voxly:` links. It has no updates or chat. Errors
+once, opens `voxly:` links, and has an installer and signed updates. It has no chat. Errors
 during a call are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
 
 Every push to the `native-desktop` branch that changes it builds it. On GitHub, open **Actions**,
-then the newest **Voxly Preview for Windows** run, and download `voxly-preview-unsigned` from its
-page. You have to be signed in to GitHub. The program is unsigned, so SmartScreen warns before the
-first start.
+then the newest **Voxly Preview for Windows** run, and download `voxly-preview-installer-unsigned`
+from its page, or `voxly-preview-unsigned` for the program without an installer. You have to be
+signed in to GitHub. Neither has a Windows certificate, so SmartScreen warns before the first start.
+Neither has a channel, so they never ask for updates.
+[Desktop releases](../../docs/desktop-releases.md#voxly-preview-releases) says how a version that
+does is made.
+
+The installer puts Preview into Program Files for everyone who uses the computer, and changes nothing
+in an installed Voxly. Removing it under **Settings → Apps** removes the program, its Start menu entry
+and, for whoever is signed in to Windows, its entries for links and notifications. Everyone's
+sign-ins, addresses and settings stay, in the folder `app.voxly.preview` in their `%APPDATA%` and
+in the one in their `%LOCALAPPDATA%`. So does the log, `%TEMP%\voxly-preview.log`. The uninstaller
+says so before it starts. Delete them yourself if you want them gone.
 
 To build it on Windows instead, install Visual Studio Build Tools with the C++ workload and a
 Windows SDK, then run `cargo build --locked --release -p voxly-app` in this folder.
@@ -86,6 +96,19 @@ Use three other members in browsers, on other computers if you can.
     display settings, and use two monitors with different scales.
 17. **Title bar.** Resting on the maximize button shows the snap layouts, Windows+arrow keys snap
     the window, and a right click on the title bar opens its menu.
+
+18. **Installer.** Install Preview, sign in, and restart Windows. It is in the Start menu with its
+    icon, you are still signed in, and a link from the browser opens it when today's Voxly is not
+    installed. Task Manager shows one app called Voxly Preview without Edge, and an installed Voxly
+    works as before. Start the installer again while Preview runs: it asks you to quit Preview.
+19. **Taking an update**, with two versions of one channel. The dock, Home and the icon's menu offer
+    it, and nothing is installed by itself while Preview is open. In a call it asks first. Refuse
+    Windows' question: the call goes on. Accept it: the card shows, the new version opens without
+    administrator rights, and the sign-in, addresses and settings are there. Open a link while the
+    card says that it installs: the new version opens it. Then quit, publish one more and start
+    Preview: the card installs it before the window opens, once you accept Windows' question.
+20. **Removing it.** The uninstaller says which folders stay. Afterwards the program, its folder and its Start
+    menu entry are gone, what it named is still there, and an installed Voxly still opens links.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.

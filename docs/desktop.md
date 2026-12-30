@@ -504,6 +504,10 @@ take the updater URL or public key from a connected installation. The
 [revised plan](designs/2026-09-29-windows-desktop.md#milestone-4-signed-release-and-shell-updates)
 lists the required failure tests.
 
+Voxly Preview behaves the same way with an installer, a channel and a key of its own
+([ADR-0052](adr/0052-preview-updates-itself-from-a-channel-of-its-own.md)). Neither app offers the
+other's updates.
+
 See [desktop releases](desktop-releases.md) for GitHub hosting, signing ownership,
 the protected candidate workflow, recovery and future Microsoft Store distribution.
 

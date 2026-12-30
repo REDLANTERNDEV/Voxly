@@ -14,6 +14,7 @@ pub mod instance;
 pub mod links;
 pub mod locker;
 pub mod placement;
+pub mod setup;
 pub mod tray;
 pub mod window;
 

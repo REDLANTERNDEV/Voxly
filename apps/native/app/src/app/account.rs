@@ -279,6 +279,9 @@ impl Render for AccountCard {
         let until = until.and_then(|until| dates::weekday_and_time(until, language(cx)));
         let until = until.map(|time| fill(say(words::PRESENCE_UNTIL, cx), "time", &time).into());
         let signing_out = voxly.signing_out;
+        let updates = voxly.updates.read(cx);
+        let notice = updates.notice().filter(|(_, wrong)| !wrong);
+        let installing = updates.is_installing();
 
         let avatar = Avatar {
             whose: Whose::Account {
@@ -395,7 +398,12 @@ impl Render for AccountCard {
         )
         .danger()
         .disabled(signing_out);
-        let rows = [Some(status), Some(edit), Some(settings), owner];
+        let update = notice.map(|notice| {
+            let show = self.instead(Voxly::show_update);
+            let icon = icon(icons::REFRESH);
+            CardRow::new(look, "update", icon, say(notice.0, cx), show).disabled(installing)
+        });
+        let rows = [Some(status), Some(edit), Some(settings), owner, update];
         card.child(head)
             .child(who)
             .child(section(look, rows.into_iter().flatten()))

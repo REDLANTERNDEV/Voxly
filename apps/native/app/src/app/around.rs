@@ -1,10 +1,11 @@
 //! What reaches the window from the computer around it: closing, quitting, the icon beside
 //! the clock, links from a browser, and whether anybody can see it.
 
-use std::rc::Rc;
+use std::{pin::pin, rc::Rc};
 
-use gpui::{App, Context, Window};
-use tokio::sync::mpsc;
+use futures_util::future::{Either, select};
+use gpui::{App, Context, Entity, Task, Window};
+use tokio::sync::{mpsc, oneshot};
 use voxly_client::link::OpenLink;
 use voxly_platform::tray::Labels;
 
@@ -13,6 +14,7 @@ use crate::{
     entry::{Entry, Outcome},
     parts::{buttons::Tone, dialogs::Question, layers},
     settings::{self, say},
+    update::Updates,
     web::words,
     words::{self as own, Word},
 };
@@ -22,14 +24,32 @@ use super::Voxly;
 const QUIT: &str = "quit-question";
 
 /// The rows beside the clock, in the member's language.
-pub fn labels(cx: &App) -> Labels {
+pub fn labels(has_update: bool, cx: &App) -> Labels {
     let say = |word: Word| say(word, cx).to_owned();
     Labels {
         name: voxly_platform::identity::NAME.into(),
         show: say(own::SHOW_WINDOW),
         home: say(words::DESKTOP_SETTINGS_HOME),
-        update: say(own::CHECK_FOR_UPDATES),
+        update: say(if has_update {
+            own::UPDATE_INSTALL
+        } else {
+            own::CHECK_FOR_UPDATES
+        }),
         quit: say(own::QUIT),
+    }
+}
+
+/// Hears what reaches the program, for as long as the window is there.
+pub(super) struct Hearing {
+    stop: oneshot::Sender<()>,
+    arrivals: Task<mpsc::UnboundedReceiver<Arrival>>,
+}
+
+impl Hearing {
+    /// What arrives from here on is for somebody else to hear.
+    pub(super) fn hand_over(self) -> Task<mpsc::UnboundedReceiver<Arrival>> {
+        let _ = self.stop.send(());
+        self.arrivals
     }
 }
 
@@ -37,9 +57,10 @@ impl Voxly {
     pub(super) fn watch_surroundings(
         mut arrivals: mpsc::UnboundedReceiver<Arrival>,
         desk: &Rc<dyn Desk>,
+        updates: &Entity<Updates>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Hearing {
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             let may_close = this.update(cx, |this, cx| this.closing(window, cx));
@@ -50,17 +71,33 @@ impl Voxly {
             std::future::ready(())
         })
         .detach();
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(arrival) = arrivals.recv().await {
+        let (stop, mut stopped) = oneshot::channel();
+        let hearing = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let arrival = match select(pin!(arrivals.recv()), &mut stopped).await {
+                    Either::Left((arrival, _)) => arrival,
+                    Either::Right(_) => None,
+                };
+                let Some(arrival) = arrival else {
+                    return arrivals;
+                };
                 let _ = this.update_in(cx, |this, window, cx| this.arrive(arrival, window, cx));
             }
-        })
-        .detach();
+        });
 
         settings::observe(window, cx, {
-            let desk = desk.clone();
-            move |cx| desk.label(labels(cx))
+            let (desk, updates) = (desk.clone(), updates.clone());
+            move |cx| desk.label(labels(updates.read(cx).is_ready(), cx))
         });
+        let mut was_ready = false;
+        cx.observe(updates, move |this, updates, cx| {
+            let is_ready = updates.read(cx).is_ready();
+            if std::mem::replace(&mut was_ready, is_ready) != is_ready {
+                this.desk.label(labels(is_ready, cx));
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe_window_bounds(window, |this, window, cx| {
             this.placement.moved(|this| &mut this.placement, window, cx);
         })
@@ -82,6 +119,10 @@ impl Voxly {
             });
         });
         visibility.detach();
+        Hearing {
+            stop,
+            arrivals: hearing,
+        }
     }
 
     /// While nobody can see the window, pictures are not even made ready for it. Calls and
@@ -127,13 +168,7 @@ impl Voxly {
 
     /// One question at a time. Asked again meanwhile, it stays the same one.
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if layers::is_open(&QUIT.into(), window, cx) {
-            if !layers::is_topmost(&QUIT.into(), window, cx) {
-                // The connection was lost since, which covered it.
-                layers::close(&QUIT.into(), window, cx);
-                self.show_connection(window, cx);
-                self.ask_to_quit(window, cx);
-            }
+        if self.is_asked(QUIT, window, cx) {
             return false;
         }
         if !self.may_leave_nicknames(cx) {
@@ -158,11 +193,27 @@ impl Voxly {
         false
     }
 
-    fn ask_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut ends = self.what_would_end();
-        if self.has_unsaved_nicknames(cx) {
-            ends.push(own::QUIT_UNSAVED);
+    /// Whether this question is there to be answered. A lost connection may have covered it
+    /// since: then it goes, for whoever asks to ask it again on top.
+    pub(super) fn is_asked(
+        &mut self,
+        question: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let question = question.into();
+        if layers::is_topmost(&question, window, cx) {
+            return true;
         }
+        if layers::is_open(&question, window, cx) {
+            layers::close(&question, window, cx);
+            self.show_connection(window, cx);
+        }
+        false
+    }
+
+    fn ask_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ends = self.what_would_be_lost(cx);
         let desk = self.desk.clone();
         let question = Question {
             title: own::QUIT_TITLE.into(),
@@ -183,9 +234,18 @@ impl Voxly {
             .open(window, cx);
     }
 
+    /// For a question before the program ends.
+    pub(super) fn what_would_be_lost(&self, cx: &App) -> Vec<Word> {
+        let mut ends = self.what_would_end();
+        if self.has_unsaved_nicknames(cx) {
+            ends.push(own::QUIT_UNSAVED);
+        }
+        ends
+    }
+
     /// What counts as an active call (ADR-0022). A test of the microphone belongs here too,
     /// once there is one.
-    fn what_would_end(&self) -> Vec<Word> {
+    pub(super) fn what_would_end(&self) -> Vec<Word> {
         let mut ends = Vec::new();
         if self.workspace.joined().is_some() {
             ends.push(own::QUIT_IN_CALL);
@@ -200,7 +260,7 @@ impl Voxly {
     }
 
     /// The program ends. This may be said twice.
-    fn end(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn end(&mut self, cx: &mut Context<Self>) {
         self.entry.update(cx, |entry, _| entry.end());
         self.workspace.settle();
         self.links.settle();
@@ -216,9 +276,7 @@ impl Voxly {
             }
             Arrival::Update => {
                 self.desk.show(window, cx);
-                self.go_home(window, cx);
-                self.entry
-                    .update(cx, |entry, cx| entry.say_about_updates(cx));
+                self.show_update(window, cx);
             }
             Arrival::Quit => self.quit(window, cx),
             Arrival::Link(link) => self.open_link(&link, window, cx),

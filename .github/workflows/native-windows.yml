@@ -1,10 +1,21 @@
-# Builds and checks Voxly Preview (apps/native). It releases nothing.
+# Builds and checks Voxly Preview (apps/native) and its installer. It releases nothing, and
+# has no secret. A release (native-release.yml) starts it with a channel for updates.
 name: Voxly Preview for Windows
 
 # GitHub offers a manual start only for workflows on the default branch, so a
 # push to the work's own branch starts it too.
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      update_endpoint:
+        description: 'Where the program asks for updates'
+        required: true
+        type: string
+      update_key:
+        description: 'The public key it checks them with'
+        required: true
+        type: string
   push:
     branches: [native-desktop]
     paths:
@@ -13,6 +24,12 @@ on:
       - 'packages/shared/examples/**'
       # A test compares the names in it with Preview's own.
       - 'apps/desktop/src-tauri/tauri.conf.json'
+      # Preview's own icons are copies of these.
+      - 'apps/desktop/branding/tauri/icons/**'
+      # The release script checks signatures with it.
+      - 'apps/desktop/scripts/release.mjs'
+      # The installer brings it along.
+      - 'LICENSE'
       - '.github/workflows/native-windows.yml'
 
 permissions:
@@ -21,24 +38,66 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: apps/native
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
-      - run: cargo build --locked --release -p voxly-app
+      # The crate for libwebrtc would download it without looking at what comes.
+      - name: Fetch the pinned downloads
+        run: |
+          foreach ($pin in 'libwebrtc', 'nsis') {
+            $folder = node release/release.mjs fetch $pin "$env:RUNNER_TEMP/downloads"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $name = if ($pin -eq 'libwebrtc') { 'LK_CUSTOM_WEBRTC' } else { 'NSIS' }
+            "$name=$folder" >> $env:GITHUB_ENV
+          }
+      - name: Build the program
+        env:
+          VOXLY_PREVIEW_UPDATE_ENDPOINT: ${{ inputs.update_endpoint }}
+          VOXLY_PREVIEW_UPDATE_KEY: ${{ inputs.update_key }}
+        run: cargo build --locked --release -p voxly-app
       # The executable first: a failed check must not withhold it.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: voxly-preview-unsigned
           path: apps/native/target/release/voxly-preview.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Build the installer
+        id: installer
+        env:
+          VOXLY_PREVIEW_UPDATE_ENDPOINT: ${{ inputs.update_endpoint }}
+          VOXLY_PREVIEW_UPDATE_KEY: ${{ inputs.update_key }}
+        run: |
+          $installer = node release/release.mjs pack $env:NSIS target/release/voxly-preview.exe target/installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "INSTALLER=$installer" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: voxly-preview-installer-unsigned
+          path: apps/native/target/installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
       # Each check runs whatever the ones before it found, so that one push shows every
       # failure. Any failure still fails the job.
+      - name: Install, update and remove it
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        run: |
+          $newer = node release/release.mjs pack $env:NSIS target/release/voxly-preview.exe target/newer 99.0.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Item target/release/voxly-preview.exe).VersionInfo.FileVersion
+          ./release/check-installer.ps1 -Installer $env:INSTALLER -Version $version -Newer $newer
+      - run: node --test release/release.test.mjs
+        if: ${{ !cancelled() }}
       - run: cargo fmt --check
         if: ${{ !cancelled() }}
       # Also fails when a crate other than the app depends on GPUI.

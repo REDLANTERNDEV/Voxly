@@ -18,3 +18,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 uuid = { version = "1", features = ["v4"] }
 voxly-contract = { path = "../contract" }
 voxly-platform = { path = "../platform" }
+
+[dev-dependencies]
+# Says which libwebrtc the bindings are for.
+webrtc-sys-build = "=0.3.22"

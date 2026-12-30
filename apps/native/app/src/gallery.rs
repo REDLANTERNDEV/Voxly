@@ -31,6 +31,7 @@ use crate::{
         tip::Tip,
     },
     settings::{self, Choices, Theme, fonts, look, say},
+    update,
     web::{icons, look::ROLE_COLOURS, words},
     words::Language,
 };
@@ -52,6 +53,8 @@ pub struct Gallery {
     level: u32,
     segment: usize,
     notices: [Entity<Notices>; 2],
+    /// The web client has none.
+    updates: [Entity<update::Card>; 4],
     area: Scrolled,
     over: over::Over,
 }
@@ -139,6 +142,7 @@ impl Gallery {
             level: 80,
             segment: 0,
             notices,
+            updates: update::Card::all(cx),
             area: Scrolled::default(),
             over: over::Over::new(window, cx),
         }
@@ -598,6 +602,10 @@ fn in_cards(look: &'static Look, cx: &App) -> Vec<AnyElement> {
     avatars.into_iter().chain(cards).collect()
 }
 
+fn update_card(card: Entity<update::Card>) -> Div {
+    div().w(px(300.)).h(px(340.)).child(card)
+}
+
 fn row(
     look: &Look,
     caption: &'static str,
@@ -637,6 +645,9 @@ impl Render for Gallery {
                     .children(self.controls(look, cx))
                     .children(self.marks(look, cx))
                     .children(self.over.rows(look, window, cx))
+                    .children(self.updates.chunks(3).map(|cards| {
+                        row(look, "update card", cards.iter().cloned().map(update_card))
+                    }))
                     .child(self.area.follow()),
             )
             .child(Scrollbar::new(look, "scrollbar", &self.area.handle));

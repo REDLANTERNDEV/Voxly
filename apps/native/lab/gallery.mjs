@@ -339,7 +339,10 @@ function page(t) {
         "connection.reconnecting"
       ].map((key) => button("ghost", t(key)))
     ),
-    row("unsaved", div({ ...flex, gap: 46, marginLeft: 16 }, bar(false), bar(true), bar(false, true)))
+    row("unsaved", div({ ...flex, gap: 46, marginLeft: 16 }, bar(false), bar(true), bar(false, true))),
+    // The web client has none, so their places stay empty.
+    row("update card", div({ height: 340 })),
+    row("update card", div({ height: 340 }))
   );
 }
 

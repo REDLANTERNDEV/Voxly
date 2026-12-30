@@ -154,6 +154,12 @@ route or rule.
   pinned exactly too. Always build with `--locked`.
 - Run Cargo inside `apps/native`. The linker settings libwebrtc needs are in
   `.cargo/config.toml`, which Cargo finds by the current folder.
+- The version of Preview is `version` in `Cargo.toml` here, three numbers and
+  nothing else. Every crate takes it from there.
+- What GitHub's builds download is in `release/pins.json` with its size and
+  SHA-256. With a new `libwebrtc`, change its address there too; a test in
+  `media` names the one the crate wants. On your own computer the crate still
+  downloads it by itself, unchecked.
 
 ## Identity
 
@@ -161,10 +167,11 @@ Voxly Preview and an installed Voxly must be able to run side by side.
 
 - The names that another program or Windows can find come from
   `platform/src/identity.rs`: the name members read, the application ID, the
-  data folder, the single-instance name, the log file and the registry key. A
-  test compares them with `apps/desktop/src-tauri/tauri.conf.json`. Add a new
+  data folder, the single-instance name, the program file, the log file and the
+  registry key. `release/voxly-preview.nsi` repeats some, and a test compares the
+  two. Another compares them with `apps/desktop/src-tauri/tauri.conf.json`. Add a new
   name there, not where it is used. Two names have to stay elsewhere: the
-  program file, in `app/Cargo.toml`, and the user agent that a member sees among
+  program file, again in `app/Cargo.toml`, and the user agent that a member sees among
   their Devices, in `client/src/session.rs`.
 - The data folder holds `settings.json`, the language, theme and closing a member chose,
   `installations.json`, the addresses they remembered, and `places.json`, the
@@ -232,7 +239,35 @@ calls and ADR-0044 the hidden window.
 - `window.json` is in the local application data, because monitors belong to one
   computer. The place counts from the corner of its monitor. `placement::Area`
   says what still counts as in reach.
-- "Check for updates" says that Preview cannot do it yet, until #68.
+- "Check for updates" shows the window and looks. A program without a channel says that it has
+  no updates. See Installer and Updates.
+
+## Installer and Updates
+
+ADR-0052 has the why and ADR-0028 the member's side. `docs/desktop-releases.md` has the steps of
+a release. `client/src/updates` checks and downloads, `platform/src/setup.rs` asks Windows,
+`app/src/update.rs` has the card and the order of things, and `release` the installer.
+
+- The channel comes from `VOXLY_PREVIEW_UPDATE_ENDPOINT` and `VOXLY_PREVIEW_UPDATE_KEY` at build
+  time, through `UpdateChannel::built_in`. Never write an address or a key into the source.
+  Without them, or when this is not the installed program, there is no `Updater` and so no request.
+- `UpdateChannel::check` is the only judge of a file: signature, file name and version. Keep it in
+  front of every use, and check again whatever has been where a member's program can write.
+- `--install-update` runs with an administrator's rights, and any program can start it. It takes
+  a version and a file, and says nothing but whether it worked. Give it nothing more to trust.
+- Nothing of a call ends before Windows' question is answered with yes.
+- What reaches the program while an update is installed waits in `finish`. A link goes to the
+  version that starts next, so do not let anything else take what arrives.
+- With `/UPDATE` the installer renames the program that runs, and leaves starting it to that
+  program. It ends with 2 when it refuses or fails, and then the old program is still in place.
+- The installer and the uninstaller have an administrator's rights, so neither touches a file in a
+  member's folders: a program of the member could turn the deletion elsewhere. A test holds this.
+  When Preview writes something for a member in a new place, name it in what the uninstaller says
+  it keeps.
+- Tests make throwaway keys with `voxly-client`'s feature `pretend`. No key belongs in the
+  repository, not even one for tests.
+- `release/check-installer.ps1` installs, updates and removes Preview on GitHub's Windows
+  computer. It refuses to run anywhere else.
 
 ## Sign-in and Sessions
 
@@ -429,6 +464,13 @@ node apps/native/lab/call.mjs
   Point `CHROMIUM` at a script that starts Chromium with `--disable-audio-output`.
 - The top of `lab/call.mjs` explains how to drive the real window instead.
 
+After changing something in `release`, run its tests from the repository root. The installer itself
+is built only by the Windows workflow, which checks it too:
+
+```bash
+npm run test:native:release
+```
+
 To type-check the Windows code from another system, with that Rust target
 installed:
 
@@ -436,7 +478,7 @@ installed:
 cargo check --locked -p voxly-platform --all-targets --target x86_64-pc-windows-msvc
 ```
 
-`.github/workflows/native-windows.yml` builds, uploads and checks Preview after
+`.github/workflows/native-windows.yml` builds, uploads and checks Preview and its installer after
 every push to `native-desktop` that touches it. Only a person at a Windows 11
 computer can judge real devices, games, Task Manager, running beside an
 installed Voxly, and Narrator. [README.md](README.md) has the steps. Say in the

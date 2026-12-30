@@ -9,6 +9,7 @@ mod page;
 mod profile;
 mod rail;
 mod reconnect;
+mod updates;
 
 use std::{
     collections::HashMap,
@@ -29,7 +30,7 @@ use tokio::{
 };
 use voxly_client::{
     Client, ClientCommand, ClientEvent, Removed, address::Address, installations::Installations,
-    keep::Keep, places::Places, workspace::Workspace,
+    keep::Keep, places::Places, updates::Updater, workspace::Workspace,
 };
 use voxly_contract::{
     rooms::RoomKind,
@@ -63,6 +64,7 @@ use crate::{
     },
     placement::Remembering,
     settings::{self, Said, fonts, look, say},
+    update::{self, Updates},
     web::{look::SCENE, words},
     words::{self as own, Word, fill},
 };
@@ -111,6 +113,10 @@ pub struct Start {
     /// Who opens the links of this computer.
     pub links: Links,
     pub desk: Rc<dyn Desk>,
+    /// None where this program cannot be updated. It asks nobody then.
+    pub updater: Option<Updater>,
+    /// The program was started again because an update could not be installed.
+    pub update_failed: bool,
     /// From the icon beside the clock, and from later copies of the program.
     pub arrivals: mpsc::UnboundedReceiver<Arrival>,
 }
@@ -135,6 +141,8 @@ impl Start {
             placement: file(voxly_platform::local_folder(), "window.json"),
             links,
             desk: Rc::new(desk::Computer::new(None)),
+            updater: if lab { None } else { update::here() },
+            update_failed: false,
             // Nothing arrives, unless somebody else holds the other end.
             arrivals: mpsc::unbounded_channel().1,
         }
@@ -186,6 +194,9 @@ pub struct Voxly {
     signing_out: bool,
     desk: Rc<dyn Desk>,
     links: Links,
+    updates: Entity<Updates>,
+    /// None once the program is on its way out for an update.
+    surroundings: Option<around::Hearing>,
     placement: Remembering,
     /// How many times the window was drawn, for the lab.
     #[cfg(feature = "lab")]
@@ -210,8 +221,13 @@ impl Voxly {
         settings::follow(window, cx);
         cx.observe_window_activation(window, |_, window, cx| settings::came_back(window, cx))
             .detach();
+        let updates = cx.new(|cx| {
+            let (updater, failed) = (start.updater.clone(), start.update_failed);
+            Updates::new(updater, failed, runtime.clone(), cx)
+        });
         let entry = cx.new(|cx| {
-            let mut entry = Entry::new(runtime.clone(), lab, &start, window, cx);
+            let updates = updates.clone();
+            let mut entry = Entry::new(runtime.clone(), lab, &start, updates, window, cx);
             entry.start(start.address.as_deref(), start.link.as_deref(), window, cx);
             entry
         });
@@ -227,6 +243,7 @@ impl Voxly {
                 Outcome::Forget(address) => this.forget_places(address, None),
                 Outcome::Discard => this.nicknames = None,
                 Outcome::Quit => this.desk.quit(cx),
+                Outcome::Update => this.ask_to_update(window, cx),
             },
         )
         .detach();
@@ -238,8 +255,10 @@ impl Voxly {
         if lab {
             Self::follow_lab(&runtime, window, cx);
         }
-        Self::watch_surroundings(start.arrivals, &start.desk, window, cx);
+        let surroundings =
+            Self::watch_surroundings(start.arrivals, &start.desk, &updates, window, cx);
         Self {
+            surroundings: Some(surroundings),
             runtime,
             devices,
             entry,
@@ -277,6 +296,7 @@ impl Voxly {
             signing_out: false,
             desk: start.desk,
             links: start.links,
+            updates,
             placement: Remembering::new(start.placement),
             #[cfg(feature = "lab")]
             drawn: 0,

@@ -116,10 +116,11 @@ mod windows {
     };
 
     use super::{Choice, Labels, picture};
-    use crate::{hidden, identity};
+    use crate::{
+        hidden,
+        identity::{self, ICON},
+    };
 
-    /// Today's, until this program has an installer and an icon of its own.
-    const ICON: &[u8] = include_bytes!("../../../desktop/branding/tauri/icons/icon.ico");
     /// From the icon, and from this program about its labels.
     const TOUCHED: u32 = WM_APP + 1;
     const RELABEL: u32 = WM_APP + 2;
@@ -359,18 +360,18 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::ICON;
 
     #[test]
     fn the_picture_comes_closest_to_the_size() {
-        let ico = include_bytes!("../../../desktop/branding/tauri/icons/icon.ico");
         // Each is a PNG, which has its width at this place.
         let width = |size| {
-            let picture = picture(ico, size).unwrap();
+            let picture = picture(ICON, size).unwrap();
             assert_eq!(&picture[1..4], b"PNG");
             u32::from_be_bytes(picture[16..20].try_into().unwrap())
         };
         assert_eq!([16, 20, 24, 300].map(width), [16, 24, 24, 256]);
-        assert_eq!(picture(&ico[..40], 16), None);
+        assert_eq!(picture(&ICON[..40], 16), None);
         assert_eq!(picture(b"", 16), None);
     }
 }

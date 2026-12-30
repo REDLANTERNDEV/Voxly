@@ -21,16 +21,19 @@ mod look;
 mod parts;
 mod placement;
 mod settings;
+mod update;
 // Written by the export, whole: the desktop has not got to all of it yet.
 #[rustfmt::skip]
 #[allow(dead_code)]
 mod web;
 mod words;
 
-use std::rc::Rc;
+use std::{process::ExitCode, rc::Rc};
 
-use gpui::{App, KeyBinding, TitlebarOptions, WindowOptions, actions, prelude::*};
-use tokio::sync::mpsc;
+use gpui::{
+    App, KeyBinding, Task, TitlebarOptions, WindowHandle, WindowOptions, actions, prelude::*,
+};
+use tokio::{runtime::Handle, sync::mpsc};
 use voxly_client::link::OpenLink;
 use voxly_media::audio::Devices;
 use voxly_platform::{identity, instance, links::Links, tray::Tray};
@@ -41,12 +44,15 @@ use parts::layers;
 
 actions!(voxly, [NextControl, PreviousControl, Dismiss]);
 
-fn main() {
+fn main() -> ExitCode {
+    let given: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(waiting) = arguments::to_install(&given) {
+        // An administrator's program now: no window, no log, and nothing else of this.
+        return update::install(&waiting);
+    }
     // What is not text is no link and no address either.
-    let given = std::env::args_os().skip(1);
-    let given: Vec<_> = given
-        .map(|one| one.to_string_lossy().into_owned())
-        .collect();
+    let given = given.iter().map(|one| one.to_string_lossy().into_owned());
+    let given: Vec<_> = given.collect();
     let given = Arguments::read(&given);
     let (synthetic, lab) = (given.synthetic, given.lab);
     // What a script or a developer opens stands beside the member's own, and leaves alone
@@ -57,7 +63,7 @@ fn main() {
     let first = folder.map(|folder| instance::take_place(&folder, &given.message()));
     let Some(first) = first.map_or(Some(None), |first| first.map(Some)) else {
         // Before the log, which is the first copy's.
-        return;
+        return ExitCode::SUCCESS;
     };
     start_log();
     let mut start = app::Start::new(apart);
@@ -65,9 +71,10 @@ fn main() {
     if let Some(link) = &given.link
         && is_for_the_installed_one(link, &start.links)
     {
-        return;
+        return ExitCode::SUCCESS;
     }
     (start.address, start.link) = (given.address.clone(), given.link.clone());
+    start.update_failed = given.update_failed;
     let (tell, arrivals) = mpsc::unbounded_channel::<Arrival>();
     start.arrivals = arrivals;
     if let Some(first) = &first {
@@ -88,6 +95,10 @@ fn main() {
         .expect("the runtime could not start");
     let handle = runtime.handle().clone();
 
+    if let Some(updater) = start.updater.clone() {
+        runtime.spawn(updater.keep_looking(|pause| pause));
+    }
+
     let application = gpui_platform::application().with_assets(look::Icons);
     application.run(move |cx: &mut App| {
         cx.set_app_identity(identity::ID, identity::NAME);
@@ -98,45 +109,80 @@ fn main() {
         let languages = voxly_platform::languages();
         settings::start(file, languages.iter().map(String::as_str), cx);
         listen_to_keys(cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        // One takes the place of another when there is an update.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         #[cfg(any(debug_assertions, feature = "lab"))]
         if gallery {
             return gallery::open(lab.then_some(handle), cx);
         }
         if !apart {
-            let tray = Tray::start(app::labels(cx), move |choice| _ = tell.send(choice.into()));
+            let tell = tell.clone();
+            let labels = app::labels(false, cx);
+            let tray = Tray::start(labels, move |choice| _ = tell.send(choice.into()));
             start.desk = Rc::new(Computer::new(tray));
         }
-        let (display_id, bounds) = placement::to_open(start.placement.as_ref(), cx);
-        let options = WindowOptions {
-            display_id,
-            window_bounds: Some(bounds),
-            // Any narrower and the web client would have its layout for phones.
-            window_min_size: Some(app::SMALLEST),
-            titlebar: Some(TitlebarOptions {
-                title: Some(identity::NAME.into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
         let devices = if synthetic {
             Devices::Synthetic
         } else {
             Devices::Default
         };
-        let opened = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| app::Voxly::new(start, devices, lab, handle, window, cx))
-        });
+        let updater = start.updater.clone().filter(|_| given.is_plain());
         cx.spawn(async move |cx| {
+            let mut card = None;
+            if let Some(updater) = updater {
+                let (runtime, desk) = (handle.clone(), start.desk.clone());
+                let arrivals = &mut start.arrivals;
+                match update::at_the_start(updater, runtime, desk, arrivals, &tell, cx).await {
+                    update::Next::Window(shown) => card = shown,
+                    update::Next::Nothing => return,
+                }
+            }
+            let opened = cx.update(|cx| {
+                let opened = open(start, devices, lab, handle, cx);
+                cx.activate(true);
+                opened
+            });
             if let Err(error) = opened.await {
                 log::error!("the window could not open: {error:#}");
                 cx.update(|cx| cx.quit());
             }
+            if let Some(card) = card {
+                let _ = card.update(cx, |_, window, _| window.remove_window());
+            }
         })
         .detach();
-        cx.activate(true);
     });
     runtime.shutdown_background();
+    ExitCode::SUCCESS
+}
+
+fn open(
+    start: app::Start,
+    devices: Devices,
+    lab: bool,
+    handle: Handle,
+    cx: &mut App,
+) -> Task<anyhow::Result<WindowHandle<app::Voxly>>> {
+    let (display_id, bounds) = placement::to_open(start.placement.as_ref(), cx);
+    let options = WindowOptions {
+        display_id,
+        window_bounds: Some(bounds),
+        // Any narrower and the web client would have its layout for phones.
+        window_min_size: Some(app::SMALLEST),
+        titlebar: Some(TitlebarOptions {
+            title: Some(identity::NAME.into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    cx.open_window(options, move |window, cx| {
+        cx.new(|cx| app::Voxly::new(start, devices, lab, handle, window, cx))
+    })
 }
 
 /// A sign-in that was killed leaves its entry behind, and Windows starts this program with

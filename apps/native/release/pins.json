@@ -1,0 +1,12 @@
+{
+  "libwebrtc": {
+    "url": "https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-win-x64-release.zip",
+    "bytes": 114386732,
+    "sha256": "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c"
+  },
+  "nsis": {
+    "url": "https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip",
+    "bytes": 2363925,
+    "sha256": "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
+  }
+}
