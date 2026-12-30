@@ -35,7 +35,7 @@ use gpui::{
 };
 use tokio::{runtime::Handle, sync::mpsc};
 use voxly_client::link::OpenLink;
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 use voxly_platform::{identity, instance, links::Links, tray::Tray};
 
 use arguments::Arguments;

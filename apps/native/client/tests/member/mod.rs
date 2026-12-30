@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use voxly_client::{
     Client, ClientCommand, ClientEvent, places::Places, session::Session, workspace::Workspace,
 };
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 
 use crate::support::{Folder, Server};
 

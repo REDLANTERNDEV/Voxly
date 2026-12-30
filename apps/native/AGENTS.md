@@ -9,13 +9,13 @@ it gets fixes only, and nothing here may change it.
 
 ## Crates
 
-| Crate      | What it holds                                                                                                                                           | Uses                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                      | all the others                  |
-| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                     | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                                                                   | `platform`, `contract`          |
-| `platform` | Capture, input and locking, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, title bar, Preview's own names | none of ours                    |
-| `contract` | Wire types and the peer rules of `packages/shared`                                                                                                      | none of ours                    |
+| Crate      | What it holds                                                                                                                                                                  | Uses                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                                             | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                                            | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                                                                                          | `platform`, `contract`          |
+| `platform` | Capture, input and locking, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, microphone permission, title bar, Preview's own names | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                                                                                                                             | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
   everything else is tested without a window. `contract/tests/boundaries.rs`
@@ -29,7 +29,7 @@ it gets fixes only, and nothing here may change it.
   `platform` depends on neither GPUI nor libwebrtc, which is what lets its
   Windows code be type-checked from a Mac.
 - Events and HTTP requests go through the types of `contract`: `Realtime::emit`
-  takes a `ClientEvent` and `request` one that is `Acknowledged`,
+  takes a `ClientEvent`, `request` and `ask` one that is `Acknowledged`,
   `ServerEvent::read` gives what arrived, and `Session::ask` takes a `Route`. Do
   not write an event name, a path or a JSON field in `client`; nothing would
   check it.
@@ -49,8 +49,9 @@ that folder.
   refuses one that the web already has. Another refuses colours, icons and readable text typed
   anywhere else in `app`. One lowercase word looks like an ID, so that test cannot find it.
   The log and the Numbers lines are in English. What goes wrong with an address or a sign-in is
-  a `Trouble`, and why a session ended is a `Why`; `entry.rs` gives each its words. Errors of a
-  call are still English; the issues for calls own them.
+  a `Trouble`, and why a session ended is a `Why`; `entry.rs` gives each its words. What does not
+  work about a call is a `CallTrouble`, which `app.rs` gives its words. Errors of a share are still
+  English; the issues for sharing own them.
 - `look(cx)`, `say(word, cx)` and `fonts(cx)` follow the member's choice, or the computer's.
   Ask for them while drawing and keep no copy. A call takes `SCENE` in both themes, so a part
   gets its `Look` from the caller.
@@ -317,9 +318,8 @@ them: `rail.rs`, `page.rs`, `dock.rs` and `reconnect.rs`.
   an answer to any but the newest is dropped, as is one for a Server that is gone.
 - The answer to `Realtime::ask_who_is_in_voice` arrives as an event in its place among the
   others, so that an older one cannot undo a newer.
-- Join only when `Workspace::can_enter` says so. Joining begins with leaving, so a press without
-  a connection, or a second one, would end a call for nothing. Without a connection the only
-  call button left is the one that leaves.
+- Join only when `Workspace::can_enter` says so. Without a connection nobody can be let in,
+  and a second press would ask twice. The only call button left then is the one that leaves.
 - A lost connection ends no session: after it, only `Session::standing` decides that. The
   overlay comes after three seconds and never keeps the member from Home. What fails while the
   client catches up goes to the log and is tried again: the window already says that it
@@ -351,8 +351,8 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
   input in the window counts.
 - Only a change of Idle is sent, and it is said once more after a connect if it is still true.
   Locking makes the member Idle at once but does not bring the move to the AFK room closer:
-  `Idle::moves_to` counts real input, and only where input in every program is seen. Calls use
-  that rule from #69 on.
+  `Idle::moves_to` counts real input, and only where input in every program is seen. The
+  move is a join like an owner's, so it keeps the member's own mute and deafen.
 - Every name or face that opens a Profile card goes through `opens_profile` with a `Whose`. A
   Deleted account opens nothing, and an open card closes when its Account is deleted. That is not
   a Former member, whose card says that they left.
@@ -370,8 +370,38 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
 - The desktop is an ordinary mesh peer: the same join, the same comparison of
   ids to decide who offers, an ICE restart before a rebuild. When a rule here
   and in `apps/web/src/lib` differ, the difference is a bug.
-- One task owns the state of a call. Each connection takes its signals from its
-  own queue, in order, so a slow peer does not hold up the others.
+- One task owns the state of a call, and `client/src/call.rs` is all of it. It never waits: a
+  request gets a ticket and the answer comes back as an event, or the ticket runs out. Each
+  connection takes its signals from its own queue, in order, so a slow peer does not hold up
+  the others.
+- The rules are pure and tested without a network: `controls.rs` for the microphone and the
+  headset, `outage.rs` for the time after a lost connection, `held.rs` for signals that wait,
+  `relays.rs` for credentials, and `media/src/recovery.rs` and `stalls.rs` for one connection.
+  Change a rule there, not where it is used.
+- Only `Voice::use_microphone` turns the microphone and deafen, and it asks `Controls` alone.
+  The microphone is silent until the server let the member in, and nothing but a press, a join
+  or a move opens it. Undeafening waits for the server's yes, and while the member is away
+  nobody undeafens or goes live, since an owner may have muted them meanwhile. A deafen without
+  an answer stays, and only a refusal of the deafen itself undoes it. `client/tests/voice.rs`
+  writes down every instant at which the member could be heard: extend it with any new way to
+  restore something.
+- A switch keeps the old call until the server has let the member into the new one. A camera
+  and a share end there, and after an interruption that ended the connections.
+- After a lost connection the member joins again for ten minutes from the first loss. Signals
+  wait for that join. Connections stay for twelve seconds and end at once when the server closed
+  the socket on purpose. Whoever returns after that has a new media instance. What was watched
+  is asked for again once the server has said who is there. Unlike on the web, a channel that is
+  gone or closed to the member ends the call at once, because trying again cannot help.
+- A leave without a connection is said on the next one. Otherwise the server holds the place for
+  a member who is connected again, and the others see them in the channel.
+- Whoever an owner muted is not played, whatever still arrives from them.
+- Sound devices are followed in `media/src/devices.rs`, on a thread of their own. One that is
+  lost comes back by itself with what the member had. One that did not open is tried again
+  only when asked. A call goes on without a microphone or a speaker, and says so.
+- `Devices::Pretend` is a computer whose devices a test plugs, unplugs and refuses, and it
+  notes what happened to the microphone.
+- In the dock, what an owner or the AFK channel did is red and cannot be pressed. The member's
+  own mute and deafen look as they do on the web.
 - Offer only codecs that can be both sent and received. libwebrtc lists H.264
   variants for receiving that it cannot decode, and then refuses its own offer.
 - Ask to watch only members who are back in the channel. The server refuses the
@@ -450,11 +480,17 @@ repository root. It puts the `headless` program in a call with three real
 Chromium members on a server of its own, and throws all of it away:
 
 ```bash
-npm run build -w @voxly/server && npm run build -w @voxly/web
+npm run build
 (cd apps/native && cargo build --locked --release -p voxly-client)
 node apps/native/lab/call.mjs
 ```
 
+- It has parts, each with a server of its own: `controls`, `routes`, `outages`, `music` and
+  `media`. Name some to run only those. `media` measures, so it runs alone.
+- `lab/between.mjs` stands between the server and Voxly Preview. It cuts the connection, holds
+  signals back so that offers cross, and loses the routes that voice takes.
+- `music` runs the real Music bot with programs that stand in for yt-dlp and ffmpeg. It needs
+  neither, and proves nothing about fetching.
 - Set `CHROMIUM` to a Chromium executable if Playwright's own is not installed.
 - The macOS firewall allows programs by path. If it is on and does not list
   `apps/native/target/release/headless`, connections can go out through the

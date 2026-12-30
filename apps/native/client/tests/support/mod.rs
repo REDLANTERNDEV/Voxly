@@ -295,6 +295,30 @@ pub enum Instead {
     Say(String),
 }
 
+#[derive(Default)]
+struct InVoice {
+    room: String,
+    media: Value,
+    muted: bool,
+    deafened: bool,
+    instance: Value,
+}
+
+impl InVoice {
+    /// As `normalizeVoiceMedia` in `apps/server/src/voice.ts`.
+    fn state(&self, is_afk: bool) -> Value {
+        let mut state = in_voice("u");
+        state["media"] = self.media.clone();
+        if self.muted || is_afk || self.media["deafened"] == true {
+            state["media"]["mic"] = false.into();
+            state["media"]["speaking"] = false.into();
+        }
+        state["moderation"] = json!({ "muted": self.muted, "deafened": self.deafened });
+        state["mediaInstanceId"] = self.instance.clone();
+        state
+    }
+}
+
 #[derive(Clone)]
 pub struct Server {
     pub address: String,
@@ -306,10 +330,15 @@ pub struct Server {
     invite: Arc<Mutex<Option<String>>>,
     contract: Arc<Mutex<u32>>,
     join_refusal: Arc<Mutex<Option<&'static str>>>,
+    media_refusal: Arc<Mutex<Option<&'static str>>>,
     outcome: Arc<Mutex<&'static str>>,
     world: Arc<Mutex<World>>,
     /// Asks for a sign of life are left without an answer.
     silent: Arc<Mutex<bool>>,
+    /// What the server holds about the member in voice, once they are.
+    voice: Arc<Mutex<InVoice>>,
+    /// Events whose answers wait, and those answers.
+    slow: Arc<Mutex<BTreeMap<String, Vec<String>>>>,
     /// What clients sent over their sockets, by name and argument.
     heard: Arc<Mutex<Vec<(String, Value)>>>,
     /// What every open socket is sent. Nothing at all closes it.
@@ -328,9 +357,12 @@ impl Server {
             invite: Arc::default(),
             contract: Arc::new(Mutex::new(1)),
             join_refusal: Arc::default(),
+            media_refusal: Arc::default(),
             outcome: Arc::new(Mutex::new("approved")),
             world: Arc::default(),
             silent: Arc::default(),
+            voice: Arc::default(),
+            slow: Arc::default(),
             heard: Arc::default(),
             sockets: broadcast::channel(16).0,
         };
@@ -376,6 +408,15 @@ impl Server {
 
     pub fn refuse_to_let_in(&self, why: &'static str) {
         *self.join_refusal.lock() = Some(why);
+    }
+
+    pub fn let_in_again(&self) {
+        *self.join_refusal.lock() = None;
+    }
+
+    /// What the member says of their microphone, headset and share, until told otherwise.
+    pub fn refuse_media(&self, why: Option<&'static str>) {
+        *self.media_refusal.lock() = why;
     }
 
     pub fn answer_claims(&self, status: &'static str) {
@@ -474,7 +515,6 @@ impl Server {
 
     /// The answer to an event that wants one.
     fn acknowledge(&self, name: &str, argument: &Value) -> Option<Value> {
-        let accepted = json!([{ "ok": true, "state": in_voice("u") }]);
         match name {
             "connection:probe" => (!*self.silent.lock()).then(|| json!([])),
             "voice:snapshot" => {
@@ -485,9 +525,29 @@ impl Server {
             }
             "voice:join" => Some(match *self.join_refusal.lock() {
                 Some(why) => json!([{ "ok": false, "error": why }]),
-                None => accepted,
+                None => {
+                    let mut voice = self.voice.lock();
+                    voice.room = argument["roomId"].as_str().unwrap().into();
+                    voice.media = argument["media"].clone();
+                    voice.instance = argument["mediaInstanceId"].clone();
+                    drop(voice);
+                    json!([{ "ok": true, "state": self.own_state() }])
+                }
             }),
-            "voice:setMediaState" => Some(accepted),
+            "voice:setMediaState" if self.media_refusal.lock().is_some() => {
+                let why = *self.media_refusal.lock();
+                Some(json!([{ "ok": false, "error": why }]))
+            }
+            "voice:setMediaState" => {
+                let change = argument["media"].as_object().unwrap();
+                for (name, value) in change {
+                    self.voice.lock().media[name] = value.clone();
+                }
+                Some(json!([{ "ok": true, "state": self.own_state() }]))
+            }
+            "voice:setVisualSubscriptions" => {
+                Some(json!([{ "ok": true, "targets": argument["targets"] }]))
+            }
             "presence:setStatus" => {
                 self.measure(argument);
                 None
@@ -505,6 +565,50 @@ impl Server {
             }
             _ => None,
         }
+    }
+
+    /// The member as everybody in their voice channel sees them.
+    pub fn own_state(&self) -> Value {
+        let voice = self.voice.lock();
+        let world = self.world.lock();
+        let mut rooms = world.servers.iter().flat_map(|(_, _, channels)| {
+            let rooms = channels["rooms"].as_array().unwrap();
+            rooms.iter()
+        });
+        let room = rooms.find(|room| room["id"] == *voice.room);
+        voice.state(room.is_some_and(|room| room["isAfk"] == true))
+    }
+
+    /// Who is in the member's voice channel now, themselves too.
+    pub fn show_voice(&self, others: &[Value]) {
+        let members: Vec<_> = others.iter().cloned().chain([self.own_state()]).collect();
+        let room = self.voice.lock().room.clone();
+        let news = json!({ "roomId": room, "viewerInVoiceRoom": true, "members": members });
+        self.send("voice:snapshot", news);
+    }
+
+    /// What an owner did to the member, for whoever asks from now on.
+    pub fn moderate(&self, muted: bool, deafened: bool) {
+        let mut voice = self.voice.lock();
+        (voice.muted, voice.deafened) = (muted, deafened);
+    }
+
+    /// From now on that event is acted on, and its answer waits.
+    pub fn hold_answers(&self, event: &str) {
+        self.slow.lock().insert(event.into(), Vec::new());
+    }
+
+    /// Gives those that waited, or loses them. Later ones do not wait.
+    pub fn let_answers_go(&self, event: &str, lose: bool) {
+        let waiting = self.slow.lock().remove(event).unwrap_or_default();
+        for answer in waiting.into_iter().filter(|_| !lose) {
+            let _ = self.sockets.send(Some(answer));
+        }
+    }
+
+    /// As when a server ends one member's connection.
+    pub fn end_sockets(&self) {
+        let _ = self.sockets.send(Some("41".into()));
     }
 
     /// What a connection measured of the member goes to everybody, themselves too. What they
@@ -626,8 +730,15 @@ impl Server {
                         let name = event[0].as_str().unwrap().to_owned();
                         let answer = self.acknowledge(&name, &event[1]);
                         self.heard.lock().push((name, event[1].clone()));
-                        if let Some(answer) = answer.filter(|_| !id.is_empty()) {
-                            let _ = socket.send(Message::text(format!("43{id}{answer}"))).await;
+                        let answer = answer.filter(|_| !id.is_empty());
+                        let answer = answer.map(|answer| format!("43{id}{answer}"));
+                        if let Some(answer) = answer {
+                            let name = event[0].as_str().unwrap();
+                            if let Some(waiting) = self.slow.lock().get_mut(name) {
+                                waiting.push(answer);
+                                continue;
+                            }
+                            let _ = socket.send(Message::text(answer)).await;
                         }
                     }
                     Some(Ok(_)) => {}

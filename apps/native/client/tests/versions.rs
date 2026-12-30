@@ -12,7 +12,7 @@ use tokio::{
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 use voxly_client::{Client, ClientEvent, session::Session};
 use voxly_contract::version::Outdated;
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 
 /// As much of a Voxly server as a sign-in and an empty account need.
 struct Server {

@@ -29,8 +29,9 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 use voxly_client::{
-    Client, ClientCommand, ClientEvent, Removed, address::Address, installations::Installations,
-    keep::Keep, places::Places, updates::Updater, workspace::Workspace,
+    CallTrouble, Client, ClientCommand, ClientEvent, OwnVoice, Removed, address::Address,
+    installations::Installations, keep::Keep, places::Places, updates::Updater,
+    workspace::Workspace,
 };
 use voxly_contract::{
     rooms::RoomKind,
@@ -38,7 +39,7 @@ use voxly_contract::{
     voice::{VoiceForceLeaveReason, VoiceMemberState},
 };
 use voxly_media::{
-    audio::Devices,
+    devices::{Devices, Unheard},
     stats::PeerStats,
     video::{Shown, Watching, preview},
 };
@@ -180,8 +181,9 @@ pub struct Voxly {
     second: Option<Task<()>>,
     /// The voice channel that the member is asked about, who is in another.
     moving: Option<String>,
-    muted: bool,
-    deafened: bool,
+    voice: OwnVoice,
+    /// What does not work about the call now.
+    troubles: Vec<CallTrouble>,
     sharing: Option<String>,
     with_sound: bool,
     screens: HashMap<Viewed, Screen>,
@@ -284,8 +286,8 @@ impl Voxly {
             members: Scrolled::default(),
             second: None,
             moving: None,
-            muted: false,
-            deafened: false,
+            voice: OwnVoice::default(),
+            troubles: Vec::new(),
             sharing: None,
             with_sound: true,
             screens: HashMap::new(),
@@ -334,7 +336,7 @@ impl Voxly {
         self.workspace = Workspace::new(places, user.clone());
         self.said = entered.said.map(|word| (word.into(), false));
         let _runtime = self.runtime.enter();
-        let (commands, mut events) = Client::start(session, user, self.devices);
+        let (commands, mut events) = Client::start(session, user, self.devices.clone());
         self.commands = Some(commands);
         self.hearing = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
@@ -381,6 +383,7 @@ impl Voxly {
         self.nicknames = None;
         self.search.update(cx, |search, cx| search.set("", cx));
         self.sharing = None;
+        self.troubles = Vec::new();
         self.stats = None;
         self.said = None;
         self.signing_out = false;
@@ -548,11 +551,10 @@ impl Voxly {
                     }
                 }
             }
-            ClientEvent::Joined {
-                muted, deafened, ..
-            } => {
-                self.muted = muted;
-                self.deafened = deafened;
+            ClientEvent::Voice(voice) => self.voice = voice,
+            ClientEvent::Troubles(troubles) => self.troubles = troubles,
+            ClientEvent::Joined { voice, .. } => {
+                self.voice = voice;
                 self.said = None;
                 self.tell_entry(cx);
             }
@@ -565,8 +567,8 @@ impl Voxly {
                 });
                 self.tell_entry(cx);
             }
-            ClientEvent::PeerState { state, .. } => {
-                log::info!("a connection is now {state:?}")
+            ClientEvent::PeerLink { link, .. } => {
+                log::info!("a connection is now {link:?}")
             }
             ClientEvent::Video { user, kind, video } => {
                 self.close_screen(&(user.clone(), kind), window);
@@ -632,8 +634,7 @@ impl Voxly {
     pub fn pretend_to_be_in_a_call(&mut self) {
         self.workspace.hear(&ClientEvent::Joined {
             room: String::new(),
-            muted: false,
-            deafened: false,
+            voice: OwnVoice::default(),
         });
     }
 
@@ -824,9 +825,13 @@ impl Voxly {
         .detach();
     }
 
-    fn line(&self, look: &Look, cx: &App) -> Option<AnyElement> {
-        let (text, wrong) = self.said.as_ref()?;
-        Some(said(look, text.now(cx), *wrong))
+    /// What happened last, and what does not work about the call.
+    fn lines(&self, look: &Look, cx: &App) -> Vec<AnyElement> {
+        let last = self.said.iter();
+        let last = last.map(|(text, wrong)| said(look, text.now(cx), *wrong));
+        let troubles = self.troubles.iter();
+        let troubles = troubles.map(|it| said(look, say(why_not(*it), cx).into(), true));
+        last.chain(troubles).collect()
     }
 
     /// The member's own call.
@@ -1204,6 +1209,21 @@ impl Voxly {
                 }),
             ))
             .into_any_element()
+    }
+}
+
+/// In the web's words, and in two of Preview's own.
+fn why_not(trouble: CallTrouble) -> Word {
+    match trouble {
+        CallTrouble::NotJoined => words::VOICE_ERROR_JOIN,
+        CallTrouble::MicrophoneLost => own::MICROPHONE_LOST,
+        CallTrouble::Microphone(Unheard::Refused) => words::VOICE_ERROR_MICROPHONE_BLOCKED_DESKTOP,
+        CallTrouble::Microphone(Unheard::Missing) => words::VOICE_ERROR_MICROPHONE_MISSING,
+        CallTrouble::Microphone(Unheard::Unavailable) => words::VOICE_ERROR_MICROPHONE_UNAVAILABLE,
+        CallTrouble::NoSpeakers => own::NO_SPEAKERS,
+        CallTrouble::NotBack => words::VOICE_ERROR_RESTORE_VOICE,
+        CallTrouble::NotWatching => words::VOICE_ERROR_RESTORE_STREAM,
+        CallTrouble::Deafen => words::VOICE_ERROR_DEAFEN_STATE,
     }
 }
 

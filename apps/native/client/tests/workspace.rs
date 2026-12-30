@@ -10,11 +10,12 @@ use serde_json::json;
 use support::{Folder, Instead, Server, channels, http, in_voice, room, with};
 use tokio::sync::oneshot;
 use voxly_client::{
-    ClientEvent,
+    ClientEvent, OwnVoice,
     health::{Connection, Socket},
     places::Places,
     workspace::{Activity, Workspace},
 };
+use voxly_media::recovery::Link;
 
 async fn two_servers() -> Server {
     let server = Server::start().await;
@@ -382,14 +383,13 @@ async fn a_call_opens_its_channel_and_a_listed_one_cannot_be_entered() {
     assert_eq!(member.at(), ("Friends", Some("GENERAL")));
     let joined = |room: &str| ClientEvent::Joined {
         room: room.into(),
-        muted: false,
-        deafened: false,
+        voice: OwnVoice::default(),
     };
     member.workspace.hear(&joined("lobby"));
     assert_eq!(member.at(), ("Friends", Some("LOBBY")));
     assert_eq!(member.workspace.activity("a"), Some(Activity::Own));
 
-    // Joining begins with leaving, so without a connection it would only end the call.
+    // Without a connection the server cannot let anybody in.
     let socket = |socket| {
         ClientEvent::Connection(Connection {
             socket,
@@ -482,4 +482,26 @@ async fn a_voice_channel_that_becomes_listed_closes() {
     member
         .until("Ada", |it| !it.people("lobby").is_empty())
         .await;
+}
+
+#[test]
+fn one_connection_that_is_being_restored_is_said_for_the_whole_call() {
+    let mut workspace = Workspace::default();
+    // Alone, there is nothing to wait for.
+    assert_eq!(workspace.call_link(), Link::Connected);
+    let steps = [
+        ("ada", Some(Link::Connecting), Link::Connecting),
+        ("bo", Some(Link::Connected), Link::Connected),
+        ("ada", Some(Link::Connected), Link::Connected),
+        ("bo", Some(Link::Reconnecting), Link::Reconnecting),
+        ("bo", None, Link::Connected),
+        ("ada", Some(Link::Reconnecting), Link::Reconnecting),
+    ];
+    for (user, link, all) in steps {
+        let user = user.into();
+        workspace.hear(&ClientEvent::PeerLink { user, link });
+        assert_eq!(workspace.call_link(), all);
+    }
+    workspace.hear(&ClientEvent::Left(None));
+    assert_eq!(workspace.call_link(), Link::Connected);
 }

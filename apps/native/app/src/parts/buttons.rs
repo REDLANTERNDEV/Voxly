@@ -184,6 +184,18 @@ impl State {
     }
 }
 
+/// How much room an icon button takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Size {
+    Small,
+    /// As the microphone and the headset.
+    Large,
+    /// An equal share of the row.
+    Wide,
+    /// As Leave beside the connection.
+    Flat,
+}
+
 /// A button with an icon only. Its name is read out, and shown under the pointer.
 #[derive(IntoElement)]
 pub struct IconButton {
@@ -192,7 +204,7 @@ pub struct IconButton {
     label: SharedString,
     icon: Icon,
     state: State,
-    large: bool,
+    size: Size,
     disabled: bool,
     focus: Option<FocusHandle>,
     opens: Option<bool>,
@@ -213,7 +225,7 @@ impl IconButton {
             label: label.into(),
             icon,
             state: State::Plain,
-            large: false,
+            size: Size::Small,
             disabled: false,
             focus: None,
             opens: None,
@@ -228,7 +240,19 @@ impl IconButton {
 
     /// As in the dock and the call bar.
     pub fn large(mut self) -> Self {
-        self.large = true;
+        self.size = Size::Large;
+        self
+    }
+
+    /// As the call's other buttons in the dock.
+    pub fn wide(mut self) -> Self {
+        self.size = Size::Wide;
+        self
+    }
+
+    /// As Leave in the dock.
+    pub fn flat(mut self) -> Self {
+        self.size = Size::Flat;
         self
     }
 
@@ -296,9 +320,14 @@ impl RenderOnce for IconButton {
                 (look.leave_hover, look.leave_hover),
             ),
         };
-        let (side, glyph) = if self.large { (44., 24.) } else { (38., 15.) };
-        let radius = match self.state {
-            State::Leave => side / 2.,
+        let (width, height, glyph) = match self.size {
+            Size::Small => (Some(38.), 38., 15.),
+            Size::Large => (Some(44.), 44., 24.),
+            Size::Wide => (None, 44., 24.),
+            Size::Flat => (Some(44.), 36., 24.),
+        };
+        let radius = match (self.state, self.size) {
+            (State::Leave, Size::Large) => height / 2.,
             _ => 10.,
         };
         let (press, disabled, state) = (self.press, self.disabled, self.state);
@@ -330,7 +359,11 @@ impl RenderOnce for IconButton {
         })
         .when_some(self.opens, |button, open| button.aria_expanded(open))
         .tooltip(Tip::on_hover(look, self.label))
-        .size(px(side))
+        .h(px(height))
+        .map(|button| match width {
+            Some(width) => button.w(px(width)),
+            None => button.flex_1(),
+        })
         .flex()
         .items_center()
         .justify_center()

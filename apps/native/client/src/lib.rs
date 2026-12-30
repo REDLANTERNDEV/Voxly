@@ -3,16 +3,21 @@
 //! It decides who is connected to whom; the media crate does the connecting.
 
 pub mod address;
+mod call;
 mod client;
+mod controls;
 pub mod health;
+mod held;
 pub mod idle;
 pub mod installations;
 pub mod keep;
 pub mod known;
 pub mod link;
 mod lists;
+mod outage;
 pub mod places;
 mod realtime;
+mod relays;
 pub mod roster;
 pub mod session;
 pub mod trouble;
@@ -20,7 +25,8 @@ mod trust;
 pub mod updates;
 pub mod workspace;
 
-pub use client::{Client, ClientCommand, ClientEvent, Profiled, Removed};
+pub use call::{CallTrouble, OwnVoice, Removed};
+pub use client::{Client, ClientCommand, ClientEvent, Profiled};
 
 /// Starts the log, without what the libraries below would write into it: the WebSocket one
 /// writes down its request, and that holds the session. No setting brings them back.

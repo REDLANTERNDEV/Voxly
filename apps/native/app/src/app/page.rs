@@ -103,8 +103,11 @@ impl Voxly {
                 .child(loading::messages(look, label, cx))
                 .into_any_element()
         };
-        let line = self.line(look, cx);
-        let line = line.map(|line| div().px(px(16.)).py(px(8.)).child(line));
+        let lines = self.lines(look, cx).into_iter();
+        let lines = lines.enumerate().map(|(index, line)| {
+            let place = div().id(("line", index));
+            place.px(px(16.)).py(px(8.)).child(line)
+        });
         let stats = self.stats.as_ref();
         div()
             .flex_1()
@@ -123,7 +126,7 @@ impl Voxly {
             ))
             .children(room.map(|room| self.header(room, in_call, cx)))
             .child(body)
-            .children(line)
+            .children(lines)
             .children(stats.map(|stats| self.numbers(stats, cx)))
             .into_any_element()
     }

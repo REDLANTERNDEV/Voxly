@@ -11,7 +11,7 @@ use voxly_client::{
     Client, ClientCommand, ClientEvent,
     session::{Session, Why},
 };
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 
 type Running = (
     mpsc::UnboundedSender<ClientCommand>,

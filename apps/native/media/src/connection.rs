@@ -21,7 +21,7 @@ use libwebrtc::{
     rtp_parameters::{DegradationPreference, RtpCodecCapability},
     rtp_transceiver::{RtpTransceiverDirection, RtpTransceiverInit},
     session_description::{SdpType, SessionDescription},
-    stats::RtcStats,
+    stats::{IceCandidateType, RtcStats},
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -33,8 +33,11 @@ use voxly_contract::signal::{
     should_ignore_incoming_offer, should_initiate_peer_connection,
 };
 
-const DISCONNECT_GRACE: Duration = Duration::from_secs(3);
-const RESTART_LIMIT: Duration = Duration::from_secs(12);
+use crate::{
+    recovery::{History, Link, Now, Recovery, Step},
+    stalls::{self, Heard, Look, Stalls},
+};
+
 const MAX_HELD_CANDIDATES: usize = 128;
 
 #[derive(Clone)]
@@ -52,8 +55,10 @@ pub enum Command {
     Begin,
     /// The socket is back in the channel; an unanswered offer may never have arrived.
     Rejoined,
-    /// Relay credentials expire; the next route has to use new ones.
+    /// Relay credentials expire. A route that may need them is renewed at once.
     IceServers(Vec<IceServer>),
+    /// Whether that member says they are speaking. Without it, silence is only silence.
+    Speaks(bool),
     Stats(oneshot::Sender<Vec<RtcStats>>),
 }
 
@@ -63,14 +68,23 @@ pub enum Report {
         kind: MediaKind,
         track: MediaStreamTrack,
     },
-    State(PeerConnectionState),
-    /// This connection is beyond a restart. `replay` and what still arrives in
-    /// `queue` belong to its replacement.
+    Link(Link),
+    /// This connection is beyond a restart. What still arrives in `queue` belongs to its
+    /// replacement.
     Replace {
-        ask_peer: bool,
-        replay: Option<PeerSignal>,
+        replaced: Replaced,
         queue: mpsc::UnboundedReceiver<Command>,
     },
+}
+
+pub struct Replaced {
+    /// The other side holds on to a connection that is gone.
+    pub ask_peer: bool,
+    /// For the replacement to begin with.
+    pub replay: Option<PeerSignal>,
+    /// How long to wait before the replacement.
+    pub after: Duration,
+    pub history: History,
 }
 
 enum Inner {
@@ -95,10 +109,15 @@ pub struct Connection {
     /// The offer not yet answered, and the candidates sent after it. The library
     /// only shows descriptions that have been agreed on.
     unanswered: Option<(String, Vec<PeerCandidate>)>,
-    deadline: Option<Instant>,
-    restarting: bool,
-    /// Set once this connection has to go: `ask_peer` and `replay` of the report.
-    replaced: Option<(bool, Option<PeerSignal>)>,
+    recovery: Recovery,
+    link: Option<Link>,
+    stalls: Stalls,
+    look_at: Instant,
+    speaks: bool,
+    /// The tracks that brought this member's microphone.
+    microphones: Vec<String>,
+    /// Set once this connection has to go.
+    replaced: Option<Replaced>,
 }
 
 pub fn configuration(ice_servers: Vec<IceServer>) -> RtcConfiguration {
@@ -132,6 +151,7 @@ impl Connection {
         own: &str,
         peer: &str,
         streams: Vec<LocalStream>,
+        history: History,
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<mpsc::UnboundedSender<Command>> {
         let pc = factory.create_peer_connection(configuration(ice_servers))?;
@@ -176,8 +196,12 @@ impl Connection {
             offer_wanted: false,
             offered: false,
             unanswered: None,
-            deadline: None,
-            restarting: false,
+            recovery: Recovery::new(Instant::now(), history),
+            link: None,
+            stalls: Stalls::default(),
+            look_at: Instant::now() + stalls::EVERY,
+            speaks: false,
+            microphones: Vec::new(),
             replaced: None,
         };
         let (commands, queue) = mpsc::unbounded_channel();
@@ -191,28 +215,29 @@ impl Connection {
             log::warn!("could not prepare the tracks: {error:#}");
         }
         loop {
-            let deadline = self
-                .deadline
-                .unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
+            let link = self.recovery.link();
+            if self.replaced.is_none() && self.link.replace(link) != Some(link) {
+                (self.report)(Report::Link(link));
+            }
+            let deadline = self.recovery.wake();
             let result = tokio::select! {
                 command = queue.recv() => match command {
                     Some(command) => self.command(command).await,
                     None => break,
                 },
                 Some(event) = self.inner.recv() => self.event(event).await,
-                () = sleep_until(deadline) => self.overdue().await,
+                () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                    self.overdue().await
+                }
+                () = sleep_until(self.look_at) => self.look().await,
             };
             if let Err(error) = result {
                 // One member's failed negotiation must not take the call down.
                 log::warn!("connection step failed: {error:#}");
             }
-            if let Some((ask_peer, replay)) = self.replaced.take() {
+            if let Some(replaced) = self.replaced.take() {
                 self.pc.close();
-                (self.report)(Report::Replace {
-                    ask_peer,
-                    replay,
-                    queue,
-                });
+                (self.report)(Report::Replace { replaced, queue });
                 return;
             }
         }
@@ -238,6 +263,16 @@ impl Connection {
             }
             Command::IceServers(ice_servers) => {
                 self.pc.set_configuration(configuration(ice_servers))?;
+                // A connection on its way, or under repair, takes them as it is.
+                if !self.is_connected() || self.is_direct().await {
+                    return Ok(());
+                }
+                let route = self.route();
+                let step = self.recovery.renew(&self.now(route.as_deref()));
+                self.take(step).await
+            }
+            Command::Speaks(speaks) => {
+                self.speaks = speaks;
                 Ok(())
             }
             Command::Stats(answer) => {
@@ -262,48 +297,114 @@ impl Connection {
                     MediaStreamTrack::Audio(_) => MediaKind::Audio,
                     MediaStreamTrack::Video(_) => MediaKind::Camera,
                 });
+                if kind == MediaKind::Audio {
+                    self.microphones.push(track.id());
+                }
                 (self.report)(Report::Track { kind, track });
             }
-            Inner::State(state) => {
-                (self.report)(Report::State(state));
-                match state {
-                    PeerConnectionState::Connected => {
-                        self.deadline = None;
-                        self.restarting = false;
-                    }
-                    PeerConnectionState::Failed if !self.restarting => self.restart().await?,
-                    PeerConnectionState::Disconnected if self.deadline.is_none() => {
-                        self.deadline = Some(Instant::now() + DISCONNECT_GRACE);
-                    }
-                    _ => {}
-                }
+            Inner::State(PeerConnectionState::Connected) => {
+                let route = self.route();
+                self.recovery.connected(&self.now(route.as_deref()));
             }
+            Inner::State(PeerConnectionState::Disconnected) => self.recovery.lost(Instant::now()),
+            Inner::State(PeerConnectionState::Failed) => {
+                let step = self.recovery.failed();
+                self.take(Some(step)).await?;
+            }
+            Inner::State(_) => {}
         }
         Ok(())
     }
 
-    async fn overdue(&mut self) -> Result<()> {
-        self.deadline = None;
-        if self.pc.connection_state() == PeerConnectionState::Connected {
-            return Ok(());
-        }
-        if self.restarting {
-            self.replace(true, None);
-            return Ok(());
-        }
-        self.restart().await
+    fn is_connected(&self) -> bool {
+        self.pc.connection_state() == PeerConnectionState::Connected
     }
 
-    /// Repair the route first; replacing the connection is the last resort.
-    async fn restart(&mut self) -> Result<()> {
-        self.restarting = true;
-        self.deadline = Some(Instant::now() + RESTART_LIMIT);
-        if should_initiate_peer_connection(&self.own, &self.peer) {
-            self.offer(true).await
-        } else {
-            self.send(PeerSignal::IceRestartRequest);
-            Ok(())
+    /// The name of the route on this side. A restart gives it another.
+    fn route(&self) -> Option<String> {
+        let agreed = self.pc.current_local_description()?.to_string();
+        line(&agreed, "a=ice-ufrag:").map(Into::into)
+    }
+
+    fn now<'a>(&self, route: Option<&'a str>) -> Now<'a> {
+        Now {
+            at: Instant::now(),
+            is_connected: self.is_connected(),
+            route,
         }
+    }
+
+    async fn overdue(&mut self) -> Result<()> {
+        let route = self.route();
+        let step = self.recovery.due(&self.now(route.as_deref()));
+        self.take(step).await
+    }
+
+    async fn take(&mut self, step: Option<Step>) -> Result<()> {
+        match step {
+            None => {}
+            Some(Step::Restart) if should_initiate_peer_connection(&self.own, &self.peer) => {
+                if let Err(error) = self.offer(true).await {
+                    let failed = self.recovery.failed();
+                    self.replace(failed, true, None);
+                    return Err(error);
+                }
+            }
+            // Only the side that offers can restart; asking it to rebuild would end a
+            // connection it may already be repairing.
+            Some(Step::Restart) => self.send(PeerSignal::IceRestartRequest),
+            Some(Step::AskForSound) => self.send(PeerSignal::RecoveryRequest),
+            Some(step @ Step::Replace { .. }) => self.replace(step, true, None),
+        }
+        Ok(())
+    }
+
+    /// Whether the route runs from one computer to the other. One that cannot be told
+    /// may need a relay: losing it would be heard, and renewing it is not.
+    async fn is_direct(&self) -> bool {
+        let reports = self.pc.get_stats().await.unwrap_or_default();
+        is_direct(&reports)
+    }
+
+    async fn look(&mut self) -> Result<()> {
+        self.look_at = Instant::now() + stalls::EVERY;
+        if !self.is_connected() {
+            self.stalls = Stalls::default();
+            return Ok(());
+        }
+        let reports = self.pc.get_stats().await?;
+        let receiving = self.pc.transceivers().into_iter().filter(|transceiver| {
+            matches!(
+                transceiver.current_direction(),
+                Some(RtpTransceiverDirection::SendRecv | RtpTransceiverDirection::RecvOnly)
+            )
+        });
+        let receiving: Vec<String> = receiving
+            .filter_map(|transceiver| Some(transceiver.receiver().track()?.id()))
+            .collect();
+        self.microphones.retain(|track| receiving.contains(track));
+        let (mut streams, has_route) = stalls::read(&reports);
+        // The numbers of a share that ended stay in the report.
+        streams.retain(|stream| receiving.contains(&stream.track));
+        let heard = self.stalls.look(&Look {
+            at: Instant::now(),
+            is_connected: self.is_connected(),
+            has_route,
+            speaks: self.speaks,
+            microphones: &self.microphones,
+            streams,
+            history: &self.recovery.history(),
+        });
+        match heard {
+            Heard::Stalled => {
+                log::info!("a member who speaks is not heard");
+                let step = self.recovery.stalled(Instant::now());
+                self.take(step).await?;
+            }
+            Heard::Moves => self.recovery.sound_moves(),
+            Heard::Unclear => {}
+        }
+        Ok(())
     }
 
     async fn signal(&mut self, signal: PeerSignal) -> Result<()> {
@@ -340,19 +441,16 @@ impl Connection {
             PeerSignal::RecoveryRequest => {
                 // Their decoder has stalled on a route that may look fine, so only a
                 // new connection helps. The one that offers starts it.
-                self.replace(true, None);
-                Ok(())
+                let step = self.recovery.failed();
+                self.take(Some(step)).await
             }
             PeerSignal::IceRestartRequest => {
                 if !should_initiate_peer_connection(&self.own, &self.peer) {
                     return Ok(());
                 }
                 self.resend_offer();
-                if self.restarting {
-                    Ok(())
-                } else {
-                    self.restart().await
-                }
+                let step = self.recovery.asked(Instant::now());
+                self.take(step).await
             }
         }
     }
@@ -365,7 +463,11 @@ impl Connection {
         if let Some(current) = self.pc.current_remote_description()
             && is_new_connection(&current.to_string(), &sdp)
         {
-            self.replace(false, Some(PeerSignal::Offer { sdp, streams }));
+            let step = Step::Replace {
+                after: Duration::ZERO,
+                history: self.recovery.history(),
+            };
+            self.replace(step, false, Some(PeerSignal::Offer { sdp, streams }));
             return Ok(());
         }
         self.remember(streams);
@@ -585,8 +687,15 @@ impl Connection {
         (self.report)(Report::Send(signal));
     }
 
-    fn replace(&mut self, ask_peer: bool, replay: Option<PeerSignal>) {
-        self.replaced = Some((ask_peer, replay));
+    fn replace(&mut self, step: Step, ask_peer: bool, replay: Option<PeerSignal>) {
+        if let Step::Replace { after, history } = step {
+            self.replaced = Some(Replaced {
+                ask_peer,
+                replay,
+                after,
+                history,
+            });
+        }
     }
 }
 
@@ -599,6 +708,38 @@ fn on_the_wire(state: SignalingState) -> VoiceSignalingState {
         SignalingState::HaveRemotePrAnswer => VoiceSignalingState::HaveRemotePranswer,
         SignalingState::Closed => VoiceSignalingState::Closed,
     }
+}
+
+/// Whether neither end of the route in use is a relay. `false` while nobody can tell.
+fn is_direct(reports: &[RtcStats]) -> bool {
+    let selected = reports.iter().find_map(|report| match report {
+        RtcStats::Transport(transport) => {
+            Some(transport.transport.selected_candidate_pair_id.as_str())
+        }
+        _ => None,
+    });
+    let ends = reports.iter().find_map(|report| match report {
+        RtcStats::CandidatePair(pair) if Some(pair.rtc.id.as_str()) == selected => Some([
+            pair.candidate_pair.local_candidate_id.as_str(),
+            pair.candidate_pair.remote_candidate_id.as_str(),
+        ]),
+        _ => None,
+    });
+    let kind = |end: &str| {
+        reports.iter().find_map(|report| {
+            let (rtc, candidate) = match report {
+                RtcStats::LocalCandidate(local) => (&local.rtc, &local.local_candidate),
+                RtcStats::RemoteCandidate(remote) => (&remote.rtc, &remote.remote_candidate),
+                _ => return None,
+            };
+            (rtc.id == end).then_some(candidate.candidate_type)?
+        })
+    };
+    ends.is_some_and(|ends| {
+        ends.map(kind)
+            .iter()
+            .all(|kind| kind.is_some_and(|kind| kind != IceCandidateType::Relay))
+    })
 }
 
 fn line<'a>(sdp: &'a str, prefix: &str) -> Option<&'a str> {
@@ -625,6 +766,11 @@ fn is_new_connection(current: &str, offered: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use IceCandidateType::{Host, Prflx, Relay, Srflx};
+    use libwebrtc::stats::{
+        CandidatePairStats, LocalCandidateStats, RemoteCandidateStats, TransportStats,
+    };
+
     use super::*;
 
     #[test]
@@ -634,5 +780,40 @@ mod tests {
         let rebuilt = "v=0\r\no=- 9 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 BB\r\n";
         assert!(!is_new_connection(first, restarted));
         assert!(is_new_connection(first, rebuilt));
+    }
+
+    #[test]
+    fn a_relay_at_either_end_makes_a_route_relayed() {
+        let route = |local_kind, remote_kind| {
+            let mut transport = TransportStats::default();
+            transport.transport.selected_candidate_pair_id = "used".into();
+            let pair = |id: &str, local: &str, remote: &str| {
+                let mut pair = CandidatePairStats::default();
+                pair.rtc.id = id.into();
+                pair.candidate_pair.local_candidate_id = local.into();
+                pair.candidate_pair.remote_candidate_id = remote.into();
+                RtcStats::CandidatePair(pair)
+            };
+            let mut local = LocalCandidateStats::default();
+            local.rtc.id = "local".into();
+            local.local_candidate.candidate_type = Some(local_kind);
+            let mut remote = RemoteCandidateStats::default();
+            remote.rtc.id = "remote".into();
+            remote.remote_candidate.candidate_type = Some(remote_kind);
+            vec![
+                RtcStats::Transport(transport),
+                pair("tried", "gone", "remote"),
+                pair("used", "local", "remote"),
+                RtcStats::LocalCandidate(local),
+                RtcStats::RemoteCandidate(remote),
+            ]
+        };
+        assert!(is_direct(&route(Host, Srflx)));
+        assert!(is_direct(&route(Prflx, Host)));
+        assert!(!is_direct(&route(Relay, Srflx)));
+        assert!(!is_direct(&route(Srflx, Relay)));
+        // One that cannot be told may need new credentials.
+        assert!(!is_direct(&[]));
+        assert!(!is_direct(&route(Host, Srflx)[..3]));
     }
 }

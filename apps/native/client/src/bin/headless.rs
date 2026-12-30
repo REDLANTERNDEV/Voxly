@@ -9,9 +9,14 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::oneshot,
 };
-use voxly_client::{Client, ClientCommand, ClientEvent, health::Socket, session::Session};
+use voxly_client::{
+    Client, ClientCommand, ClientEvent, OwnVoice, health::Socket, session::Session,
+};
 use voxly_contract::signal::MediaKind;
-use voxly_media::{audio::Devices, video::Watching};
+use voxly_media::{
+    devices::{Devices, Pretend},
+    video::Watching,
+};
 use voxly_platform::capture;
 
 fn say(value: Value) {
@@ -52,7 +57,8 @@ async fn main() -> Result<()> {
     let user = session.collect(claim).await?;
     say(json!({ "event": "signed-in", "user": user.id }));
 
-    let (commands, mut events) = Client::start(session, user, Devices::Synthetic);
+    let computer = Pretend::default();
+    let (commands, mut events) = Client::start(session, user, Devices::Pretend(computer.clone()));
     let mut videos = std::collections::HashMap::new();
     let mut socket = Socket::Connecting;
     loop {
@@ -65,6 +71,16 @@ async fn main() -> Result<()> {
                     ["leave"] => ClientCommand::Leave,
                     ["mute"] => ClientCommand::Mute(true),
                     ["unmute"] => ClientCommand::Mute(false),
+                    ["deafen"] => ClientCommand::Deafen(true),
+                    ["undeafen"] => ClientCommand::Deafen(false),
+                    ["unplug"] => {
+                        computer.set_microphones(&[]);
+                        continue;
+                    }
+                    ["plug"] => {
+                        computer.set_microphones(&["microphone"]);
+                        continue;
+                    }
                     ["watch", user, rest @ ..] => ClientCommand::Watch {
                         user: (*user).into(), kind: kind(rest.first().copied()), on: true,
                     },
@@ -95,13 +111,22 @@ async fn main() -> Result<()> {
             event = events.recv() => match event {
                 None => break,
                 Some(ClientEvent::Listed) => say(json!({ "event": "rooms" })),
-                Some(ClientEvent::Joined { room, muted, .. }) => say(json!({ "event": "joined", "room": room, "muted": muted })),
+                Some(ClientEvent::Joined { room, voice }) => {
+                    say(json!({ "event": "joined", "room": room, "heard": voice.heard }));
+                    say(own(voice));
+                }
+                Some(ClientEvent::Voice(voice)) => say(own(voice)),
+                Some(ClientEvent::Troubles(troubles)) => {
+                    let troubles: Vec<_> = troubles.iter().map(|it| format!("{it:?}")).collect();
+                    say(json!({ "event": "troubles", "troubles": troubles }));
+                }
                 Some(ClientEvent::Left(reason)) => {
                     let reason = reason.map(|reason| format!("{reason:?}"));
                     say(json!({ "event": "left", "reason": reason }));
                 }
-                Some(ClientEvent::PeerState { user, state }) => {
-                    say(json!({ "event": "peer", "user": user, "state": format!("{state:?}") }));
+                Some(ClientEvent::PeerLink { user, link }) => {
+                    let state = link.map(|link| format!("{link:?}"));
+                    say(json!({ "event": "peer", "user": user, "state": state }));
                 }
                 Some(ClientEvent::Video { user, kind, video }) => {
                     videos.insert((user.clone(), kind), video);
@@ -134,13 +159,13 @@ async fn main() -> Result<()> {
                 Some(ClientEvent::SignOutFailed) => say(json!({ "event": "sign-out-failed" })),
                 Some(ClientEvent::StatusFailed) => say(json!({ "event": "status-failed" })),
                 Some(ClientEvent::Problem(text)) => say(json!({ "event": "problem", "text": text })),
+                Some(ClientEvent::NotJoined) => say(json!({ "event": "not-joined" })),
                 Some(
                     ClientEvent::Servers(_)
                     | ClientEvent::Channels { .. }
                     | ClientEvent::Late(_)
                     | ClientEvent::Roster { .. }
                     | ClientEvent::Status(_)
-                    | ClientEvent::NotJoined
                     | ClientEvent::Members { .. },
                 ) => {}
             }
@@ -149,4 +174,12 @@ async fn main() -> Result<()> {
     drop(commands);
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     Ok(())
+}
+
+fn own(voice: OwnVoice) -> serde_json::Value {
+    json!({
+        "event": "voice", "heard": voice.heard, "deafened": voice.deafened,
+        "ownerMuted": voice.owner_muted, "ownerDeafened": voice.owner_deafened,
+        "locked": voice.locked,
+    })
 }

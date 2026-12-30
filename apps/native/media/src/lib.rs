@@ -4,6 +4,9 @@
 
 pub mod audio;
 pub mod connection;
+pub mod devices;
+pub mod recovery;
+pub mod stalls;
 pub mod stats;
 pub mod video;
 

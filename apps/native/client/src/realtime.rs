@@ -31,8 +31,14 @@ pub enum RealtimeEvent {
     /// Also after every reconnect: a channel has to be joined again.
     Connected,
     /// Lost, or refused: only HTTP says for certain whether the session is over.
-    Disconnected,
+    Disconnected {
+        /// The server ended it, and it is not the network.
+        on_purpose: bool,
+    },
     Message(String, Vec<Value>),
+    /// To what was asked with that ticket, in its place among the messages. After a loss
+    /// nothing is answered anymore.
+    Answered(u64, Value),
 }
 
 struct Outgoing {
@@ -47,6 +53,8 @@ enum Ack {
     Waiting(oneshot::Sender<Value>),
     /// Among the events, under this name.
     InOrder(&'static str),
+    /// Among the events, for whoever has the ticket.
+    Ticket(u64),
 }
 
 #[derive(Clone)]
@@ -81,6 +89,17 @@ impl Realtime {
         });
     }
 
+    /// The answer is an event, so that it is neither older nor newer than what is around it.
+    pub fn ask<E: Acknowledged>(&self, sent: &E::Sent, ticket: u64) {
+        if let Ok(argument) = serde_json::to_value(sent) {
+            let _ = self.0.send(Outgoing {
+                name: E::NAME,
+                argument,
+                ack: Some(Ack::Ticket(ticket)),
+            });
+        }
+    }
+
     pub async fn request<E: Acknowledged>(&self, sent: &E::Sent) -> Result<E::Answer> {
         let name = E::NAME;
         let (ack, answer) = oneshot::channel();
@@ -109,15 +128,21 @@ async fn run(
     let mut wait = Duration::from_millis(500);
     loop {
         let started = Instant::now();
+        let mut on_purpose = false;
         match serve(&session, &mut commands, &events).await {
             Ok(End::Finished) => return,
+            Ok(End::Closed) => {
+                on_purpose = true;
+                log::info!("the server ended the connection");
+            }
             Ok(End::Refused(reason)) => log::info!("the server refused the connection: {reason}"),
             Err(error) => {
                 let reason = session.without_address(&format!("{error:#}"));
                 log::info!("realtime connection ended: {reason}");
             }
         }
-        if events.send(RealtimeEvent::Disconnected).is_err() {
+        let lost = RealtimeEvent::Disconnected { on_purpose };
+        if events.send(lost).is_err() {
             return;
         }
         if started.elapsed() > Duration::from_secs(30) {
@@ -135,6 +160,8 @@ async fn run(
 
 enum End {
     Finished,
+    /// By the server, and not by the network.
+    Closed,
     Refused(String),
 }
 
@@ -205,7 +232,8 @@ async fn serve(
                         }
                     }
                     Packet::Refused(reason) => return Ok(End::Refused(reason)),
-                    Packet::Closed => bail!("The server ended the session"),
+                    Packet::Closed => return Ok(End::Closed),
+                    Packet::Gone => bail!("The server closed the connection"),
                     Packet::Event(name, arguments) => {
                         if events.send(RealtimeEvent::Message(name, arguments)).is_err() {
                             return Ok(End::Finished);
@@ -217,6 +245,9 @@ async fn serve(
                             Some(Ack::InOrder(name)) => {
                                 let event = RealtimeEvent::Message(name.into(), vec![value]);
                                 let _ = events.send(event);
+                            }
+                            Some(Ack::Ticket(ticket)) => {
+                                let _ = events.send(RealtimeEvent::Answered(ticket, value));
                             }
                             None => {}
                         }
@@ -230,11 +261,16 @@ async fn serve(
 
 #[derive(Debug, PartialEq)]
 enum Packet {
-    Open { silence: Duration },
+    Open {
+        silence: Duration,
+    },
     Ping,
     Connected,
     Refused(String),
+    /// The server ended this connection.
     Closed,
+    /// The one below it is over, as when the server stops.
+    Gone,
     Event(String, Vec<Value>),
     Ack(u64, Value),
     Ignored,
@@ -259,7 +295,7 @@ fn decode(text: &str) -> Result<Packet> {
                 silence: Duration::from_millis(part("pingInterval") + part("pingTimeout")),
             })
         }
-        Some('1') => Ok(Packet::Closed),
+        Some('1') => Ok(Packet::Gone),
         Some('2') => Ok(Packet::Ping),
         Some('4') => decode_message(characters.as_str()),
         _ => Ok(Packet::Ignored),
@@ -320,6 +356,9 @@ mod tests {
             }
         );
         assert_eq!(decode("2").unwrap(), Packet::Ping);
+        // Only the first of these is the server's own decision about this member.
+        assert_eq!(decode("41").unwrap(), Packet::Closed);
+        assert_eq!(decode("1").unwrap(), Packet::Gone);
         assert_eq!(decode(r#"40{"sid":"b"}"#).unwrap(), Packet::Connected);
         assert_eq!(
             decode(r#"44{"message":"unauthorized"}"#).unwrap(),

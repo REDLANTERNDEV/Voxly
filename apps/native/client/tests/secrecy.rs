@@ -23,7 +23,7 @@ use voxly_contract::{
     requests::{GetServers, RoomsResponse, ServerDirectoryResponse, ServerRolesResponse},
     rooms::{CategorySummary, JoinedServer, RoomSummary},
 };
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 
 /// Fails to compile once the type implements `Debug`.
 macro_rules! says_nothing {

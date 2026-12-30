@@ -74,7 +74,6 @@ impl Idle {
     /// The AFK room to move the member into, if they have been away for so long. Only input
     /// seen in every program is a reason: without it, somebody in a game looks like somebody
     /// who left.
-    // Nothing asks yet. The call follows it once Preview can show a move.
     pub fn moves_to<'a>(&self, now: Instant, known: &'a Known) -> Option<&'a str> {
         let room = known.room(known.joined()?)?;
         let away = now.saturating_duration_since(self.input);

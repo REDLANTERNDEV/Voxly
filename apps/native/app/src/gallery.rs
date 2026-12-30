@@ -276,6 +276,29 @@ impl Gallery {
             all.into_iter()
                 .map(move |button| if large { button.large() } else { button })
         };
+        // The two rows of the dock that are only there during a call.
+        let wide = [
+            ("camera", State::Off, icons::CAMERA_OFF, true),
+            ("share", State::Off, icons::SCREEN, false),
+        ];
+        let wide = wide.map(|(id, state, icon, disabled)| {
+            let id = SharedString::from(format!("{id}-wide"));
+            let button = IconButton::new(look, id, word(words::COMMON_START_CAMERA), icon, nothing)
+                .state(state)
+                .disabled(disabled)
+                .wide();
+            div().flex().w(px(85.)).child(button).into_any_element()
+        });
+        let leave = IconButton::new(
+            look,
+            "leave-flat",
+            word(words::COMMON_LEAVE),
+            icons::HANG_UP,
+            nothing,
+        );
+        let in_a_call = wide
+            .into_iter()
+            .chain([leave.state(State::Leave).flat().into_any_element()]);
         let sound = word(words::AUDIO_NOTIFICATION_SOUNDS);
         // The first two can be tried out. The others stay in their state.
         let toggles = [
@@ -343,6 +366,7 @@ impl Gallery {
             row(look, "button", buttons),
             row(look, "icon button", icon_buttons(false)),
             row(look, "in the dock", icon_buttons(true)),
+            row(look, "in a call", in_a_call),
             row(look, "switch, checkbox", toggles),
             row(
                 look,

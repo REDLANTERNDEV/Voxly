@@ -16,7 +16,7 @@ use voxly_client::{
     installations::Installations,
     updates::{Updater, Version, Waiting},
 };
-use voxly_media::audio::Devices;
+use voxly_media::devices::{Devices, Pretend};
 use voxly_platform::{links::Links, setup::Running, tray::Labels};
 
 use crate::{
@@ -124,6 +124,7 @@ pub struct Computer {
     pub server: Server,
     pub around: Rc<Around>,
     pub links: Links,
+    pub sound: Pretend,
     /// Where updates come from, once there is a place.
     pub updater: Option<Updater>,
     /// To the program that was started last.
@@ -140,6 +141,7 @@ impl Computer {
             server,
             around: Rc::default(),
             links: Links::nowhere(),
+            sound: Pretend::default(),
             updater: None,
             arrivals: RefCell::default(),
         }
@@ -200,9 +202,9 @@ impl Computer {
             arrivals,
         };
         let runtime = self.runtime.handle().clone();
-        let (voxly, cx) = cx.add_window_view(|window, cx| {
-            Voxly::new(start, Devices::Synthetic, false, runtime, window, cx)
-        });
+        let devices = Devices::Pretend(self.sound.clone());
+        let (voxly, cx) =
+            cx.add_window_view(|window, cx| Voxly::new(start, devices, false, runtime, window, cx));
         cx.simulate_resize(size(px(1180.), px(1400.)));
         cx.update(|window, _| window.activate_window());
         cx.simulate_accessibility_activation();

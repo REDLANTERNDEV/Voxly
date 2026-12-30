@@ -15,7 +15,8 @@ use gpui::{
     Entity, MouseButton, NavigationDirection, TestAppContext, VisualTestContext, point, px,
 };
 use serde_json::{Value, json};
-use voxly_client::ClientEvent;
+use voxly_client::{ClientEvent, OwnVoice};
+use voxly_media::devices::Unheard;
 
 use super::Voxly;
 use crate::entry::tests::{
@@ -284,8 +285,7 @@ fn another_call_is_not_left_unasked(cx: &mut TestAppContext) {
     voxly.update(cx, |voxly, cx| {
         let joined = ClientEvent::Joined {
             room: "lobby".into(),
-            muted: false,
-            deafened: false,
+            voice: OwnVoice::default(),
         };
         voxly.workspace.hear(&joined);
         cx.notify();
@@ -348,10 +348,18 @@ fn each_way_out_of_a_call_has_words_of_its_own(cx: &mut TestAppContext) {
     // Not let back in after a reconnect, in the member's language.
     join(&computer, &[], cx);
     cx.update(|_, cx| settings::choose_by_code("tr", cx));
+    // What may pass is tried again, as on the web, and what will not ends the call.
     computer.server.refuse_to_let_in("visual_limit_reached");
     computer.server.close_sockets();
-    wait_for(cx, "Ses odasına katılınamadı.");
+    wait_for(cx, "Ses bağlantısı geri yüklenemedi.");
     assert!(!shows(cx, "visual_limit") && !shows(cx, "voice:join"));
+    assert!(shows(cx, "Ayrıl"));
+    // The connection is there, and the call is not.
+    let row = "Ses bağlantısı kurtarılıyor, LOBBY";
+    wait_for(cx, row);
+    computer.server.refuse_to_let_in("room_not_found");
+    wait_for(cx, "Ses odasına katılınamadı.");
+    assert!(!shows(cx, "Ayrıl") && !shows(cx, "room_not_found"));
 }
 
 #[gpui::test]
@@ -509,4 +517,96 @@ fn a_member_is_shown_alike_in_the_rail_and_in_the_call(cx: &mut TestAppContext) 
         .map(|aria| aria["label"].as_str().unwrap_or_default().to_owned());
     let states: Vec<_> = states.collect();
     assert_eq!(states, ["Muted by a moderator", "Deafened"]);
+}
+
+/// Whether the button is there, and there only to be read.
+fn is_locked(cx: &mut VisualTestContext, name: &str) -> bool {
+    let button = nodes(cx).into_iter().find(|aria| aria["label"] == name);
+    let button = button.unwrap_or_else(|| panic!("no {name}"));
+    button["on_action"].is_null()
+}
+
+#[gpui::test]
+fn the_dock_shows_the_members_own_call(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (_, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    wait_for(cx, "Voice connected, LOBBY");
+    // Their places are there, and nothing is behind them yet.
+    assert!(is_locked(cx, "Start camera") && is_locked(cx, "Music"));
+
+    press(cx, "Mute mic");
+    wait_for(cx, "Unmute mic");
+    press(cx, "Deafen");
+    wait_for(cx, "Enable sound");
+    press(cx, "Enable sound");
+    wait_for(cx, "Deafen");
+    // Muted before, muted after.
+    assert!(shows(cx, "Unmute mic"));
+    press(cx, "Unmute mic");
+    wait_for(cx, "Mute mic");
+
+    // The call is there whatever is open, and its row leads back to it.
+    press(cx, "GENERAL");
+    assert_eq!(title(cx), "GENERAL");
+    press(cx, "Voice connected, LOBBY");
+    assert_eq!(title(cx), "LOBBY");
+}
+
+#[gpui::test]
+fn what_an_owner_did_is_locked_and_the_members_own_is_not(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (_, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    computer.server.moderate(true, true);
+    computer.server.show_voice(&[]);
+    wait_for(cx, "Muted by a moderator");
+    assert!(is_locked(cx, "Muted by a moderator"));
+    assert!(is_locked(cx, "Deafened by a moderator"));
+    assert!(!shows(cx, "Mute mic") && !shows(cx, "Unmute mic"));
+
+    computer.server.moderate(false, false);
+    computer.server.show_voice(&[]);
+    wait_for(cx, "Mute mic");
+    assert!(!is_locked(cx, "Mute mic") && !is_locked(cx, "Deafen"));
+}
+
+#[gpui::test]
+fn the_afk_channel_locks_the_microphone(cx: &mut TestAppContext) {
+    let computer = computer();
+    let away = with(room("a", "away", "voice", 0), json!({ "isAfk": true }));
+    let rooms = channels(&[away], &[]);
+    computer.server.set_channels("a", "Friends", rooms);
+    let (_, cx) = computer.open(None, cx);
+    wait_for(cx, "AWAY");
+    press(cx, "AWAY");
+    wait_for(cx, "Muted in the AFK channel");
+    assert!(is_locked(cx, "Muted in the AFK channel"));
+    assert!(!is_locked(cx, "Deafen"));
+}
+
+#[gpui::test]
+fn a_microphone_that_goes_is_said_and_so_is_nothing_once_it_is_back(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (_, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    wait_for(cx, "Mute mic");
+    computer.sound.set_microphones(&[]);
+    computer.sound.set_speakers(&[]);
+    wait_for(cx, "Your microphone was disconnected.");
+    wait_for(cx, "No speaker was found");
+    assert!(shows(cx, "Unmute mic") && shows(cx, "Leave"));
+    computer.sound.set_microphones(&["microphone"]);
+    computer.sound.set_speakers(&["speakers"]);
+    wait_until_gone(cx, "Your microphone was disconnected.");
+    wait_until_gone(cx, "No speaker was found");
+    assert!(shows(cx, "Mute mic"));
+
+    // Windows says no: the member is in, and reads where to allow it.
+    press(cx, "Leave");
+    wait_until_gone(cx, "Leave");
+    computer.sound.refuse(Some(Unheard::Refused));
+    join(&computer, &[], cx);
+    wait_for(cx, "Privacy & security → Microphone");
+    assert!(shows(cx, "Unmute mic"));
 }

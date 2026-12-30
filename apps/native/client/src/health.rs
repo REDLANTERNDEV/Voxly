@@ -172,8 +172,8 @@ pub(crate) fn watch(
                     let Some(message) = message else { return };
                     match &message {
                         RealtimeEvent::Connected => health.connected(Instant::now()),
-                        RealtimeEvent::Disconnected => health.disconnected(Instant::now()),
-                        RealtimeEvent::Message(..) => {}
+                        RealtimeEvent::Disconnected { .. } => health.disconnected(Instant::now()),
+                        RealtimeEvent::Message(..) | RealtimeEvent::Answered(..) => {}
                     }
                     if onwards.send(message).is_err() {
                         return;

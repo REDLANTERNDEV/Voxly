@@ -39,6 +39,8 @@ const { roleColors } = await import("@voxly/shared");
 
 const nothing = () => {};
 const div = (style, ...children) => h("div", { style }, ...children);
+/** The dock's own buttons depend on where they are in it. The dock itself is not wanted. */
+const bare = { all: "unset", display: "block" };
 const flex = { alignItems: "center", display: "flex", gap: 14 };
 /** Classes that style what is inside them, without their own box. */
 const inside = (classes, ...children) =>
@@ -166,6 +168,31 @@ function page(t) {
       ...iconButtons()
         .slice(1)
         .map((one) => inside(["voice-dock", "dock-controls", "dock-toggles"], one))
+    ),
+    row(
+      "in a call",
+      div(
+        { width: 184 },
+        h(
+          "div",
+          { className: "voice-dock", style: bare },
+          h(
+            "div",
+            { className: "dock-controls" },
+            control({ active: false, enabled: false }, h(Icons.CameraIcon, { off: true })),
+            control({ active: false }, h(Icons.ScreenIcon, { off: false }))
+          )
+        )
+      ),
+      h(
+        "div",
+        { className: "voice-dock", style: bare },
+        h(
+          "div",
+          { className: "dock-connection" },
+          h("button", { className: "btn btn-danger dock-leave", type: "button" }, h(Icons.HangUpIcon))
+        )
+      )
     ),
     row("switch, checkbox", ...toggles),
     row("slider", slider(80), slider(200), slider(80, true)),

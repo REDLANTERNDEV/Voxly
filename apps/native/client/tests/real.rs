@@ -13,7 +13,7 @@ use voxly_client::{
     session::{Opened, Session, Standing, Why},
     trouble::Trouble,
 };
-use voxly_media::audio::Devices;
+use voxly_media::devices::Devices;
 
 /// Asks the script for something only it can do.
 async fn lab(what: &str) -> String {

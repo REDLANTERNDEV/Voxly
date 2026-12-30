@@ -200,6 +200,10 @@ own! {
         "Voxly Preview kapanır, güncellemeyi kurar ve yeniden açılır. Windows önce iznini ister. Oturumun, adreslerin ve ayarların kalır.";
     UPDATE_ENDS: "This ends your call, camera and screen sharing here.",
         "Bu, buradaki görüşmeni, kameranı ve ekran paylaşımını sonlandırır.";
+    MICROPHONE_LOST: "Your microphone was disconnected. You are still in the call, and it goes on by itself once it is connected again.",
+        "Mikrofonunun bağlantısı kesildi. Hâlâ görüşmedesin; yeniden bağlandığında kendiliğinden devam eder.";
+    NO_SPEAKERS: "No speaker was found, so you cannot hear anyone. Connect one, and the sound comes back by itself.",
+        "Hoparlör bulunamadı, bu yüzden kimseyi duyamazsın. Bir tane bağladığında ses kendiliğinden geri gelir.";
     QUIT: "Quit…", "Çık…";
     QUIT_TITLE: "Quit Voxly Preview?", "Voxly Preview’den çıkılsın mı?";
     QUIT_HELP: "Quitting ends your call, camera and screen sharing here, and closes Voxly Preview.",

@@ -94,7 +94,7 @@ mod tests {
             let (_realtime, mut events) = Realtime::connect(session);
             assert!(matches!(
                 events.recv().await,
-                Some(RealtimeEvent::Disconnected)
+                Some(RealtimeEvent::Disconnected { .. })
             ));
             let live = self.heard().await;
             [http, live].map(|heard| heard.iter().all(|let_in| *let_in))

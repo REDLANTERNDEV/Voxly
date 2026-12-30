@@ -3,13 +3,19 @@
 //! It answers from memory and never waits for the network, so a switch is immediate. It
 //! belongs to one Account at one Installation and goes with the session.
 
-use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Instant};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Instant,
+};
 
 use voxly_contract::{
     people::{PresenceChoice, PresenceChoiceState, PresenceUser, PublicUser, UserRole},
     rooms::{JoinedServer, RoomKind, RoomSummary},
     voice::VoiceMemberState,
 };
+use voxly_media::recovery::Link;
 
 use crate::{
     address::Address,
@@ -58,6 +64,8 @@ pub struct Workspace {
     late: HashSet<Option<String>>,
     /// The voice channel the member asked to enter. It opens once they are in.
     entering: Option<String>,
+    /// The connection to each member of the call.
+    links: HashMap<String, Link>,
     /// The channel of the call that ended last. An owner's move leaves one for another.
     left: Option<String>,
 }
@@ -91,6 +99,7 @@ impl Workspace {
             connection: Connection::default(),
             late: HashSet::new(),
             entering: None,
+            links: HashMap::new(),
             left: None,
         }
     }
@@ -145,7 +154,14 @@ impl Workspace {
                 }
             }
             ClientEvent::NotJoined => self.entering = None,
+            ClientEvent::PeerLink { user, link } => {
+                match link {
+                    Some(link) => self.links.insert(user.clone(), *link),
+                    None => self.links.remove(user),
+                };
+            }
             ClientEvent::Left(_) => {
+                self.links.clear();
                 self.left = self.known.joined().map(str::to_owned);
                 self.known.set_joined(None);
             }
@@ -162,9 +178,8 @@ impl Workspace {
         self.connection.socket == Socket::Live
     }
 
-    /// Whether that voice channel can be joined now. Joining begins with leaving, so without
-    /// a connection it would only end a call that outlives the loss, and a second press
-    /// would undo the first.
+    /// Whether that voice channel can be joined now. Without a connection the server cannot
+    /// let anybody in, and a second press would undo the first.
     pub fn can_enter(&self, room: &str) -> bool {
         let is_let_in = self.known.room(room).is_some_and(|room| room.can_enter);
         is_let_in && self.is_live() && self.entering.is_none()
@@ -296,6 +311,19 @@ impl Workspace {
     /// The server has been asked to let them in, and has not answered.
     pub fn is_entering(&self) -> bool {
         self.entering.is_some()
+    }
+
+    /// How the call is as a whole. One connection that is being restored is worth saying,
+    /// and one that is still being made is not while others work.
+    pub fn call_link(&self) -> Link {
+        let has = |link| self.links.values().any(|it| *it == link);
+        if has(Link::Reconnecting) {
+            Link::Reconnecting
+        } else if has(Link::Connecting) && !has(Link::Connected) {
+            Link::Connecting
+        } else {
+            Link::Connected
+        }
     }
 
     pub fn activity(&self, server: &str) -> Option<Activity> {

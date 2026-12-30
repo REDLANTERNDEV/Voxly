@@ -10,7 +10,7 @@ So far it remembers addresses, keeps a member signed in on Windows, shows their 
 channels with who is in voice and who else is a member, with their Status and Profile cards, and
 holds a call, in English and Turkish and in both themes. It has an icon beside the clock, runs
 once, opens `voxly:` links, and has an installer and signed updates. It has no chat. Errors
-during a call are still in English only.
+of a share are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -109,6 +109,20 @@ Use three other members in browsers, on other computers if you can.
     Preview: the card installs it before the window opens, once you accept Windows' question.
 20. **Removing it.** The uninstaller says which folders stay. Afterwards the program, its folder and its Start
     menu entry are gone, what it named is still there, and an installed Voxly still opens links.
+21. **Mute and deafen.** The others hear you only while the microphone button is not red. Mute,
+    deafen and undeafen: you are still muted.
+22. **What an owner does.** An owner mutes and deafens you: both buttons have a red ring and cannot
+    be pressed. They stay so when an owner moves you, and after the network was gone for five
+    seconds and for a minute. Nobody hears you for a moment. Once lifted, you are heard as before.
+23. **Devices.** Unplug the microphone in a call: you stay, and the window says so. Plug it in: you
+    are heard again without a press. Do the same with the speakers or headphones, and choose
+    another default microphone and speaker in Windows: the call follows.
+24. **Microphone blocked.** Turn off microphone access for desktop apps under **Settings → Privacy &
+    security → Microphone**, and join: you are in, hear the others, and the window says where to
+    allow it. Allow it and press the microphone button.
+25. **AFK.** On a Server with an AFK channel and 15 minutes, be in another channel and touch nothing:
+    you are moved there once and muted. Input in any other program counts as being there.
+26. **Echo.** Two computers with speakers, in two rooms, both not muted: neither hears itself.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.
@@ -176,14 +190,10 @@ of `lab/hidden.mjs`. The screen was locked, so there is no figure for the same w
 
 ## Known gaps
 
-- After a long outage the program keeps trying to come back. The browser's 12-second and
-  10-minute limits are not here.
-- Relay credentials are renewed for new connections and restarts. A call already running through
-  the relay is not moved to the new ones.
-- An owner's mute and deafen work and show beside the member's name, but not yet on the member's own
-  microphone and headset buttons.
+- Moving a relayed call to new credentials has not been tried with a real relay.
+- The camera and Music buttons in the dock have their places and do nothing yet.
 - Screen quality is fixed at the `high` profile. It does not step down for a slow viewer.
-- A microphone or speaker changed during a call is not followed.
+- The microphone and the speaker are the ones Windows uses by default. They cannot be chosen.
 - Voxly's own noise suppressor is not here, only WebRTC's.
 - Only Windows keeps a sign-in. Elsewhere the program says that it was not saved.
 - While s&box is shared, viewers see the mouse pointer and the player does not, whether the window
