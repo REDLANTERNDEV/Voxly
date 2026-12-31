@@ -35,10 +35,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # A release compiles everything itself: nothing another run left may get into a signed program.
+  CACHED: ${{ github.ref_type == 'branch' && !inputs.update_endpoint }}
+
+# Side by side, because each needs dependencies compiled in a way of its own. No failure stops
+# another job, so that one push shows every failure, and any of them fails the run.
 jobs:
-  windows:
+  program:
+    name: Program and installer
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/native
@@ -49,6 +56,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
+          package-manager-cache: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
       # The crate for libwebrtc would download it without looking at what comes.
@@ -60,7 +68,28 @@ jobs:
             $name = if ($pin -eq 'libwebrtc') { 'LK_CUSTOM_WEBRTC' } else { 'NSIS' }
             "$name=$folder" >> $env:GITHUB_ENV
           }
+      # Cargo watches neither the C++ compiler, which comes with the image, nor the files of
+      # libwebrtc. It sees every other change, so what an older Cargo.lock left is still of use.
+      - name: Name what the compiled dependencies depend on
+        id: basis
+        env:
+          FILES: ${{ hashFiles('apps/native/rust-toolchain.toml', 'apps/native/Cargo.toml', 'apps/native/.cargo/config.toml', 'apps/native/release/pins.json') }}
+        run: '"name=$env:ImageVersion-$env:FILES" >> $env:GITHUB_OUTPUT'
+      - name: Restore the compiled dependencies
+        id: cache
+        if: ${{ env.CACHED == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/native/target/release/build/*
+            !apps/native/target/release/build/voxly-*
+          key: preview-program-${{ steps.basis.outputs.name }}-${{ hashFiles('apps/native/Cargo.lock', 'apps/native/*/Cargo.toml') }}
+          restore-keys: |
+            preview-program-${{ steps.basis.outputs.name }}-
       - name: Build the program
+        id: program
         env:
           VOXLY_PREVIEW_UPDATE_ENDPOINT: ${{ inputs.update_endpoint }}
           VOXLY_PREVIEW_UPDATE_KEY: ${{ inputs.update_key }}
@@ -100,11 +129,95 @@ jobs:
         if: ${{ !cancelled() }}
       - run: cargo fmt --check
         if: ${{ !cancelled() }}
-      # Also fails when a crate other than the app depends on GPUI.
-      - run: cargo test --locked --release --workspace --no-fail-fast
-        if: ${{ !cancelled() }}
-      # The app's tests again: a release build leaves out those of its parts.
-      - run: cargo test --locked --profile checked -p voxly-app --no-fail-fast
-        if: ${{ !cancelled() }}
-      - run: cargo clippy --locked --release --all-targets -- -D warnings
-        if: ${{ !cancelled() }}
+      # Without Voxly's own crates, which change with nearly every push.
+      - name: Save the compiled dependencies
+        if: ${{ !cancelled() && env.CACHED == 'true' && steps.program.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/native/target/release/build/*
+            !apps/native/target/release/build/voxly-*
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Also fails when a crate other than the app depends on GPUI.
+          - name: Workspace tests
+            cache: tests
+            profile: release
+            compile: cargo test --locked --release --workspace --no-fail-fast --no-run
+            test: cargo test --locked --release --workspace --no-fail-fast
+          # The app's tests again: a release build leaves out those of its parts.
+          - name: App tests with its parts
+            cache: parts
+            profile: checked
+            compile: cargo test --locked --profile checked -p voxly-app --no-fail-fast --no-run
+            test: cargo test --locked --profile checked -p voxly-app --no-fail-fast
+          - name: Clippy
+            cache: clippy
+            profile: release
+            compile: cargo clippy --locked --release --all-targets -- -D warnings
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+      # The crate for libwebrtc would download it without looking at what comes.
+      - name: Fetch the pinned download
+        run: |
+          $folder = node release/release.mjs fetch libwebrtc "$env:RUNNER_TEMP/downloads"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "LK_CUSTOM_WEBRTC=$folder" >> $env:GITHUB_ENV
+      # Cargo watches neither the C++ compiler, which comes with the image, nor the files of
+      # libwebrtc. It sees every other change, so what an older Cargo.lock left is still of use.
+      - name: Name what the compiled dependencies depend on
+        id: basis
+        env:
+          FILES: ${{ hashFiles('apps/native/rust-toolchain.toml', 'apps/native/Cargo.toml', 'apps/native/.cargo/config.toml', 'apps/native/release/pins.json') }}
+        run: '"name=$env:ImageVersion-$env:FILES" >> $env:GITHUB_OUTPUT'
+      - name: Restore the compiled dependencies
+        id: cache
+        if: ${{ env.CACHED == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/native/target/${{ matrix.profile }}/build/*
+            !apps/native/target/${{ matrix.profile }}/build/voxly-*
+          key: preview-${{ matrix.cache }}-${{ steps.basis.outputs.name }}-${{ hashFiles('apps/native/Cargo.lock', 'apps/native/*/Cargo.toml') }}
+          restore-keys: |
+            preview-${{ matrix.cache }}-${{ steps.basis.outputs.name }}-
+      - name: Compile
+        id: compile
+        run: ${{ matrix.compile }}
+      - name: Test
+        if: ${{ matrix.test }}
+        run: ${{ matrix.test }}
+      # Without Voxly's own crates, which change with nearly every push.
+      - name: Save the compiled dependencies
+        if: ${{ !cancelled() && env.CACHED == 'true' && steps.compile.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/native/target/${{ matrix.profile }}/build/*
+            !apps/native/target/${{ matrix.profile }}/build/voxly-*
+          key: ${{ steps.cache.outputs.cache-primary-key }}

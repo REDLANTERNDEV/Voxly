@@ -351,6 +351,7 @@ impl Sounds {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use voxly_platform::shortcuts::Binding;
 
     use super::*;

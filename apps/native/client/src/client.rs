@@ -51,6 +51,8 @@ use crate::{
 const RECOVERY_RETRY: Duration = Duration::from_secs(2);
 /// For the server to hear that the member left. Windows ends a program that does not answer.
 const LAST_WORDS: Duration = Duration::from_secs(1);
+/// For the reason of a refusal to arrive, which goes over another connection.
+const REASON_PATIENCE: Duration = Duration::from_secs(2);
 /// How often to look whether the member speaks, as the web client does.
 const LISTEN_EVERY: Duration = Duration::from_millis(25);
 
@@ -222,6 +224,8 @@ pub struct Client {
     standings: mpsc::UnboundedSender<Standing>,
     asking: bool,
     signed_out: Option<Why>,
+    /// The server refuses the session. If it says why, it does so until then.
+    refused_until: Option<Instant>,
     /// Who waits for the end.
     ending: Option<oneshot::Sender<()>>,
     idle: Idle,
@@ -266,6 +270,7 @@ impl Client {
             standings,
             asking: false,
             signed_out: None,
+            refused_until: None,
             ending: None,
             idle: Idle::new(Instant::now(), Watch::is_machine_wide()),
             watch: Watch::default(),
@@ -311,9 +316,20 @@ impl Client {
                 Some(checked) = versions.recv() => self.checked(checked),
                 Some(standing) = answers.recv() => {
                     self.asking = false;
-                    if let Standing::Over(why) = standing {
-                        self.signed_out = Some(why);
+                    match standing {
+                        // The server says why and ends the connection, in this order.
+                        Standing::Over(Why::Revoked) if self.connected => {
+                            let until = Instant::now() + REASON_PATIENCE;
+                            self.refused_until.get_or_insert(until);
+                        }
+                        Standing::Over(why) => self.signed_out = Some(why),
+                        _ => {}
                     }
+                    Ok(())
+                }
+                () = tokio::time::sleep_until(self.refused_until.unwrap_or_else(Instant::now).into()),
+                    if self.refused_until.is_some() => {
+                    self.signed_out = Some(Why::Revoked);
                     Ok(())
                 }
                 () = tokio::time::sleep_until(self.recovery.unwrap_or_else(Instant::now).into()),
@@ -598,7 +614,11 @@ impl Client {
                 self.recovery = None;
                 self.voice.disconnected(on_purpose);
                 self.lists.stop();
-                self.ask_standing();
+                if self.refused_until.is_some() {
+                    self.signed_out = Some(Why::Revoked);
+                } else {
+                    self.ask_standing();
+                }
             }
             RealtimeEvent::Answered(ticket, answer) => {
                 self.voice.answered(ticket, answer, &mut self.lists.known);

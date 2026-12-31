@@ -626,3 +626,7 @@ every push to `native-desktop` that touches it. Only a person at a Windows 11
 computer can judge real devices, games, Task Manager, running beside an
 installed Voxly, and Narrator. [README.md](README.md) has the steps. Say in the
 issue what was not tried.
+
+Its jobs run side by side and keep compiled dependencies for the next run, without Voxly's own
+crates. A release neither reads nor writes that cache. Whatever changes the result and Cargo does
+not notice belongs in the cache's name, as the runner image and the libwebrtc pin do.

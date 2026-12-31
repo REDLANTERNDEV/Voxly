@@ -113,13 +113,14 @@ impl Shared {
         self.send_microphone(block, number, true);
     }
 
-    /// `processed` by libwebrtc first, which only what a real microphone hears needs.
-    pub fn send_microphone(&self, block: &mut [i16; MONO], number: u64, processed: bool) {
+    /// `processed` by libwebrtc first, which only what a real microphone hears needs. Says
+    /// whether it went out: another stream may have taken over.
+    pub fn send_microphone(&self, block: &mut [i16; MONO], number: u64, processed: bool) -> bool {
         // Held to the end, so that whoever ends the stream or mutes it, and then asks for the
         // same, knows that nothing is still on its way.
         let mut stages = self.stages.lock();
         if self.line(End::Microphone) != number {
-            return;
+            return false;
         }
         // Two microphones run while one takes over from the other. It hears only the one in use.
         if processed {
@@ -139,6 +140,7 @@ impl Shared {
             block.fill(0);
         }
         send_block(&self.microphone, block, 1);
+        true
     }
 }
 

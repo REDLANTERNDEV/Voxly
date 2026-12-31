@@ -39,7 +39,7 @@ the members' folders belong to their own programs. Such a program could turn a d
 another place while it happens. So the uninstaller deletes only what the installer put in place
 and the entries for links and notifications, and says before it starts which folders stay.
 
-**The build has no key.** One job builds, tests and tries the installer. Another, behind the
+**The build has no key.** Several jobs build, test and try the installer. Another, behind the
 environment's reviewer, only signs what came out. Neither publishes.
 
 ## Consequences

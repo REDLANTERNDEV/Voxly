@@ -385,11 +385,20 @@ fn nothing_the_member_changes_makes_a_click_or_a_gap() {
     for name in both {
         is_smooth(name, &recording.played[name]);
     }
-    // Each block is sent once, by one device or the other.
-    let sent = Duration::from_secs_f64(recording.sent.len() as f64 / 48_000.0);
+    // One device after the other, and each sends every one of its blocks once.
+    let streams: Vec<_> = recording.blocks.chunk_by(|a, b| a.0 == b.0).collect();
+    assert!(streams.is_sorted_by(|a, b| a[0].0 < b[0].0));
+    for blocks in &streams {
+        let follows = |two: &[(u64, u32)]| two[0].1 + 1 == two[1].1;
+        assert!(blocks.windows(2).all(follows), "{blocks:?}");
+    }
+    assert_eq!(streams.len(), 7);
+    // And none waits for the next. They have no common clock, so where one takes over from
+    // another, up to a block may be there twice or not at all. So may one at either end.
+    let (sent, due) = (recording.blocks.len(), took.as_millis() as usize / 10);
     assert!(
-        took.abs_diff(sent) < Duration::from_millis(60),
-        "{sent:?} of sound in {took:?}"
+        sent.abs_diff(due) <= streams.len(),
+        "{sent} blocks in {took:?}"
     );
     // The next one is there before the one before it goes.
     let turns = [Noted::MicrophoneOpened, Noted::MicrophoneClosed].repeat(6);

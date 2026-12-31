@@ -76,6 +76,7 @@ async fn a_session_revoked_elsewhere_ends_here() {
     assert!(events.recv().await.is_none());
 }
 
+/// The server ends the sessions, says why and closes the socket, all before it answers anybody.
 #[tokio::test]
 async fn a_deleted_account_says_who_deleted_it() {
     for (reason, why) in [
@@ -87,10 +88,45 @@ async fn a_deleted_account_says_who_deleted_it() {
         let (_commands, mut events) = start(&session).await;
         server.revoke();
         server.send("account:deleted", json!({ "reason": reason }));
-        server.close_sockets();
+        server.end_sockets();
         assert_eq!(signed_out(&mut events).await, why);
         assert!(folder.files().is_empty());
     }
+}
+
+/// A question goes over another connection than the reason, and its refusal can be faster.
+#[tokio::test]
+async fn a_refusal_does_not_come_before_the_reason_for_it() {
+    let (server, folder) = (Server::start().await, Folder::new());
+    let session = server.sign_in(folder.keep()).await;
+    let (commands, mut events) = start(&session).await;
+    server.revoke();
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    assert!(commands.send(ClientCommand::AskServers(answer)).is_ok());
+    assert!(answered.await.unwrap().is_none());
+    // The session has ended here, too. That much is known, and not why.
+    while !folder.files().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    server.send("account:deleted", json!({ "reason": "owner_initiated" }));
+    server.end_sockets();
+    assert_eq!(signed_out(&mut events).await, Why::DeletedByOwner);
+    assert!(folder.files().is_empty());
+}
+
+/// Nobody waits long for a reason that does not come.
+#[tokio::test]
+async fn a_refusal_without_a_reason_ends_the_session_too() {
+    let (server, folder) = (Server::start().await, Folder::new());
+    let session = server.sign_in(folder.keep()).await;
+    let (commands, mut events) = start(&session).await;
+    server.revoke();
+    let (answer, _) = tokio::sync::oneshot::channel();
+    assert!(commands.send(ClientCommand::AskServers(answer)).is_ok());
+    let over = tokio::time::timeout(Duration::from_secs(4), signed_out(&mut events)).await;
+    assert_eq!(over.expect("still signed in"), Why::Revoked);
+    assert!(folder.files().is_empty());
 }
 
 #[tokio::test]

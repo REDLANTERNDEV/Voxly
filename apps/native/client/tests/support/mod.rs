@@ -746,7 +746,10 @@ impl Server {
                 },
                 Ok(event) = told.recv() => match event {
                     Some(event) => drop(socket.send(Message::text(event)).await),
-                    None => return,
+                    None => {
+                        drop(told);
+                        return hang_up(socket.get_mut()).await;
+                    }
                 },
             }
         }
@@ -953,6 +956,14 @@ impl Server {
             other => panic!("nobody should ask for {other}"),
         }
     }
+}
+
+/// Without another word, as when the server is gone. Whoever closes a connection with something
+/// unread resets it, and the other side may then lose what it had not read yet.
+async fn hang_up(stream: &mut TcpStream) {
+    let _ = stream.shutdown().await;
+    let mut rest = [0; 1024];
+    while matches!(stream.read(&mut rest).await, Ok(1..)) {}
 }
 
 fn pairs(line: &str) -> Vec<(String, String)> {

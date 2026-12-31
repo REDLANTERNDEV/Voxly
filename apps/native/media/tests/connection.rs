@@ -132,6 +132,8 @@ struct Pair {
     offers: Side,
     answers: Side,
     wire: Wire,
+    /// What the offering side says waits here.
+    is_held: bool,
     happened: Vec<Happened>,
     replaced: Option<Replaced>,
 }
@@ -147,6 +149,7 @@ impl Pair {
             offers: side(OFFERS, streams(OFFERS, sounds[0]), &factory),
             answers: side(ANSWERS, streams(ANSWERS, sounds[1]), &factory),
             wire: Wire::default(),
+            is_held: false,
             happened: Vec::new(),
             replaced: None,
         };
@@ -160,7 +163,7 @@ impl Pair {
         let end = Instant::now() + limit;
         while !done(self) {
             let (own, report) = tokio::select! {
-                Some(report) = self.offers.reports.recv() => (OFFERS, report),
+                Some(report) = self.offers.reports.recv(), if !self.is_held => (OFFERS, report),
                 Some(report) = self.answers.reports.recv() => (ANSWERS, report),
                 () = tokio::time::sleep_until(end) => return false,
             };
@@ -227,6 +230,12 @@ async fn a_lost_route_is_repaired_on_the_same_connection() {
     pair.connect().await;
     assert!(pair.is_heard().await);
     pair.wire.cut();
+    // Each side notices in its own time. A repair that comes before leaves nothing to ask for.
+    pair.is_held = true;
+    let asked = Happened::Said(ANSWERS, "restart");
+    let has_asked = pair.run(Duration::from_secs(20), |pair| pair.has(&asked));
+    assert!(has_asked.await, "{:?}", pair.happened);
+    pair.is_held = false;
     let repaired = pair
         .run(Duration::from_secs(20), |pair| {
             let last = |own| {
@@ -241,7 +250,6 @@ async fn a_lost_route_is_repaired_on_the_same_connection() {
         .await;
     assert!(repaired, "{:?}", pair.happened);
     // The side that answers can only ask, and it does not ask for a new connection.
-    assert!(pair.has(&Happened::Said(ANSWERS, "restart")));
     assert!(pair.has(&Happened::Said(OFFERS, "offer")));
     assert!(!pair.has(&Happened::Said(ANSWERS, "recovery")));
     assert!(pair.is_heard().await);

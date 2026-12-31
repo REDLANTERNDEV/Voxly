@@ -481,6 +481,8 @@ pub enum Noted {
 #[derive(Clone, Debug, Default)]
 pub struct Recording {
     pub sent: Vec<i16>,
+    /// Which stream each block of it came from, and which of its blocks it was.
+    pub blocks: Vec<(u64, u32)>,
     /// By the name of the speakers.
     pub played: HashMap<String, Vec<i16>>,
 }
@@ -675,10 +677,14 @@ fn pretend_stream(line: &Line, ended: &mpsc::Receiver<()>, computer: &Pretend, n
                     let tone = (time * 300.0 * std::f32::consts::TAU).sin();
                     *sample = (tone * swell * 9_000.0) as i16;
                 }
-                line.shared
+                // Held meanwhile, so that they are written down in the order they went out.
+                let mut pretended = computer.0.lock();
+                let went_out = line
+                    .shared
                     .send_microphone(&mut samples, line.number, false);
-                if let Some(recording) = &mut computer.0.lock().recording {
+                if let Some(recording) = pretended.recording.as_mut().filter(|_| went_out) {
                     recording.sent.extend(samples);
+                    recording.blocks.push((line.number, block));
                 }
             }
             End::Microphone => {}
