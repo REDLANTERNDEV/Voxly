@@ -6,6 +6,8 @@ mod around;
 mod people;
 #[path = "real/tests.rs"]
 mod real;
+#[path = "sound/tests.rs"]
+mod sound;
 #[path = "updates/tests.rs"]
 mod updates;
 

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { createElement } from "react";
 import { declared, hexOf, parseColor, parseRules, substitute } from "../scripts/native-export/css.js";
 import { exportForNative, webSources } from "../scripts/native-export/export.js";
+import { heardOnTheWeb } from "../scripts/native-export/heard.js";
 
 const folder = "../native/app/src/web";
 const run = "Run `npm run export:native -w @voxly/web`.";
@@ -21,6 +23,12 @@ describe("what Voxly Preview takes from the web client", () => {
       const same = readFileSync(join(folder, path)).equals(Buffer.from(content));
       assert.ok(same, `apps/native/app/src/web/${path} is out of date. ${run}`);
     }
+  });
+
+  it("answers the desktop's test signals as the web client does now", async () => {
+    const found = JSON.parse(readFileSync("../native/media/tests/web/heard.json", "utf8"));
+    const now = JSON.parse(JSON.stringify(await heardOnTheWeb()));
+    assert.ok(isDeepStrictEqual(found, now), `heard.json is out of date. ${run}`);
   });
 
   it("follows a change to a word, a token, a rule, an icon or a sound", () => {

@@ -21,7 +21,8 @@ pub fn lines(runtime: &Handle) -> mpsc::UnboundedReceiver<String> {
     lines
 }
 
-/// `key tab`, `point 40 80`, `click 40 80` and `picture <file>`, as the window gets them from
+/// `key tab`, `point 40 80`, `click 40 80`, `menu 40 80` for the other button, and
+/// `picture <file>`, as the window gets them from
 /// a person. It must not be busy with anything meanwhile. Whether it was one of these.
 pub fn act(line: &str, window: &mut Window, cx: &mut App) -> bool {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -39,7 +40,7 @@ pub fn act(line: &str, window: &mut Window, cx: &mut App) -> bool {
                 window.dispatch_event(PlatformInput::KeyUp(up), cx);
             }
         }
-        [act @ ("point" | "click"), x, y] => {
+        [act @ ("point" | "click" | "menu"), x, y] => {
             // What the line before it opened is not there until it is drawn.
             #[cfg(feature = "lab")]
             window.draw(cx).clear(cx);
@@ -50,16 +51,21 @@ pub fn act(line: &str, window: &mut Window, cx: &mut App) -> bool {
                 pressed_button: None,
                 modifiers,
             }));
-            if *act == "click" {
+            if *act != "point" {
+                let button = if *act == "menu" {
+                    MouseButton::Right
+                } else {
+                    MouseButton::Left
+                };
                 send(PlatformInput::MouseDown(MouseDownEvent {
-                    button: MouseButton::Left,
+                    button,
                     position,
                     modifiers,
                     click_count: 1,
                     first_mouse: false,
                 }));
                 send(PlatformInput::MouseUp(MouseUpEvent {
-                    button: MouseButton::Left,
+                    button,
                     position,
                     modifiers,
                     click_count: 1,

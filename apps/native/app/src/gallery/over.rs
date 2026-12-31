@@ -26,6 +26,8 @@ pub struct Over {
     fields: [Entity<Field>; 4],
     /// Which Roles the person has, and what they are called.
     held: [bool; 2],
+    /// How loud the person is.
+    volume: u32,
     name: String,
     channel: String,
     menu: Place,
@@ -65,6 +67,7 @@ impl Over {
         Self {
             fields,
             held: [true, false],
+            volume: 130,
             name: WHO.into(),
             channel: "genel".into(),
             menu: Place::default(),
@@ -238,10 +241,21 @@ impl Over {
                     open(&this, window, cx)
                 })
             };
+        let volume = fill(say(words::VOICE_MEMBER_VOLUME, cx), "nickname", WHO);
+        let this = this.clone();
+        let volume = Row::level("volume", volume, (over.volume, 200), move |to, _, cx| {
+            this.update(cx, |this, cx| {
+                this.over.volume = to;
+                cx.notify();
+            });
+        });
         vec![
             open("profile", words::PROFILE_CARD_OPEN, Self::popover)
                 .icon(icons::PROFILE)
                 .into(),
+            Item::Separator,
+            volume.icon(icons::VOLUME).into(),
+            Item::Separator,
             open("nickname", words::MEMBER_CHANGE_NICKNAME, Self::nickname)
                 .icon(icons::EDIT)
                 .into(),

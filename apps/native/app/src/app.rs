@@ -9,6 +9,7 @@ mod page;
 mod profile;
 mod rail;
 mod reconnect;
+mod sound;
 mod updates;
 
 use std::{
@@ -29,8 +30,13 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 use voxly_client::{
-    CallTrouble, Client, ClientCommand, ClientEvent, OwnVoice, Removed, address::Address,
-    installations::Installations, keep::Keep, places::Places, updates::Updater,
+    CallTrouble, Client, ClientCommand, ClientEvent, OwnVoice, Removed,
+    address::Address,
+    installations::Installations,
+    keep::Keep,
+    places::Places,
+    sound::{Setup, Sounds},
+    updates::Updater,
     workspace::Workspace,
 };
 use voxly_contract::{
@@ -74,6 +80,7 @@ pub use self::around::labels;
 use self::{
     account::{ACCOUNT, Account},
     nicknames::Nicknames,
+    sound::{SOUND, Sounding},
 };
 
 /// Between the panels of the window, and around them a little more.
@@ -109,6 +116,8 @@ pub struct Start {
     pub saved: Installations,
     /// The file for the channels used last.
     pub places: Option<PathBuf>,
+    /// The file for how things sound.
+    pub sound: Option<PathBuf>,
     /// The file for the place of the window.
     pub placement: Option<PathBuf>,
     /// Who opens the links of this computer.
@@ -139,6 +148,8 @@ impl Start {
             keep,
             saved,
             places: kept("places.json"),
+            // It names devices of this computer.
+            sound: file(voxly_platform::local_folder(), "sound.json"),
             placement: file(voxly_platform::local_folder(), "window.json"),
             links,
             desk: Rc::new(desk::Computer::new(None)),
@@ -174,6 +185,9 @@ pub struct Voxly {
     workspace: Workspace,
     /// Where the last used channels are kept.
     places: Option<PathBuf>,
+    /// Where it is kept how things sound.
+    sound_file: Option<PathBuf>,
+    sound: Sounding,
     servers: Scrolled,
     channels: Scrolled,
     members: Scrolled,
@@ -239,10 +253,13 @@ impl Voxly {
             |this, _, outcome: &Outcome, window, cx| match outcome {
                 Outcome::Entered(entered) => this.entered(entered, window, cx),
                 Outcome::Back => {
-                    this.save_places(cx);
+                    this.save_from_now_on(cx);
                     this.go_back(window, cx);
                 }
-                Outcome::Forget(address) => this.forget_places(address, None),
+                Outcome::Forget(address) => {
+                    this.forget_places(address, None);
+                    this.forget_sound(address);
+                }
                 Outcome::Discard => this.nicknames = None,
                 Outcome::Quit => this.desk.quit(cx),
                 Outcome::Update => this.ask_to_update(window, cx),
@@ -281,6 +298,8 @@ impl Voxly {
             hearing: None,
             workspace: Workspace::default(),
             places: start.places,
+            sound_file: start.sound,
+            sound: Sounding::default(),
             servers: Scrolled::default(),
             channels: Scrolled::default(),
             members: Scrolled::default(),
@@ -333,10 +352,17 @@ impl Voxly {
         let is_remembered = self.entry.read(cx).remembers(session.address());
         let file = self.places.clone().filter(|_| is_remembered);
         let places = Places::read(file, session.address(), &user.id);
+        let file = self.sound_file.clone().filter(|_| is_remembered);
+        self.sound.settings = Sounds::read(file, session.address(), &user.id);
+        let setup = Setup {
+            devices: self.devices.clone(),
+            settings: self.sound.settings.now().clone(),
+            cues: sound::cue_file,
+        };
         self.workspace = Workspace::new(places, user.clone());
         self.said = entered.said.map(|word| (word.into(), false));
         let _runtime = self.runtime.enter();
-        let (commands, mut events) = Client::start(session, user, self.devices.clone());
+        let (commands, mut events) = Client::start(session, user, setup);
         self.commands = Some(commands);
         self.hearing = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
@@ -352,14 +378,34 @@ impl Voxly {
     }
 
     /// The address may have been remembered since it was opened.
-    fn save_places(&mut self, cx: &App) {
-        if let (Some(path), Some(address)) = (&self.places, &self.open)
+    fn save_from_now_on(&mut self, cx: &App) {
+        let Some(address) = &self.open else {
+            return;
+        };
+        if !self.entry.read(cx).remembers(address) {
+            return;
+        }
+        let account = self.workspace.account().id.clone();
+        if let Some(path) = &self.places
             && !self.workspace.saves_places()
-            && self.entry.read(cx).remembers(address)
         {
-            let account = self.workspace.account().id.clone();
             self.workspace
                 .save_places_in(path.clone(), address, &account);
+        }
+        if let Some(path) = &self.sound_file
+            && !self.sound.settings.has_file()
+        {
+            self.sound.settings.save_in(path.clone(), address, &account);
+        }
+    }
+
+    /// Of every Account there. Signing out leaves it, as on the web.
+    fn forget_sound(&mut self, address: &Address) {
+        if self.open.as_ref() == Some(address) {
+            self.sound.settings.stop_saving();
+        }
+        if let Some(path) = &self.sound_file {
+            Sounds::forget(path, address);
         }
     }
 
@@ -380,6 +426,8 @@ impl Voxly {
         self.open = None;
         // Nothing of one Account is there for the next.
         self.workspace = Workspace::default();
+        self.sound.settings.settle();
+        self.sound = Sounding::default();
         self.nicknames = None;
         self.search.update(cx, |search, cx| search.set("", cx));
         self.sharing = None;
@@ -426,6 +474,7 @@ impl Voxly {
     fn close_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         layers::close(&SIGN_OUT.into(), window, cx);
         layers::close(&ACCOUNT.into(), window, cx);
+        layers::close(&SOUND.into(), window, cx);
         self.put_nicknames_away(window, cx);
         self.close_profile(window, cx);
         self.close_move(window, cx);
@@ -589,6 +638,9 @@ impl Voxly {
                 }
                 self.show_picture(&(user, kind), window);
             }
+            ClientEvent::MicrophoneTest(test) => self.sound.test = test,
+            ClientEvent::Devices(there) => self.sound.listed(there),
+            ClientEvent::Picked(end, opened) => self.sound.tried(end, opened),
             ClientEvent::Sharing(name) => self.sharing = name,
             ClientEvent::Outdated(which) => {
                 self.is_over(window, cx, |entry, address, looking_around, window, cx| {
@@ -783,6 +835,7 @@ impl Voxly {
                             entry.use_code((*code).into(), window, cx);
                         }),
                         ["home"] => this.go_home(window, cx),
+                        ["sound"] => this.open_sound(window, cx),
                         ["back"] => this.go_back(window, cx),
                         ["join"] => {
                             let rooms = this.workspace.channels();

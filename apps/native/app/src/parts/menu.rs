@@ -10,14 +10,16 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, FocusHandle, KeyDownEvent, MouseMoveEvent, Pixels,
-    Point, Role, ScrollHandle, SharedString, Size, Task, Toggled, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, ElementId, FocusHandle, FontWeight, KeyDownEvent,
+    MouseMoveEvent, Pixels, Point, Role, ScrollHandle, SharedString, Size, Task, Toggled, Window,
+    div, prelude::*, px,
 };
 
 use super::{
     layers::{self, Layer, surface},
     people::{Presence, presence_mark},
     place::{ASIDE, Beside, Place, Side, room},
+    slider,
     switches::tick,
     tip::Tip,
 };
@@ -47,6 +49,12 @@ enum What {
         turn: Turn,
     },
     More(Vec<Item>),
+    /// Moved to the left and the right. The menu stays open.
+    Level {
+        value: u32,
+        most: u32,
+        change: slider::Change,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -119,6 +127,22 @@ impl Row {
         Self::new(id, label, What::More(items))
     }
 
+    /// A level in percent, moved where it is.
+    pub fn level(
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        (value, most): (u32, u32),
+        change: impl Fn(u32, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        let (value, change) = (value.min(most), Rc::new(change));
+        let what = What::Level {
+            value,
+            most,
+            change,
+        };
+        Self::new(id, label, what)
+    }
+
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -183,12 +207,21 @@ struct Level {
     went: Rc<Cell<Side>>,
 }
 
+/// How a menu lies at its place.
+#[derive(Clone, Copy, PartialEq)]
+enum Lies {
+    Below,
+    /// And as wide, as a list of choices is.
+    Fitted,
+    /// To its side, as a list does from a row.
+    Aside,
+}
+
 pub struct Menu {
     key: ElementId,
     name: Said,
     place: Place,
-    /// It opens to the side of its place, as a list does from a row.
-    aside: bool,
+    lies: Lies,
     items: Items,
     levels: Vec<Level>,
     focus: FocusHandle,
@@ -257,7 +290,8 @@ impl Menu {
         window: &mut Window,
         cx: &mut App,
     ) {
-        Self::open_at(key.into(), name.into(), (place, false), items, window, cx);
+        let at = (place, Lies::Below);
+        Self::open_at(key.into(), name.into(), at, items, window, cx);
     }
 
     /// From a row, to its side.
@@ -269,13 +303,27 @@ impl Menu {
         window: &mut Window,
         cx: &mut App,
     ) {
-        Self::open_at(key.into(), name.into(), (place, true), items, window, cx);
+        let at = (place, Lies::Aside);
+        Self::open_at(key.into(), name.into(), at, items, window, cx);
+    }
+
+    /// The choices of a control, below it and as wide.
+    pub fn open_choices(
+        key: impl Into<ElementId>,
+        name: impl Into<Said>,
+        place: Place,
+        items: impl Fn(&App) -> Vec<Item> + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let at = (place, Lies::Fitted);
+        Self::open_at(key.into(), name.into(), at, items, window, cx);
     }
 
     fn open_at(
         key: ElementId,
         name: Said,
-        (place, aside): (Place, bool),
+        (place, lies): (Place, Lies),
         items: impl Fn(&App) -> Vec<Item> + 'static,
         window: &mut Window,
         cx: &mut App,
@@ -289,7 +337,7 @@ impl Menu {
                 key: key.clone(),
                 name,
                 place,
-                aside,
+                lies,
                 items: Rc::new(items),
                 levels: vec![Level::default()],
                 focus: focus.clone(),
@@ -465,6 +513,7 @@ impl Menu {
         match row.what.clone() {
             What::More(_) => self.go_in(depth, keyboard, cx),
             What::Check { on, turn } => window.defer(cx, move |window, cx| turn(!on, window, cx)),
+            What::Level { .. } => {}
             What::Do(act) => {
                 let key = self.key.clone();
                 // The menu is still busy with the press.
@@ -479,6 +528,13 @@ impl Menu {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let depth = self.depth();
+        let step = self.stepped(depth, &event.keystroke.key, cx);
+        if let Some((next, change)) = step {
+            // The menu is still busy with the key.
+            window.defer(cx, move |window, cx| change(next, window, cx));
+            cx.stop_propagation();
+            return cx.notify();
+        }
         match event.keystroke.key.as_str() {
             "down" => self.go(depth, To::Next, cx),
             "up" => self.go(depth, To::Previous, cx),
@@ -502,6 +558,29 @@ impl Menu {
         cx.notify();
     }
 
+    /// What a key makes of the chosen level. Up and down go to another row.
+    fn stepped(&mut self, depth: usize, key: &str, cx: &App) -> Option<(u32, slider::Change)> {
+        if !matches!(key, "left" | "right" | "pageup" | "pagedown") {
+            return None;
+        }
+        let lists = self.lists(cx);
+        let (id, _) = self.levels.get(depth)?.chosen.as_ref()?;
+        let (_, row) = row_of(lists.get(depth)?, id)?;
+        let What::Level {
+            value,
+            most,
+            change,
+        } = &row.what
+        else {
+            return None;
+        };
+        if row.can != Can::Yes {
+            return None;
+        }
+        let next = slider::stepped(key, *value, *most)?;
+        Some((next, change.clone()))
+    }
+
     /// Escape closes the last list first.
     fn dismiss(&mut self, _: &Dismiss, _: &mut Window, cx: &mut Context<Self>) {
         if self.levels.len() > 1 {
@@ -517,7 +596,7 @@ impl Menu {
         depth: usize,
         index: usize,
         row: &Row,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let look = look(cx);
@@ -555,6 +634,48 @@ impl Menu {
         };
         let disabled = row.can != Can::Yes;
         let checks = matches!(row.what, What::Check { .. });
+        let is_level = matches!(row.what, What::Level { .. });
+        let level_of = match &row.what {
+            What::Level {
+                value,
+                most,
+                change,
+            } => {
+                let (range, change) = ((*value, *most), (!disabled).then(|| change.clone()));
+                let id = ElementId::from(row.id.clone());
+                let track = slider::track(look, &id, range, change.clone(), window, cx);
+                let body = div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .text_size(px(11.))
+                            .line_height(px(16.5))
+                            .children(row.icon.map(|glyph| glyph.draw(15., text)))
+                            .child(div().min_w_0().truncate().child(row.label.clone()))
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(format!("{value}%")),
+                            ),
+                    )
+                    .child(track);
+                Some((range, change, body))
+            }
+            _ => None,
+        };
+        let (speaks, body) = match level_of {
+            Some((range, change, body)) => (Some((range, change)), Some(body)),
+            None => (None, None),
+        };
         let id = row.id.clone();
         div()
             .id(SharedString::from(format!("{depth}-{}", row.id)))
@@ -562,6 +683,7 @@ impl Menu {
             .role(match row.what {
                 What::Check { .. } => Role::MenuItemCheckBox,
                 What::Do(_) if row.picked.is_some() => Role::MenuItemRadio,
+                What::Level { .. } => Role::Slider,
                 _ => Role::MenuItem,
             })
             .aria_label(row.label.clone())
@@ -585,10 +707,11 @@ impl Menu {
             .text_size(px(14.))
             .line_height(px(21.))
             .text_color(text)
-            .when(!disabled, |it| it.cursor_pointer())
-            .when(chosen && !disabled || row.picked == Some(true), |it| {
-                it.bg(fill)
-            })
+            .when(!disabled && !is_level, |it| it.cursor_pointer())
+            .when(
+                chosen && !disabled && !is_level || row.picked == Some(true),
+                |it| it.bg(fill),
+            )
             .when_some(row.picked, |it, picked| {
                 it.aria_toggled(Toggled::from(picked))
             })
@@ -633,7 +756,10 @@ impl Menu {
                     it.aria_toggled(Toggled::from(*on)).child(box_)
                 }
                 What::More(_) => it.aria_expanded(open),
-                What::Do(_) => it,
+                What::Do(_) | What::Level { .. } => it,
+            })
+            .when_some(speaks, |it, (range, change)| {
+                slider::spoken(it, range, change)
             })
             .when_some(row.dot, |it, colour| {
                 let dot = div().flex_none().size(px(10.)).rounded_full();
@@ -646,7 +772,7 @@ impl Menu {
                 row.presence
                     .map(|presence| presence_mark(look, presence, 11., 0., look.surface)),
             )
-            .child(
+            .child(body.unwrap_or_else(|| {
                 div()
                     .flex_1()
                     .min_w_0()
@@ -660,9 +786,11 @@ impl Menu {
                                 .text_color(look.muted)
                                 .child(detail),
                         )
-                    }),
-            )
-            .when_some(row.icon, |it, glyph| it.child(glyph.draw(17., icon)))
+                    })
+            }))
+            .when_some(row.icon.filter(|_| !is_level), |it, glyph| {
+                it.child(glyph.draw(17., icon))
+            })
             .when(matches!(row.what, What::More(_)), |it| {
                 let left = open && self.levels[depth + 1].went.get() == Side::Left;
                 let caret = if left { "‹" } else { "›" };
@@ -676,7 +804,7 @@ impl Menu {
         &self,
         depth: usize,
         items: &[Item],
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Beside {
         let look = look(cx);
@@ -685,7 +813,10 @@ impl Menu {
             .iter()
             .any(|item| matches!(item, Item::Row(row) if !matches!(row.what, What::Do(_))));
         let width = match (depth, rich) {
-            (0, _) if !self.aside => 220.,
+            (0, _) if self.lies == Lies::Fitted => {
+                f32::from(self.place.bounds().size.width).max(220.)
+            }
+            (0, _) if self.lies == Lies::Below => 220.,
             (_, true) => 248.,
             (_, false) => 180.,
         };
@@ -722,7 +853,7 @@ impl Menu {
             .gap(px(2.))
             .children(rows);
         let (place, gap, sides): (_, _, &[Side]) = match depth.checked_sub(1) {
-            None if self.aside => (&self.place, 8., ASIDE),
+            None if self.lies == Lies::Aside => (&self.place, 8., ASIDE),
             None => (&self.place, 0., &[Side::Below, Side::Above]),
             Some(parent) => {
                 let parent = &self.levels[parent];

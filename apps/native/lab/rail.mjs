@@ -294,7 +294,7 @@ async function compare() {
 
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
-    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]
+    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--disable-audio-output"]
   });
   const binary = join(root, "apps/native/target", process.env.PROFILE ?? "debug", "voxly-preview");
   app = spawn(binary, [base, "--synthetic", "--lab"], { stdio: ["pipe", "ignore", "inherit"] });
@@ -354,13 +354,15 @@ async function compare() {
   tell(`open ${known.text}`);
   await both("text");
   // What opens over the page. The window is pressed where the first page has it.
-  const press = async (find) => {
+  const press = async (find, button = "left") => {
     const box = await find(pages[0].page).boundingBox();
-    for (const { page } of pages) await find(page).click();
+    for (const { page } of pages) await find(page).click({ button });
     tell("theme light");
     tell("language en");
     await wait(300);
-    tell(`click ${Math.round(box.x + box.width / 2)} ${Math.round(box.y + box.height / 2)}`);
+    tell(
+      `${button === "left" ? "click" : "menu"} ${Math.round(box.x + box.width / 2)} ${Math.round(box.y + box.height / 2)}`
+    );
     await wait(700);
   };
   const leave = async () => {
@@ -378,6 +380,23 @@ async function compare() {
   await leave();
   await press(row("Şule"));
   await both("profile");
+  await leave();
+  await press(row("Şule"), "right");
+  await both("member-menu");
+  await leave();
+  // The web client's own two sections of it are in its larger Settings.
+  for (const { page } of pages) {
+    await chip(page).click();
+    await page.locator("button.account-card-row:not(.account-status-row)").nth(1).click();
+    await page.locator(".settings-nav-item", { hasText: /^(Voice & audio|Ses)$/ }).click();
+  }
+  tell("sound");
+  await both("sound");
+  // The browser draws the web client's list of devices itself, and leaves it out of a picture.
+  tell("key tab");
+  tell("key enter");
+  await both("sound-devices");
+  tell("key escape");
   await leave();
   await press(row("Native"));
   await both("own-profile");

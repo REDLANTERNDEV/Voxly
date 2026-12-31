@@ -69,6 +69,7 @@ $kept = @(
   (Join-Path $env:APPDATA 'app.voxly.preview\places.json'),
   (Join-Path $env:LOCALAPPDATA 'app.voxly.preview\sessions\a.session'),
   (Join-Path $env:LOCALAPPDATA 'app.voxly.preview\window.json'),
+  (Join-Path $env:LOCALAPPDATA 'app.voxly.preview\sound.json'),
   (Join-Path $env:TEMP 'voxly-preview.log')
 )
 foreach ($file in $kept) { New-File $file "kept in $file" }

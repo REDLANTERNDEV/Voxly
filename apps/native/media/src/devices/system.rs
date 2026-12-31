@@ -9,28 +9,57 @@ use cpal::{
 use libwebrtc::native::audio_resampler::AudioResampler;
 use voxly_platform::microphone;
 
-use super::{Computer, End, Line, Unheard};
+use super::{Computer, Device, End, Line, Outlet, Unheard};
 use crate::audio::{MONO, RATE, STEREO};
 
 const WAIT: Option<Duration> = Some(Duration::from_secs(2));
 
 pub struct System;
 
-fn chosen(end: End) -> Option<cpal::Device> {
-    let host = cpal::default_host();
+/// The one with that ID, if it can be used now.
+fn find(end: End, id: &str) -> Option<cpal::Device> {
+    let device = cpal::default_host().device_by_id(&id.parse().ok()?)?;
+    has(&device, end).then_some(device)
+}
+
+fn has(device: &cpal::Device, end: End) -> bool {
     match end {
-        End::Microphone => host.default_input_device(),
-        End::Speakers => host.default_output_device(),
+        End::Microphone => device.supports_input(),
+        End::Speakers => device.supports_output(),
     }
 }
 
 impl Computer for System {
     fn chosen(&self, end: End) -> Option<String> {
-        Some(chosen(end)?.id().ok()?.to_string())
+        let host = cpal::default_host();
+        let device = match end {
+            End::Microphone => host.default_input_device(),
+            End::Speakers => host.default_output_device(),
+        };
+        Some(device?.id().ok()?.to_string())
     }
 
-    fn open(&self, line: Line) -> Result<Box<dyn Any>, Unheard> {
-        let device = chosen(line.end).ok_or(Unheard::Missing)?;
+    fn is_there(&self, end: End, id: &str) -> bool {
+        find(end, id).is_some()
+    }
+
+    fn all(&self, end: End) -> Vec<Device> {
+        let devices = cpal::default_host().devices();
+        let devices = devices.inspect_err(|error| log::warn!("no list of devices: {error}"));
+        let devices = devices.into_iter().flatten();
+        devices
+            .filter(|device| has(device, end))
+            .filter_map(|device| {
+                Some(Device {
+                    id: device.id().ok()?.to_string(),
+                    name: device.description().ok()?.name().to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    fn open(&self, line: Line, id: &str) -> Result<Box<dyn Any>, Unheard> {
+        let device = find(line.end, id).ok_or(Unheard::Missing)?;
         // Windows may also open it and give silence.
         if line.end == End::Microphone && microphone::is_refused() {
             return Err(Unheard::Refused);
@@ -78,15 +107,12 @@ fn open_output(device: &cpal::Device, line: Line) -> Result<cpal::Stream, cpal::
     let mut resampler = AudioResampler::default();
     let mut ready = VecDeque::<i16>::new();
     let mut block = [0_i16; STEREO];
+    let mut outlet = Outlet::default();
     let failed = failed(line.clone());
     let play = move |out: &mut [f32], _: &_| {
-        if !line.is_current() {
-            out.fill(0.0);
-            return;
-        }
         for frame in out.chunks_mut(channels) {
             if ready.is_empty() {
-                line.shared.play_block(&mut block);
+                outlet.play(&line, &mut block);
                 let block = resampler.remix_and_resample(&block, MONO as u32, 2, RATE, 2, rate);
                 ready.extend(block);
             }
@@ -129,9 +155,7 @@ fn open_input(device: &cpal::Device, line: Line) -> Result<cpal::Stream, cpal::E
             let resampled = resampler.remix_and_resample(&held, chunk as u32, 1, rate, 1, RATE);
             let count = resampled.len().min(MONO);
             block[..count].copy_from_slice(&resampled[..count]);
-            if line.is_current() {
-                line.shared.record_block(&mut block);
-            }
+            line.record(&mut block);
             held.clear();
         }
     };

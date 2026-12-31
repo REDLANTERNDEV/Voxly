@@ -25,7 +25,7 @@ const size = { width: 1180, height: 860 };
 
 const Icons = await web("components/ui/Icons.js");
 const { translate } = await web("lib/i18n.js");
-const { ControlButton, StatusPill } = await web("components/ui/Primitives.js");
+const { ControlButton, StatusPill, VolumeControl } = await web("components/ui/Primitives.js");
 const { AudioLevelControl } = await web("components/AudioControls.js");
 const { Avatar, avatarTint } = await web("components/ui/Avatar.js");
 const { RoleLabels } = await web("components/ui/RoleLabels.js");
@@ -409,6 +409,9 @@ function opened(t) {
     "div",
     { className: "context-menu sidebar-context-menu", "data-beside": "#menu" },
     item(t("profileCard.open"), h(Icons.ProfileIcon)),
+    separator,
+    h(VolumeControl, { label: t("voice.memberVolume", who), value: 130, onChange: nothing }),
+    separator,
     item(t("member.changeNickname"), h(Icons.EditIcon)),
     separator,
     h(

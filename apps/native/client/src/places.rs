@@ -10,9 +10,14 @@ use std::{
 
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
-use voxly_platform::files;
 
-use crate::address::Address;
+use crate::{
+    address::Address,
+    drawer::{self, Drawer, object},
+};
+
+/// The part of the file that holds them.
+const NAME: &str = "places";
 
 #[derive(Clone, Default, PartialEq)]
 struct Kept {
@@ -94,10 +99,10 @@ impl Places {
             return Self::default();
         };
         let file = File::new(path, address, account);
-        let mut saved = read(&file.path);
-        let servers = file.mine(&mut saved).iter();
+        let saved = file.drawer.read();
         Self {
-            servers: servers
+            servers: saved
+                .iter()
                 .map(|(id, kept)| (id.clone(), Kept::read(kept)))
                 .collect(),
             file: Some(Arc::new(file)),
@@ -132,27 +137,7 @@ impl Places {
 
     /// Removes what is saved for an address, or for one Account there.
     pub fn forget(path: &Path, address: &Address, account: Option<&str>) {
-        let _turn = TURN.lock();
-        let mut all = read(path);
-        let places = all.get_mut("places").and_then(Value::as_object_mut);
-        let Some(places) = places else {
-            return;
-        };
-        let origin = address.origin();
-        let Some(accounts) = places.get_mut(&origin) else {
-            return;
-        };
-        let is_empty = match (account, accounts.as_object_mut()) {
-            (Some(account), Some(accounts)) => {
-                accounts.remove(account);
-                accounts.is_empty()
-            }
-            _ => true,
-        };
-        if is_empty {
-            places.remove(&origin);
-        }
-        replace(path, &all);
+        drawer::forget(path, NAME, address, account);
     }
 
     pub fn last(&self, server: &str) -> Option<&str> {
@@ -224,72 +209,34 @@ impl Places {
     }
 }
 
-/// One at a time in this program, whichever Account it is for.
-static TURN: Mutex<()> = Mutex::new(());
-
 struct File {
-    path: PathBuf,
-    origin: String,
-    account: String,
+    drawer: Drawer,
     /// Not written yet, by Server and in order.
     changed: Mutex<Vec<(String, Change)>>,
-}
-
-fn read(path: &Path) -> Value {
-    let text = std::fs::read(path).ok();
-    text.and_then(|text| serde_json::from_slice(&text).ok())
-        .unwrap_or_default()
-}
-
-fn replace(path: &Path, all: &Value) {
-    if let Err(error) = files::replace(path, all.to_string().as_bytes()) {
-        log::warn!("the last channels could not be saved: {:?}", error.kind());
-    }
 }
 
 impl File {
     fn new(path: PathBuf, address: &Address, account: &str) -> Self {
         Self {
-            path,
-            origin: address.origin(),
-            account: account.into(),
+            drawer: Drawer::new(path, NAME, address, account),
             changed: Mutex::default(),
         }
     }
 
-    /// The part of the file for this Account.
-    fn mine<'a>(&self, all: &'a mut Value) -> &'a mut Map<String, Value> {
-        let mut at = object(all);
-        for name in ["places", &self.origin, &self.account] {
-            at = object(at.entry(name).or_insert(Value::Null));
-        }
-        at
-    }
-
     fn write(&self) {
-        let _turn = TURN.lock();
-        let changed = std::mem::take(&mut *self.changed.lock());
-        if changed.is_empty() {
-            return;
-        }
-        let mut all = read(&self.path);
-        let mine = self.mine(&mut all);
-        for (server, change) in changed {
-            let entry = object(mine.entry(server.clone()).or_insert(Value::Null));
-            change.write(entry);
-            if entry.is_empty() {
-                mine.remove(&server);
+        self.drawer.change(|mine| {
+            let changed = std::mem::take(&mut *self.changed.lock());
+            let is_new = !changed.is_empty();
+            for (server, change) in changed {
+                let entry = object(mine.entry(server.clone()).or_insert(Value::Null));
+                change.write(entry);
+                if entry.is_empty() {
+                    mine.remove(&server);
+                }
             }
-        }
-        replace(&self.path, &all);
+            is_new
+        });
     }
-}
-
-fn object(value: &mut Value) -> &mut Map<String, Value> {
-    if !value.is_object() {
-        *value = Value::Object(Map::new());
-    }
-    value.as_object_mut().expect("it was just made one")
 }
 
 #[cfg(test)]

@@ -1,11 +1,16 @@
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, describe, it } from "node:test";
+import {
+  HOP,
+  SAMPLE_RATE,
+  loadSuppressor,
+  noise,
+  run,
+  speech,
+  type ProcessorConstructor
+} from "./suppressorSignals.js";
 
-const HOP = 128;
-const SAMPLE_RATE = 48_000;
 /**
  * Overlap-add reconstructs a frame only once every hop of it has arrived, so
  * the output trails the input by frame minus hop. Measured at 384 samples
@@ -14,76 +19,16 @@ const SAMPLE_RATE = 48_000;
  */
 const LATENCY = 384;
 
-interface Processor {
-  port: { onmessage: ((event: { data: unknown }) => void) | null };
-  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
-}
+let ProcessorClass: ProcessorConstructor;
 
-let ProcessorClass: new (options?: { processorOptions?: { enabled?: boolean } }) => Processor;
-
-/**
- * The worklet runs in its own realm and is loaded by URL, so it cannot import
- * from the bundle. Stubbing the realm's globals lets the DSP be exercised for
- * real here rather than only asserted structurally.
- */
 before(async () => {
-  const scope = globalThis as unknown as Record<string, unknown>;
-  scope.sampleRate = SAMPLE_RATE;
-  scope.AudioWorkletProcessor = class {
-    port = { onmessage: null, postMessage() {} };
-  };
-  let captured: unknown = null;
-  scope.registerProcessor = (_name: string, processor: unknown) => {
-    captured = processor;
-  };
-  await import(pathToFileURL(resolve("src/worklets/noise-suppressor.worklet.js")).href);
-  ProcessorClass = captured as new () => Processor;
+  ProcessorClass = await loadSuppressor();
 });
-
-function run(processor: Processor, signal: Float32Array) {
-  const output = new Float32Array(signal.length);
-  for (let offset = 0; offset + HOP <= signal.length; offset += HOP) {
-    const input = [[signal.subarray(offset, offset + HOP)]];
-    const sink = [[new Float32Array(HOP)]];
-    processor.process(input, sink);
-    output.set(sink[0][0], offset);
-  }
-  return output;
-}
 
 function rms(samples: Float32Array, from = 0) {
   let sum = 0;
   for (let index = from; index < samples.length; index += 1) sum += samples[index] * samples[index];
   return Math.sqrt(sum / (samples.length - from));
-}
-
-function noise(length: number, amplitude: number, seed = 1) {
-  const samples = new Float32Array(length);
-  let state = seed;
-  for (let index = 0; index < length; index += 1) {
-    state = (state * 1103515245 + 12345) & 0x7fffffff;
-    samples[index] = ((state / 0x7fffffff) * 2 - 1) * amplitude;
-  }
-  return samples;
-}
-
-/**
- * Stands in for a voice: a tone complex under a 3 Hz syllable envelope with real
- * gaps. The modulation matters — an unmodulated tone is, to any spectral method,
- * indistinguishable from a steady hum, and every denoiser removes it.
- */
-function speech(length: number, amplitude: number) {
-  const samples = new Float32Array(length);
-  for (let index = 0; index < length; index += 1) {
-    const seconds = index / SAMPLE_RATE;
-    const envelope = Math.max(0, Math.sin(2 * Math.PI * 3 * seconds));
-    const carrier =
-      Math.sin((2 * Math.PI * 220 * index) / SAMPLE_RATE) +
-      0.6 * Math.sin((2 * Math.PI * 440 * index) / SAMPLE_RATE) +
-      0.3 * Math.sin((2 * Math.PI * 880 * index) / SAMPLE_RATE);
-    samples[index] = carrier * envelope * amplitude;
-  }
-  return samples;
 }
 
 /**

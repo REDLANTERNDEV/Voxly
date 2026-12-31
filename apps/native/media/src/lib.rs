@@ -4,10 +4,15 @@
 
 pub mod audio;
 pub mod connection;
+mod cue;
 pub mod devices;
+mod microphone;
+mod mixer;
 pub mod recovery;
+pub mod speaking;
 pub mod stalls;
 pub mod stats;
+pub mod suppressor;
 pub mod video;
 
 /// The one place that pins it.

@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, App, Bounds, ElementId, FontWeight, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role, SharedString, Window,
-    canvas, div, prelude::*, px,
+    AccessibleAction, App, Bounds, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role, SharedString,
+    Stateful, Window, canvas, div, prelude::*, px,
 };
 
 use super::{Control, Focus, dimmed};
@@ -11,7 +11,7 @@ use crate::{look::Look, settings::fonts};
 
 const KNOB: f32 = 16.;
 
-type Change = Rc<dyn Fn(u32, &mut Window, &mut App)>;
+pub(super) type Change = Rc<dyn Fn(u32, &mut Window, &mut App)>;
 
 /// A level with its name and value above it, in percent.
 #[derive(IntoElement)]
@@ -52,7 +52,7 @@ impl Slider {
 }
 
 /// Where a key takes the value, as in a browser: one step, a tenth, or to an end.
-fn stepped(key: &str, value: u32, most: u32) -> Option<u32> {
+pub(super) fn stepped(key: &str, value: u32, most: u32) -> Option<u32> {
     let page = (most / 10).max(1);
     Some(match key {
         "left" | "down" => value.saturating_sub(1),
@@ -71,59 +71,140 @@ fn pointed(x: Pixels, track: Bounds<Pixels>, most: u32) -> u32 {
     (along.clamp(0., 1.) * most as f32).round() as u32
 }
 
+/// The track with its knob, as wide as there is room. It follows the pointer.
+pub(super) fn track(
+    look: &'static Look,
+    id: &ElementId,
+    (value, most): (u32, u32),
+    change: Option<Change>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let disabled = change.is_none();
+    let part = value as f32 / most.max(1) as f32;
+    let [line, empty, full] = dimmed(
+        look,
+        disabled,
+        [look.border_strong, look.control_fill, look.slider],
+    );
+    let track = div()
+        .absolute()
+        .top(px(4.))
+        .left(px(2.))
+        .right(px(2.))
+        .h(px(8.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(line)
+        .bg(empty);
+    // Up to the middle of the knob, which covers its end.
+    let filled = div()
+        .absolute()
+        .top(px(4.))
+        .left(px(2.))
+        .right(px(KNOB / 2.))
+        .h(px(8.))
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(part))
+                .rounded(px(4.))
+                .bg(full),
+        );
+    // The knob moves over the track less its own width.
+    let knob = div()
+        .absolute()
+        .left_0()
+        .right(px(KNOB))
+        .top_0()
+        .h(px(KNOB))
+        .child(
+            div()
+                .absolute()
+                .left(gpui::relative(part))
+                .size(px(KNOB))
+                .rounded_full()
+                .bg(full),
+        );
+    let id = ElementId::from((id.clone(), "dragging"));
+    let dragging = window.use_keyed_state(id, cx, |_, _| false);
+    div()
+        .relative()
+        .w_full()
+        .h(px(KNOB))
+        .children([track, filled, knob])
+        .children(change.map(|change| drag(dragging, value, most, change)))
+}
+
+/// What a screen reader reads and changes.
+pub(super) fn spoken(
+    control: Stateful<Div>,
+    (value, most): (u32, u32),
+    change: Option<Change>,
+) -> Stateful<Div> {
+    let control = control
+        .aria_numeric_value(value.into())
+        .aria_min_numeric_value(0.)
+        .aria_max_numeric_value(most.into())
+        .aria_numeric_value_step(1.)
+        .aria_orientation(Orientation::Horizontal)
+        .aria_value(format!("{value}%"));
+    let Some(change) = change else {
+        return control;
+    };
+    let to = |change: &Change, next: u32| {
+        let change = change.clone();
+        move |window: &mut Window, cx: &mut App| {
+            if next != value {
+                change(next, window, cx);
+            }
+        }
+    };
+    let (more, less) = (
+        to(&change, (value + 1).min(most)),
+        to(&change, value.saturating_sub(1)),
+    );
+    control
+        .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
+            more(window, cx)
+        })
+        .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
+            less(window, cx)
+        })
+        .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+            if let Some(gpui::accesskit::ActionData::NumericValue(next)) = data {
+                change(next.clamp(0., most.into()).round() as u32, window, cx);
+            }
+        })
+}
+
+/// The name, and the value at the other end.
+fn heading(look: &Look, label: SharedString, value: u32, cx: &App) -> Div {
+    div()
+        .flex()
+        .justify_between()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(12.))
+        .line_height(px(18.))
+        .text_color(look.slider_label)
+        .child(div().min_w_0().truncate().child(label))
+        .child(
+            div()
+                .flex_none()
+                .font_family(fonts(cx).code.clone())
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(11.))
+                .text_color(look.slider_value)
+                .child(format!("{value}%")),
+        )
+}
+
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (look, value, most, disabled) = (self.look, self.value, self.most, self.disabled);
-        let dragging = window.use_keyed_state(
-            ElementId::from((self.id.clone(), "dragging")),
-            cx,
-            |_, _| false,
-        );
-        let part = value as f32 / most.max(1) as f32;
-        let [line, empty, full] = dimmed(
-            look,
-            disabled,
-            [look.border_strong, look.control_fill, look.slider],
-        );
-        let track = div()
-            .absolute()
-            .top(px(4.))
-            .left(px(2.))
-            .right(px(2.))
-            .h(px(8.))
-            .rounded(px(4.))
-            .border_1()
-            .border_color(line)
-            .bg(empty);
-        // Up to the middle of the knob, which covers its end.
-        let filled = div()
-            .absolute()
-            .top(px(4.))
-            .left(px(2.))
-            .right(px(KNOB / 2.))
-            .h(px(8.))
-            .child(
-                div()
-                    .h_full()
-                    .w(gpui::relative(part))
-                    .rounded(px(4.))
-                    .bg(full),
-            );
-        // The knob moves over the track less its own width.
-        let knob = div()
-            .absolute()
-            .left_0()
-            .right(px(KNOB))
-            .top_0()
-            .h(px(KNOB))
-            .child(
-                div()
-                    .absolute()
-                    .left(gpui::relative(part))
-                    .size(px(KNOB))
-                    .rounded_full()
-                    .bg(full),
-            );
+        let (look, value, most) = (self.look, self.value, self.most);
+        let change = (!self.disabled).then_some(self.change);
+        let track = track(look, &self.id, (value, most), change.clone(), window, cx);
         let control = Control {
             look,
             id: self.id,
@@ -131,89 +212,30 @@ impl RenderOnce for Slider {
             name: self.label.clone(),
             radius: 0.,
             border: 0.,
-            disabled,
+            disabled: self.disabled,
             focus: Focus::Outline,
             handle: None,
-        }
-        .build(window, cx)
-        .aria_numeric_value(value.into())
-        .aria_min_numeric_value(0.)
-        .aria_max_numeric_value(most.into())
-        .aria_numeric_value_step(1.)
-        .aria_orientation(Orientation::Horizontal)
-        .aria_value(format!("{value}%"))
-        .w_full()
-        .h(px(KNOB))
-        .children([track, filled, knob]);
-        let control = if disabled {
-            control
-        } else {
-            let change = self.change;
-            let to = |change: &Change, next: u32| {
-                let change = change.clone();
-                move |window: &mut Window, cx: &mut App| {
+        };
+        let control = control.build(window, cx).w_full().h(px(KNOB)).child(track);
+        let control = spoken(control, (value, most), change.clone());
+        let control = control.when_some(change, |control, change| {
+            control.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                if let Some(next) = stepped(&event.keystroke.key, value, most) {
+                    cx.stop_propagation();
                     if next != value {
                         change(next, window, cx);
                     }
                 }
-            };
-            let (more, less) = (
-                to(&change, (value + 1).min(most)),
-                to(&change, value.saturating_sub(1)),
-            );
-            control
-                .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
-                    more(window, cx)
-                })
-                .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
-                    less(window, cx)
-                })
-                .on_a11y_action(AccessibleAction::SetValue, {
-                    let change = change.clone();
-                    move |data, window, cx| {
-                        if let Some(gpui::accesskit::ActionData::NumericValue(next)) = data {
-                            change(next.clamp(0., most.into()).round() as u32, window, cx);
-                        }
-                    }
-                })
-                .on_key_down({
-                    let change = change.clone();
-                    move |event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.modifiers.modified() {
-                            return;
-                        }
-                        if let Some(next) = stepped(&event.keystroke.key, value, most) {
-                            cx.stop_propagation();
-                            if next != value {
-                                change(next, window, cx);
-                            }
-                        }
-                    }
-                })
-                .child(drag(dragging, value, most, change))
-        };
+            })
+        });
         div()
             .flex()
             .flex_col()
             .gap(px(7.))
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(look.slider_label)
-                    .child(self.label)
-                    .child(
-                        div()
-                            .font_family(fonts(cx).code.clone())
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(11.))
-                            .text_color(look.slider_value)
-                            .child(format!("{value}%")),
-                    ),
-            )
+            .child(heading(look, self.label, value, cx))
             .child(div().py(px(2.)).child(control))
     }
 }

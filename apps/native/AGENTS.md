@@ -13,7 +13,7 @@ it gets fixes only, and nothing here may change it.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
 | `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                                             | all the others                  |
 | `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                                            | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, playback, sent pictures, call numbers                                                                                                          | `platform`, `contract`          |
+| `media`    | The libwebrtc mesh, microphone, noise suppressor, speaking, mixer, cues, sent pictures, call numbers                                                                           | `platform`, `contract`          |
 | `platform` | Capture, input and locking, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, microphone permission, title bar, Preview's own names | none of ours                    |
 | `contract` | Wire types and the peer rules of `packages/shared`                                                                                                                             | none of ours                    |
 
@@ -38,8 +38,8 @@ it gets fixes only, and nothing here may change it.
 
 The web client is the source of what Preview looks like and says.
 `apps/web/scripts/native-export` writes `app/src/web`: the words in both languages, the
-colours of both themes and of a call, the Role palette, the icons and the sounds. Never edit
-that folder.
+colours of both themes and of a call, the Role palette, the icons and the sounds. It also writes
+`media/tests/web/heard.json`, which "Sound" explains. Never edit either.
 
 - After changing any of these on the web, run `npm run export:native -w @voxly/web` and commit
   what it writes. `npm run test -w @voxly/web` fails while it is out of date, and says so.
@@ -89,6 +89,8 @@ that folder.
 - A menu asks for its rows at every frame. Give each row the ID of what it is about, never its
   position, or an update moves the choice. A row the member may not use is `locked` with the
   reason, and one with nothing to act on is `disabled`.
+- `Row::level` is a level inside a menu: left and right move it, up and down go on to another row.
+  `Menu::open_choices` lists the choices of a control below it.
 - Names and titles of what stays open are `Said`, read at every frame, so that they follow a
   change of language.
 - What can be higher than the window scrolls with `parts/scrolled`, so that the keyboard reaches
@@ -182,6 +184,10 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   or the connection is lost. It is written change by change, because another
   copy may have written the rest. A value this version does not know is kept
   when it saves. Write such files with `files::replace`.
+- `sound.json` holds how things sound by Installation and Account, and is in the local
+  application data, because it names devices of one computer. It holds no secret. It goes with
+  the address and stays after signing out, as on the web. Both files go through
+  `client/src/drawer.rs`.
 - Only one copy runs. `instance::take_place` comes before the log, the links and
   the window. A later copy hands over its link, or asks the first to show itself,
   and ends. The place belongs to whoever holds the lock on `instance.lock`, which
@@ -229,10 +235,10 @@ calls and ADR-0044 the hidden window.
 - Closing hides, or quits when the member chose that. It also quits when no icon
   is there to bring the window back.
 - Every way to quit goes through `Voxly::may_quit`, which asks once. What would be
-  lost goes into `what_would_end`; a microphone test belongs there once there is
-  one. Nothing is let go of before the member has agreed. Windows itself ending
+  lost goes into `what_would_end`, a microphone test as well, since ADR-0022 counts
+  it. Nothing is let go of before the member has agreed. Windows itself ending
   the session asks nothing.
-- `Voxly::end` settles the call, the links and the icon. It may run twice.
+- `Voxly::end` settles the call, what is saved, the links and the icon. It may run twice.
 - GPUI draws no window that cannot be seen. Do no work for one either: pictures
   are not converted while it is hidden. Calls, lists and messages go on.
 - Windows calls back into the window from `ShowWindow` and `SetWindowPos`. Call
@@ -378,9 +384,9 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
   headset, `outage.rs` for the time after a lost connection, `held.rs` for signals that wait,
   `relays.rs` for credentials, and `media/src/recovery.rs` and `stalls.rs` for one connection.
   Change a rule there, not where it is used.
-- Only `Voice::use_microphone` turns the microphone and deafen, and it asks `Controls` alone.
-  The microphone is silent until the server let the member in, and nothing but a press, a join
-  or a move opens it. Undeafening waits for the server's yes, and while the member is away
+- Only `Voice::use_microphone` turns the microphone and deafen, and it asks `Controls`, and whether
+  the member tests their microphone: then nobody hears them. The microphone is silent until the
+  server let the member in, and nothing but a press, a join, a move or such a test opens it. Undeafening waits for the server's yes, and while the member is away
   nobody undeafens or goes live, since an owner may have muted them meanwhile. A deafen without
   an answer stays, and only a refusal of the deafen itself undoes it. `client/tests/voice.rs`
   writes down every instant at which the member could be heard: extend it with any new way to
@@ -411,6 +417,41 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
   program and read no program's memory. A share never carries Voxly's own sound.
 - Each viewer of a share has a separate software encoder. Measure processor use
   with several viewers after changing anything on that path.
+
+## Sound
+
+`media` makes and measures sound, `client/src/sound.rs` keeps the settings, `client/src/cues.rs`
+says which cue is heard, and `app/src/app/sound.rs` has the dialog. The web's rules are in
+`apps/web/src/lib/AGENTS.md`. Those about autoplay, blocked playback and two ways to the speakers
+are about browsers and have no part here: a level is a plain factor in the mixer.
+
+- **Nothing in a call is made anew for a setting.** A level, a device and the suppressor change in
+  the sound that runs. A level glides, the suppressor fades, and a new device starts beside the old
+  one. Tests look at every sample around such a change; extend them with a new one.
+- The microphone's way: libwebrtc's own processing, the high-pass, the measure of speaking, the
+  suppressor, the input level, the mute. The suppressor is the web's worklet, number for number.
+  The web's `noiseGate.ts` is for browsers without a worklet, so it is not here.
+- `media/tests/heard.rs` compares the suppressor and speaking with what the web's own code gave for
+  the same signals. That is `heard.json`, which the export writes and a web test holds up to
+  date. A failure on either side means that the two differ: change both. Only what follows another
+  device is Preview's own: `Suppressor::learn_anew` keeps a voice from passing for noise there.
+- Speaking is measured with the input level and before the suppressor, as on the web, and told to
+  the server only when it changes. At 0% nobody ever speaks.
+- The mixer adds up everybody in more than 16 bits and turns the whole down before it would clip.
+  The general level does not change the cues, which have their own.
+- A picked microphone that is missing stays picked, is waited for, and no other takes its place:
+  nobody should be heard through one they did not choose. Without the picked speakers the
+  computer's own are used until those are back. One that does not open leaves the one before in use.
+- **A test of the microphone** deafens the member first and waits for the server's yes, so nobody
+  hears them and they hear only themselves. Meanwhile it alone decides, and Mute and Deafen do
+  nothing. Afterwards only its own deafen is taken back, and not while an owner deafens or the
+  server is away. It goes along to another channel, because only the end of the test takes it back.
+  The dialog that started it ends it.
+- A cue is looked up in `Cues`, which has one test for each of the web's rules. The way back into a
+  call makes none, and neither does a loss too short for the window to show. Message cues and alerts
+  have their rule there too: `Reading`, `message_is_heard` and `Alerts`.
+- Tests use `Devices::Pretend`, which records what would be played, by device. Play nothing
+  through the real speakers.
 
 ## Privacy
 
@@ -496,8 +537,8 @@ node apps/native/lab/call.mjs
   `apps/native/target/release/headless`, connections can go out through the
   router instead of staying on the Mac, and a share arrives too slowly to pass.
   Allow the program in the firewall settings; do not lower what the test asks.
-- If its browsers hear nobody, not even each other, the sound output of this computer may be stuck.
-  Point `CHROMIUM` at a script that starts Chromium with `--disable-audio-output`.
+- Its browsers start with `--disable-audio-output`, so nothing depends on this computer's speakers.
+  They still measure what arrives from each member, and one who is not heard still fails it.
 - The top of `lab/call.mjs` explains how to drive the real window instead.
 
 After changing something in `release`, run its tests from the repository root. The installer itself

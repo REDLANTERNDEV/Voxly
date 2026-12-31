@@ -366,6 +366,13 @@ impl Render for AccountCard {
             say(words::SHELL_EDIT_PROFILE, cx),
             self.instead(Voxly::open_nicknames),
         );
+        let sound = CardRow::new(
+            look,
+            "sound",
+            icon(icons::HEADSET),
+            say(words::SETTINGS_AUDIO, cx),
+            self.instead(Voxly::open_sound),
+        );
         let in_browser = |id: &'static str, glyph, word: Word, path: String| {
             let open = self.instead(move |voxly, _, cx| voxly.open_in_browser(&path, cx));
             CardRow::new(look, id, icon(glyph), say(word, cx), open)
@@ -403,7 +410,14 @@ impl Render for AccountCard {
             let icon = icon(icons::REFRESH);
             CardRow::new(look, "update", icon, say(notice.0, cx), show).disabled(installing)
         });
-        let rows = [Some(status), Some(edit), Some(settings), owner, update];
+        let rows = [
+            Some(status),
+            Some(edit),
+            Some(sound),
+            Some(settings),
+            owner,
+            update,
+        ];
         card.child(head)
             .child(who)
             .child(section(look, rows.into_iter().flatten()))

@@ -39,6 +39,8 @@ pub enum RealtimeEvent {
     /// To what was asked with that ticket, in its place among the messages. After a loss
     /// nothing is answered anymore.
     Answered(u64, Value),
+    /// Whether the server has been out of reach for so long that the member is told.
+    Interrupted(bool),
 }
 
 struct Outgoing {

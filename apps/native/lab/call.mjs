@@ -254,7 +254,9 @@ async function members() {
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
       "--auto-select-desktop-capture-source=Entire screen",
-      "--autoplay-policy=no-user-gesture-required"
+      "--autoplay-policy=no-user-gesture-required",
+      // What it plays is measured in the page. This computer's own output may be asleep.
+      "--disable-audio-output"
     ]
   });
   const member = async () => {

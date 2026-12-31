@@ -173,7 +173,9 @@ pub(crate) fn watch(
                     match &message {
                         RealtimeEvent::Connected => health.connected(Instant::now()),
                         RealtimeEvent::Disconnected { .. } => health.disconnected(Instant::now()),
-                        RealtimeEvent::Message(..) | RealtimeEvent::Answered(..) => {}
+                        RealtimeEvent::Message(..)
+                        | RealtimeEvent::Answered(..)
+                        | RealtimeEvent::Interrupted(_) => {}
                     }
                     if onwards.send(message).is_err() {
                         return;
@@ -195,6 +197,10 @@ pub(crate) fn watch(
                 () = onwards.closed() => return,
             }
             if health.connection != told {
+                let blocked = health.connection.blocked;
+                if blocked != told.blocked {
+                    let _ = onwards.send(RealtimeEvent::Interrupted(blocked));
+                }
                 told = health.connection;
                 let _ = events.send(ClientEvent::Connection(told));
             }

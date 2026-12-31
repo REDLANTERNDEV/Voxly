@@ -212,6 +212,9 @@ own! {
         "Sesin kapalı olsa veya yalnızca dinlesen de bir ses kanalındasın.";
     QUIT_JOINING: "You are joining a voice channel.", "Bir ses kanalına katılıyorsun.";
     QUIT_SHARING: "You are sharing your screen.", "Ekranını paylaşıyorsun.";
+    QUIT_TESTING: "You are listening to your own microphone.", "Kendi mikrofonunu dinliyorsun.";
+    NOISE_SUPPRESSION_HINT: "Optional extra filtering by Voxly, on top of what Windows already does. Turning it off keeps the filter of Windows on.",
+        "Windows’un zaten yaptığına ek, isteğe bağlı Voxly süzmesi. Kapatmak Windows’unkini açık bırakır.";
     QUIT_UNSAVED: "The nicknames you wrote are not saved.", "Yazdığın takma adlar kaydedilmedi.";
     QUIT_CONFIRM: "Quit", "Çık";
     BROWSER_UNSUPPORTED: "Signing in with your browser works only on Windows for now.",

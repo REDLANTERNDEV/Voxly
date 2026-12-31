@@ -1137,6 +1137,10 @@ of them, run `npm run export:native -w @voxly/web` and commit what it writes to
 `apps/native/app/src/web`. A test fails until then. Read "Look and Words" in
 `apps/native/AGENTS.md` before renaming a class the export names.
 
+It also takes the noise suppressor's worklet and the rule for speaking, as Rust of its own. The same
+command writes what the ones here give for a few signals, and Preview's tests compare. After
+changing either, change `apps/native/media/src/suppressor.rs` or `speaking.rs` too.
+
 ## Web Verification
 
 Use focused compiled tests while iterating when possible. Before handing off a

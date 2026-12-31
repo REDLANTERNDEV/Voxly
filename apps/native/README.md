@@ -8,7 +8,7 @@ Voxly under its own name until nothing is missing from it.
 
 So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
 channels with who is in voice and who else is a member, with their Status and Profile cards, and
-holds a call, in English and Turkish and in both themes. It has an icon beside the clock, runs
+holds a call with its sound settings and cues, in English and Turkish and in both themes. It has an icon beside the clock, runs
 once, opens `voxly:` links, and has an installer and signed updates. It has no chat. Errors
 of a share are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
@@ -123,6 +123,25 @@ Use three other members in browsers, on other computers if you can.
 25. **AFK.** On a Server with an AFK channel and 15 minutes, be in another channel and touch nothing:
     you are moved there once and muted. Input in any other program counts as being there.
 26. **Echo.** Two computers with speakers, in two rooms, both not muted: neither hears itself.
+27. **Choosing devices.** Your name → **Voice & audio** lists what Windows has, and follows what you
+    plug in. In a call, choose another microphone and another output: the others hear no gap or
+    click, and neither do you. Unplug a chosen microphone: it stays chosen, says that it is
+    unavailable, and nobody hears you through another one. Plug it in: you are heard again.
+28. **Levels.** Move the input and the general output between 0% and 200% while somebody speaks. At
+    0% input your ring never lights. Right-click somebody in the member list, set their volume, and
+    find the same one in the channel. With several people at 200%, nothing crackles.
+29. **Noise suppression.** With a fan or a keyboard beside you, turn it on and off in a call: the
+    others hear the noise go and your voice stay, without a gap.
+30. **Speaking.** Your ring in the browsers lights as you speak and goes out as you stop, also with a
+    quiet voice.
+31. **Listen to microphone**, in a call and outside one, with headphones: you hear yourself, the
+    others do not hear you, and Mute and Deafen cannot be pressed. Close the dialog: you are as
+    muted as before. Try it muted, deafened, and muted by an owner. Quit meanwhile: it asks first.
+32. **Cues.** Each comes from the chosen output: joining and leaving, others joining and leaving, mute,
+    deafen, a share, and a lost connection of some seconds. A return after a short loss makes no sound
+    of a join. Deafened, you hear only your own. The switches and the level work at once.
+33. **Kept.** Quit and start again: everything in **Voice & audio** and each member's volume is as it
+    was, also after signing out and in. Another account there has its own.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.
@@ -193,8 +212,7 @@ of `lab/hidden.mjs`. The screen was locked, so there is no figure for the same w
 - Moving a relayed call to new credentials has not been tried with a real relay.
 - The camera and Music buttons in the dock have their places and do nothing yet.
 - Screen quality is fixed at the `high` profile. It does not step down for a slow viewer.
-- The microphone and the speaker are the ones Windows uses by default. They cannot be chosen.
-- Voxly's own noise suppressor is not here, only WebRTC's.
+- The cue for a message has its switch, and is heard once messages can be read here.
 - Only Windows keeps a sign-in. Elsewhere the program says that it was not saved.
 - While s&box is shared, viewers see the mouse pointer and the player does not, whether the window
   or the whole screen is shared. Today's app does the same. Counter-Strike 2, on the same engine, is fine in both apps and both ways. The suspect is

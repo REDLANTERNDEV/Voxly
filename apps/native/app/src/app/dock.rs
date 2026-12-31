@@ -255,7 +255,8 @@ impl Voxly {
     fn toggles(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = look(cx);
         let voice = self.voice;
-        let is_live = self.workspace.is_live();
+        // A test of the microphone deafens, and takes that back itself.
+        let can_change = self.workspace.is_live() && !self.sound.is_testing();
         let enforced = |id: &'static str, word: Word, icon: Icon| {
             IconButton::new(look, id, say(word, cx), icon, |_, _, _| ())
                 .state(State::Enforced { pressed: true })
@@ -278,7 +279,7 @@ impl Voxly {
             });
             IconButton::new(look, "mute", say(word, cx), icon, press)
                 .state(state)
-                .disabled(!is_live)
+                .disabled(!can_change)
                 .large()
         };
         let headset = if voice.owner_deafened {
@@ -295,7 +296,7 @@ impl Voxly {
             });
             IconButton::new(look, "deafen", say(word, cx), icon, press)
                 .state(state)
-                .disabled(!is_live)
+                .disabled(!can_change)
                 .large()
         };
         div()

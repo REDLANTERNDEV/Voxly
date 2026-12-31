@@ -6,7 +6,8 @@
 
 use std::{
     any::Any,
-    fmt,
+    collections::HashMap,
+    fmt, mem,
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -15,12 +16,17 @@ use std::{
 use anyhow::Result;
 use parking_lot::Mutex;
 
-use crate::audio::{MONO, RATE, STEREO, Shared};
+use crate::{
+    audio::{MONO, RATE, STEREO, Shared},
+    microphone::JOIN,
+};
 
 mod system;
 
 /// How long a device that did not open is left alone, unless something changes before.
 const AGAIN: Duration = Duration::from_secs(10);
+/// How long speakers go on after others took over. What fades is already on its way to them.
+const FADE: Duration = Duration::from_millis(60);
 
 /// Where the sound of a call comes from and goes to.
 #[derive(Clone, Default)]
@@ -44,7 +50,7 @@ pub enum Unheard {
     Unavailable,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     /// Each request to open it is answered once, by this or the next.
     MicrophoneOpened,
@@ -55,17 +61,45 @@ pub enum Change {
     MicrophoneLost,
     /// Whether anything can be heard.
     Speakers(bool),
+    /// Whether the one that was picked opened. Said when it did not, and the one before is
+    /// still in use, and once it does after all.
+    Picked(End, bool),
+    /// Answers `Request::List`.
+    Listed(There),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum End {
+pub enum End {
     Microphone,
     Speakers,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// The same whenever it is plugged in.
+    pub id: String,
+    pub name: String,
+}
+
+/// The devices this computer has now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct There {
+    pub microphones: Vec<Device>,
+    pub speakers: Vec<Device>,
+}
+
+/// The devices the member picked in Voxly. Without one, it is the computer's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picked {
+    pub microphone: Option<String>,
+    pub speakers: Option<String>,
 }
 
 pub(crate) enum Request {
     Open,
     Close,
+    Pick(End, Option<String>),
+    List(bool),
     /// That stream is over, and says so itself.
     Ended(End, u64),
     Quit,
@@ -86,8 +120,43 @@ impl Line {
         self.shared.line(self.end) == self.number
     }
 
+    /// What the microphone heard. Of one that is no longer used, nothing goes out.
+    pub fn record(&self, block: &mut [i16; MONO]) {
+        self.shared.record_block(block, self.number);
+    }
+
     pub fn ended(&self) {
         let _ = self.requests.send(Request::Ended(self.end, self.number));
+    }
+}
+
+/// What speakers are to play, in blocks. They begin and end without a click.
+#[derive(Default)]
+pub(crate) struct Outlet {
+    /// From 0, which is silent, to 1.
+    open: f32,
+    last: [f32; 2],
+}
+
+impl Outlet {
+    pub fn play(&mut self, line: &Line, block: &mut [i16; STEREO]) {
+        let step = 1.0 / JOIN as f32;
+        if line.is_current() {
+            line.shared.play_block(block);
+            if self.open < 1.0 {
+                for pair in block.as_chunks_mut::<2>().0 {
+                    self.open = (self.open + step).min(1.0);
+                    *pair = pair.map(|sample| (f32::from(sample) * self.open) as i16);
+                }
+            }
+            self.last = [block[STEREO - 2], block[STEREO - 1]].map(f32::from);
+        } else {
+            // The next sound is for the others already, so the last sample fades.
+            for pair in block.as_chunks_mut::<2>().0 {
+                self.open = (self.open - step).max(0.0);
+                *pair = self.last.map(|sample| (sample * self.open) as i16);
+            }
+        }
     }
 }
 
@@ -95,7 +164,9 @@ impl Line {
 pub(crate) trait Computer: Send + 'static {
     /// The device the member chose for the computer. `None` when there is none.
     fn chosen(&self, end: End) -> Option<String>;
-    fn open(&self, line: Line) -> Result<Box<dyn Any>, Unheard>;
+    fn is_there(&self, end: End, id: &str) -> bool;
+    fn all(&self, end: End) -> Vec<Device>;
+    fn open(&self, line: Line, id: &str) -> Result<Box<dyn Any>, Unheard>;
     /// How often to look whether the choice changed.
     fn every(&self) -> Duration;
 }
@@ -103,9 +174,12 @@ pub(crate) trait Computer: Send + 'static {
 #[derive(Default)]
 struct Slot {
     wanted: bool,
+    picked: Option<String>,
     open: Option<(String, Box<dyn Any>)>,
     /// One that did not open, and when.
     tried: Option<(String, Instant)>,
+    /// The picked one was said not to have opened.
+    is_refused: bool,
 }
 
 struct Keeper<C> {
@@ -115,18 +189,21 @@ struct Keeper<C> {
     changed: Box<dyn Fn(Change) + Send>,
     microphone: Slot,
     speakers: Slot,
+    /// What was said last, while somebody wants to know.
+    listed: Option<There>,
     numbers: u64,
 }
 
 pub(crate) fn keep(
     devices: Devices,
+    picked: Picked,
     shared: Arc<Shared>,
     changed: impl Fn(Change) + Send + 'static,
 ) -> Result<Handle> {
     match devices {
-        Devices::Default => start(system::System, shared, changed),
-        Devices::Synthetic => start(Pretend::default(), shared, changed),
-        Devices::Pretend(pretend) => start(pretend, shared, changed),
+        Devices::Default => start(system::System, picked, shared, changed),
+        Devices::Synthetic => start(Pretend::default(), picked, shared, changed),
+        Devices::Pretend(pretend) => start(pretend, picked, shared, changed),
     }
 }
 
@@ -147,6 +224,7 @@ impl Drop for Handle {
 
 fn start<C: Computer>(
     computer: C,
+    picked: Picked,
     shared: Arc<Shared>,
     changed: impl Fn(Change) + Send + 'static,
 ) -> Result<Handle> {
@@ -161,14 +239,20 @@ fn start<C: Computer>(
                 shared,
                 requests: answers,
                 changed: Box::new(changed),
-                microphone: Slot::default(),
-                speakers: Slot {
-                    wanted: true,
+                microphone: Slot {
+                    picked: picked.microphone,
                     ..Slot::default()
                 },
+                speakers: Slot {
+                    wanted: true,
+                    picked: picked.speakers,
+                    ..Slot::default()
+                },
+                listed: None,
                 numbers: 0,
             };
-            if keeper.look(End::Speakers) != Some(Ok(())) {
+            keeper.look(End::Speakers);
+            if keeper.speakers.open.is_none() {
                 (keeper.changed)(Change::Speakers(false));
             }
             let every = keeper.computer.every();
@@ -213,11 +297,61 @@ impl<C: Computer> Keeper<C> {
                 });
             }
             Request::Close => {
-                self.microphone = Slot::default();
                 self.shared.end_line(End::Microphone);
+                self.microphone = Slot {
+                    picked: self.microphone.picked.take(),
+                    ..Slot::default()
+                };
+            }
+            Request::Pick(end, device) => self.pick(end, device),
+            Request::List(on) => {
+                self.listed = on.then(There::default);
+                if on {
+                    let there = self.there();
+                    self.listed = Some(there.clone());
+                    (self.changed)(Change::Listed(there));
+                }
             }
             Request::Ended(end, number) if self.shared.line(end) == number => self.lost(end),
             Request::Ended(..) | Request::Quit => {}
+        }
+    }
+
+    fn there(&self) -> There {
+        There {
+            microphones: self.computer.all(End::Microphone),
+            speakers: self.computer.all(End::Speakers),
+        }
+    }
+
+    /// The device to use now. Whoever picked a microphone is not heard through another one
+    /// while theirs is away. What they hear goes to the computer's own speakers meanwhile.
+    fn chosen(&mut self, end: End) -> Option<String> {
+        let picked = self.slot(end).picked.clone();
+        match picked {
+            Some(picked) if self.computer.is_there(end, &picked) => Some(picked),
+            Some(_) if end == End::Microphone => None,
+            _ => self.computer.chosen(end),
+        }
+    }
+
+    fn pick(&mut self, end: End, device: Option<String>) {
+        let slot = self.slot(end);
+        if slot.picked == device {
+            return;
+        }
+        slot.picked = device;
+        slot.tried = None;
+        slot.is_refused = false;
+        if !slot.wanted {
+            return;
+        }
+        let was_open = slot.open.is_some();
+        self.check(end);
+        let slot = self.slot(end);
+        if was_open && slot.open.is_some() && slot.tried.is_some() {
+            slot.is_refused = true;
+            (self.changed)(Change::Picked(end, false));
         }
     }
 
@@ -227,7 +361,8 @@ impl<C: Computer> Keeper<C> {
         let slot = self.slot(end);
         slot.open = None;
         slot.tried = None;
-        if self.look(end) != Some(Ok(())) {
+        self.look(end);
+        if self.slot(end).open.is_none() {
             (self.changed)(match end {
                 End::Speakers => Change::Speakers(false),
                 End::Microphone => Change::MicrophoneLost,
@@ -236,26 +371,38 @@ impl<C: Computer> Keeper<C> {
     }
 
     fn scan(&mut self) {
-        for end in [End::Microphone, End::Speakers] {
-            let was_open = self.slot(end).open.is_some();
-            if !self.slot(end).wanted {
-                continue;
+        self.check(End::Microphone);
+        self.check(End::Speakers);
+        if self.listed.is_some() {
+            let there = self.there();
+            if self.listed.as_ref() != Some(&there) {
+                self.listed = Some(there.clone());
+                (self.changed)(Change::Listed(there));
             }
-            if was_open && self.computer.chosen(end).is_none() {
-                self.lost(end);
-            } else if self.look(end) == Some(Ok(())) && !was_open {
-                (self.changed)(match end {
-                    End::Speakers => Change::Speakers(true),
-                    End::Microphone => Change::MicrophoneBack,
-                });
-            }
+        }
+    }
+
+    fn check(&mut self, end: End) {
+        if !self.slot(end).wanted {
+            return;
+        }
+        let was_open = self.slot(end).open.is_some();
+        if was_open && self.chosen(end).is_none() {
+            return self.lost(end);
+        }
+        self.look(end);
+        if !was_open && self.slot(end).open.is_some() {
+            (self.changed)(match end {
+                End::Speakers => Change::Speakers(true),
+                End::Microphone => Change::MicrophoneBack,
+            });
         }
     }
 
     /// Opens the device the member chose, if that is not the one in use. `None` when there
     /// was nothing to open.
     fn look(&mut self, end: End) -> Option<Result<(), Unheard>> {
-        let Some(chosen) = self.computer.chosen(end) else {
+        let Some(mut chosen) = self.chosen(end) else {
             self.slot(end).tried = None;
             return None;
         };
@@ -268,31 +415,53 @@ impl<C: Computer> Keeper<C> {
         if in_use == Some(&chosen) || is_resting {
             return None;
         }
+        let had_one = self.slot(end).open.is_some();
+        let mut opened = self.open(end, &chosen);
+        let mut tried = None;
+        if let Err(why) = &opened {
+            log::warn!("{end:?}: not opened: {why:?}");
+            tried = Some((chosen.clone(), Instant::now()));
+            // Better the computer's own speakers than none.
+            if end == End::Speakers
+                && !had_one
+                && let Some(other) = self.computer.chosen(end).filter(|it| *it != chosen)
+            {
+                opened = self.open(end, &other);
+                chosen = other;
+            }
+        }
+        let slot = self.slot(end);
+        slot.tried = tried;
+        Some(match opened {
+            Ok((number, stream)) => {
+                let is_picked = slot.picked.as_ref() == Some(&chosen);
+                let before = slot.open.replace((chosen, stream));
+                if is_picked && mem::take(&mut slot.is_refused) {
+                    (self.changed)(Change::Picked(end, true));
+                }
+                // The one before stays until the new one runs, and the speakers until they
+                // have faded out.
+                self.shared.begin_line(end, number);
+                if end == End::Speakers && before.is_some() {
+                    thread::sleep(FADE);
+                }
+                Ok(())
+            }
+            Err(why) => Err(why),
+        })
+    }
+
+    fn open(&mut self, end: End, id: &str) -> Result<(u64, Box<dyn Any>), Unheard> {
         self.numbers += 1;
+        let number = self.numbers;
         let line = Line {
             shared: self.shared.clone(),
             end,
-            number: self.numbers,
+            number,
             requests: self.requests.clone(),
         };
-        let number = line.number;
-        let opened = self.computer.open(line);
-        let shared = self.shared.clone();
-        let slot = self.slot(end);
-        Some(match opened {
-            Ok(stream) => {
-                // The one before stays until the new one runs.
-                shared.begin_line(end, number);
-                slot.tried = None;
-                slot.open = Some((chosen, stream));
-                Ok(())
-            }
-            Err(why) => {
-                log::warn!("{end:?}: not opened: {why:?}");
-                slot.tried = Some((chosen, Instant::now()));
-                Err(why)
-            }
-        })
+        let stream = self.computer.open(line, id)?;
+        Ok((number, stream))
     }
 }
 
@@ -303,6 +472,17 @@ pub enum Noted {
     MicrophoneClosed,
     /// Whether what the microphone hears goes out, from this instant on.
     Heard(bool),
+    /// Whether the member hears it themselves.
+    Listening(bool),
+    Cue(&'static str),
+}
+
+/// What went through a computer that pretends, one channel of it.
+#[derive(Clone, Debug, Default)]
+pub struct Recording {
+    pub sent: Vec<i16>,
+    /// By the name of the speakers.
+    pub played: HashMap<String, Vec<i16>>,
 }
 
 struct Pretended {
@@ -310,6 +490,9 @@ struct Pretended {
     microphones: Vec<String>,
     speakers: Vec<String>,
     refusal: Option<Unheard>,
+    /// One that is there and does not open.
+    broken: Option<String>,
+    recording: Option<Recording>,
     lines: Vec<(String, Line)>,
     noted: Vec<Noted>,
 }
@@ -324,6 +507,8 @@ impl Default for Pretend {
             microphones: vec!["microphone".into()],
             speakers: vec!["speakers".into()],
             refusal: None,
+            broken: None,
+            recording: None,
             lines: Vec::new(),
             noted: Vec::new(),
         })))
@@ -353,6 +538,20 @@ impl Pretend {
     /// From now on no microphone opens, for that reason.
     pub fn refuse(&self, why: Option<Unheard>) {
         self.0.lock().refusal = why;
+    }
+
+    /// From now on that one does not open.
+    pub fn break_device(&self, name: Option<&str>) {
+        self.0.lock().broken = name.map(Into::into);
+    }
+
+    /// From now on everything is written down.
+    pub fn record(&self) {
+        self.0.lock().recording = Some(Recording::default());
+    }
+
+    pub fn recorded(&self) -> Recording {
+        self.0.lock().recording.clone().unwrap_or_default()
     }
 
     pub fn noted(&self) -> Vec<Noted> {
@@ -405,21 +604,39 @@ impl Computer for Pretend {
         self.0.lock().there(end).first().cloned()
     }
 
-    fn open(&self, line: Line) -> Result<Box<dyn Any>, Unheard> {
+    fn is_there(&self, end: End, id: &str) -> bool {
+        self.0.lock().there(end).iter().any(|name| name == id)
+    }
+
+    fn all(&self, end: End) -> Vec<Device> {
+        let pretended = self.0.lock();
+        let device = |name: &String| Device {
+            id: name.clone(),
+            name: format!("The {name}"),
+        };
+        pretended.there(end).iter().map(device).collect()
+    }
+
+    fn open(&self, line: Line, id: &str) -> Result<Box<dyn Any>, Unheard> {
         let end = line.end;
         let mut pretended = self.0.lock();
-        let name = pretended.there(end).first().cloned();
-        let name = name.ok_or(Unheard::Missing)?;
+        if !pretended.there(end).iter().any(|name| name == id) {
+            return Err(Unheard::Missing);
+        }
         if let Some(why) = pretended.refusal.filter(|_| end == End::Microphone) {
             return Err(why);
         }
+        if pretended.broken.as_deref() == Some(id) {
+            return Err(Unheard::Unavailable);
+        }
         let (alive, ended) = mpsc::channel();
-        pretended.lines.push((name, line.clone()));
+        pretended.lines.push((id.into(), line.clone()));
         if end == End::Microphone {
             pretended.noted.push(Noted::MicrophoneOpened);
         }
         drop(pretended);
-        thread::spawn(move || pretend_stream(&line, &ended));
+        let (computer, name) = (self.clone(), id.to_owned());
+        thread::spawn(move || pretend_stream(&line, &ended, &computer, name));
         Ok(Box::new(PretendStream {
             _alive: alive,
             computer: self.clone(),
@@ -434,26 +651,37 @@ impl Computer for Pretend {
 
 /// A 300 Hz tone that comes and goes twice a second, past the processor and straight to the
 /// call. Or a clock that plays to nobody.
-fn pretend_stream(line: &Line, ended: &mpsc::Receiver<()>) {
+fn pretend_stream(line: &Line, ended: &mpsc::Receiver<()>, computer: &Pretend, name: String) {
     let started = Instant::now();
+    let mut outlet = Outlet::default();
     for block in 0_u32.. {
         if !matches!(ended.try_recv(), Err(mpsc::TryRecvError::Empty)) {
             return;
         }
-        if line.is_current() {
-            match line.end {
-                End::Speakers => line.shared.play_block(&mut [0; STEREO]),
-                End::Microphone => {
-                    let mut samples = [0_i16; MONO];
-                    for (index, sample) in samples.iter_mut().enumerate() {
-                        let time = (block as usize * MONO + index) as f32 / RATE as f32;
-                        let swell = (time * 2.0 * std::f32::consts::TAU).sin().max(0.0);
-                        let tone = (time * 300.0 * std::f32::consts::TAU).sin();
-                        *sample = (tone * swell * 9_000.0) as i16;
-                    }
-                    line.shared.send_microphone(&mut samples);
+        match line.end {
+            End::Speakers => {
+                let mut samples = [0; STEREO];
+                outlet.play(line, &mut samples);
+                if let Some(recording) = &mut computer.0.lock().recording {
+                    let played = recording.played.entry(name.clone()).or_default();
+                    played.extend(samples.iter().step_by(2));
                 }
             }
+            End::Microphone if line.is_current() => {
+                let mut samples = [0_i16; MONO];
+                for (index, sample) in samples.iter_mut().enumerate() {
+                    let time = (block as usize * MONO + index) as f32 / RATE as f32;
+                    let swell = (time * 2.0 * std::f32::consts::TAU).sin().max(0.0);
+                    let tone = (time * 300.0 * std::f32::consts::TAU).sin();
+                    *sample = (tone * swell * 9_000.0) as i16;
+                }
+                line.shared
+                    .send_microphone(&mut samples, line.number, false);
+                if let Some(recording) = &mut computer.0.lock().recording {
+                    recording.sent.extend(samples);
+                }
+            }
+            End::Microphone => {}
         }
         let next = started + Duration::from_millis(10) * (block + 1);
         thread::sleep(next.saturating_duration_since(Instant::now()));

@@ -166,6 +166,9 @@ async fn main() -> Result<()> {
                     | ClientEvent::Late(_)
                     | ClientEvent::Roster { .. }
                     | ClientEvent::Status(_)
+                    | ClientEvent::Devices(_)
+                    | ClientEvent::Picked(..)
+                    | ClientEvent::MicrophoneTest(_)
                     | ClientEvent::Members { .. },
                 ) => {}
             }

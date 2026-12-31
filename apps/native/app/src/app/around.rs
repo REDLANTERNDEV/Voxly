@@ -243,8 +243,7 @@ impl Voxly {
         ends
     }
 
-    /// What counts as an active call (ADR-0022). A test of the microphone belongs here too,
-    /// once there is one.
+    /// What counts as an active call (ADR-0022), and a test of the microphone with it.
     pub(super) fn what_would_end(&self) -> Vec<Word> {
         let mut ends = Vec::new();
         if self.workspace.joined().is_some() {
@@ -256,6 +255,9 @@ impl Voxly {
         if self.sharing.is_some() {
             ends.push(own::QUIT_SHARING);
         }
+        if self.sound.is_testing() {
+            ends.push(own::QUIT_TESTING);
+        }
         ends
     }
 
@@ -263,6 +265,7 @@ impl Voxly {
     pub(super) fn end(&mut self, cx: &mut Context<Self>) {
         self.entry.update(cx, |entry, _| entry.end());
         self.workspace.settle();
+        self.sound.settings.settle();
         self.links.settle();
         self.desk.end();
     }

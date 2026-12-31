@@ -6,6 +6,8 @@ pub mod address;
 mod call;
 mod client;
 mod controls;
+pub mod cues;
+mod drawer;
 pub mod health;
 mod held;
 pub mod idle;
@@ -20,12 +22,13 @@ mod realtime;
 mod relays;
 pub mod roster;
 pub mod session;
+pub mod sound;
 pub mod trouble;
 mod trust;
 pub mod updates;
 pub mod workspace;
 
-pub use call::{CallTrouble, OwnVoice, Removed};
+pub use call::{CallTrouble, MicrophoneTest, OwnVoice, Removed};
 pub use client::{Client, ClientCommand, ClientEvent, Profiled};
 
 /// Starts the log, without what the libraries below would write into it: the WebSocket one

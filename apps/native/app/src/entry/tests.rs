@@ -194,6 +194,7 @@ impl Computer {
             keep: self.folder.keep(),
             saved: self.saved(),
             places: Some(self.folder.file("places.json")),
+            sound: Some(self.folder.file("sound.json")),
             placement: Some(self.folder.file("window.json")),
             links: self.links.clone(),
             desk: self.around.clone(),

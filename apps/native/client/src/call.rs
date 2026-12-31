@@ -30,9 +30,9 @@ use voxly_contract::{
     },
 };
 use voxly_media::{
-    audio::{Audio, Playing},
+    audio::{self, Audio, Playing},
     connection::{self, Connection, LocalStream, Report},
-    devices::{Change, Devices, Unheard},
+    devices::{Change, End, Unheard},
     libwebrtc::{
         media_stream_track::MediaStreamTrack,
         peer_connection_factory::{PeerConnectionFactory, native::PeerConnectionFactoryExt},
@@ -46,22 +46,24 @@ use voxly_platform::capture::Source;
 use crate::{
     client::ClientEvent,
     controls::{Controls, Unmuted},
+    cues::{Cue, Cues},
     held::Held,
     known::Known,
     outage::{Due, Outage},
     realtime::Realtime,
     relays::Relays,
     session::Session,
+    sound::{Setup, SoundSettings, gain},
 };
 
-const SPEAKING_LEVEL: f32 = 0.012;
-const SPEAKING_HOLD: Duration = Duration::from_millis(300);
 /// After this side returns to the channel, the others may still be on their way back.
 const RETURN_GRACE: Duration = Duration::from_secs(15);
 /// For the server's answer, and for what a join waits for before it asks.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// A connection that cannot even be made is not tried all the time.
 const MAKE_AGAIN: Duration = Duration::from_secs(5);
+/// For speakers that open only for a cue.
+const OPENING: Duration = Duration::from_secs(2);
 
 /// How a call ended that the member did not leave.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +100,26 @@ pub enum CallTrouble {
     NotWatching,
     /// The server did not take the change, so it is as it was.
     Deafen,
+}
+
+/// The member listens to their own microphone, and is deafened for as long as that takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MicrophoneTest {
+    #[default]
+    Off,
+    Starting,
+    Listening,
+    /// It ended by itself.
+    Failed(Unheard),
+}
+
+/// How far a test of the microphone is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Testing {
+    /// In a call the member is deafened first, and the server knows.
+    Deafening,
+    Opening,
+    Listening,
 }
 
 /// What the client's task hands on to the call.
@@ -141,6 +163,8 @@ struct Sound {
     asks: u32,
     /// The last request is still wanted.
     is_opening: bool,
+    /// The member hears the microphone themselves.
+    is_monitored: bool,
 }
 
 /// A connection that is over, and whose next one has to wait.
@@ -180,6 +204,8 @@ struct Call {
     told: Option<VoiceMediaState>,
     /// The server took the member for deafened when it answered last.
     was_deafened: bool,
+    /// Only a test of the microphone did it, and it is to be taken back after that.
+    deafened_for_test: bool,
     share: Option<Share>,
     /// Captured already, and not allowed yet.
     starting: Option<Share>,
@@ -192,7 +218,6 @@ struct Call {
     asking_for: Option<HashSet<(String, MediaKind)>>,
     entered: Instant,
     speaking: bool,
-    last_loud: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -208,14 +233,24 @@ pub(crate) struct Voice {
     session: Session,
     realtime: Realtime,
     own: String,
-    devices: Devices,
+    setup: Setup,
     factory: PeerConnectionFactory,
     events: mpsc::UnboundedSender<ClientEvent>,
     happened: mpsc::UnboundedSender<Happened>,
     /// For tickets, connections and sounds alike.
     numbers: u64,
     relays: Relays,
+    /// There for as long as something needs it, and not only in a call.
     sound: Option<Sound>,
+    /// Somebody wants to know which devices there are.
+    lists_devices: bool,
+    test: Option<Testing>,
+    test_failed: Option<Unheard>,
+    cues: Cues,
+    /// Those that were played already, ready to play again. `None` for one without a sound.
+    ready: HashMap<Cue, Option<audio::Cue>>,
+    /// Until when a cue may still be heard.
+    rings: Option<Instant>,
     joining: Option<Joining>,
     /// A channel the server may still hold the member in, while on this side they are not.
     strayed: Option<String>,
@@ -226,7 +261,7 @@ pub(crate) struct Voice {
     is_connected: bool,
     troubles: Troubles,
     /// What the window was told.
-    shown: (OwnVoice, Vec<CallTrouble>),
+    shown: (OwnVoice, Vec<CallTrouble>, MicrophoneTest),
 }
 
 fn wall() -> i64 {
@@ -242,7 +277,7 @@ impl Voice {
         session: Session,
         realtime: Realtime,
         own: String,
-        devices: Devices,
+        setup: Setup,
         events: mpsc::UnboundedSender<ClientEvent>,
         happened: mpsc::UnboundedSender<Happened>,
     ) -> Self {
@@ -250,13 +285,19 @@ impl Voice {
             session,
             realtime,
             own,
-            devices,
+            setup,
             factory: PeerConnectionFactory::default(),
             events,
             happened,
             numbers: 0,
             relays: Relays::default(),
             sound: None,
+            lists_devices: false,
+            test: None,
+            test_failed: None,
+            cues: Cues::default(),
+            ready: HashMap::new(),
+            rings: None,
             joining: None,
             strayed: None,
             call: None,
@@ -290,7 +331,11 @@ impl Voice {
 
     /// Whether there is anything to look after between the news.
     pub fn is_busy(&self) -> bool {
-        self.call.is_some() || self.joining.is_some()
+        self.call.is_some() || self.joining.is_some() || self.sound.is_some()
+    }
+
+    pub fn is_in_a_call(&self) -> bool {
+        self.call.is_some()
     }
 
     /// Whether a member who is away may be moved now.
@@ -360,9 +405,13 @@ impl Voice {
         }
         let number = self.number();
         let happened = self.happened.clone();
-        let audio = Audio::open(self.devices.clone(), move |change| {
+        let (devices, picked) = (self.setup.devices.clone(), self.setup.settings.picked());
+        let audio = Audio::open_with(devices, picked, move |change| {
             let _ = happened.send(Happened::Sound(number, change));
         })?;
+        if self.lists_devices {
+            audio.list_devices(true);
+        }
         let id = format!("voxly-microphone-{}", uuid::Uuid::new_v4());
         let track = self
             .factory
@@ -378,8 +427,26 @@ impl Voice {
             in_use: false,
             asks: 0,
             is_opening: false,
+            is_monitored: false,
         });
+        self.set_levels();
         Ok(())
+    }
+
+    fn close_unused_sound(&mut self) {
+        let is_ringing = self.rings.is_some_and(|until| Instant::now() < until);
+        if self.call.is_none()
+            && self.joining.is_none()
+            && self.test.is_none()
+            && !self.lists_devices
+            && !is_ringing
+        {
+            self.sound = None;
+            self.rings = None;
+            // The next one says anew whether it can be heard.
+            self.troubles.speakers = false;
+            self.show();
+        }
     }
 
     /// Asks the server once the microphone and the relays have had their time.
@@ -437,12 +504,10 @@ impl Voice {
                 self.outage.connected(now);
             }
         }
-        if self.call.is_none() {
-            self.sound = None;
-        }
         self.troubles.join = true;
         self.use_microphone();
         self.show();
+        self.close_unused_sound();
         self.tell(ClientEvent::NotJoined);
     }
 
@@ -452,8 +517,10 @@ impl Voice {
         };
         self.strayed = None;
         let mut undeafened = false;
+        let mut deafened_for_test = false;
         if let Some(old) = self.call.take() {
             undeafened = old.undeafening || !old.controls.is_deafened();
+            deafened_for_test = old.deafened_for_test;
             self.put_away(old);
             self.tell(ClientEvent::Left(None));
         }
@@ -472,6 +539,7 @@ impl Voice {
             room: joining.room.clone(),
             // Pressed on the way here, and the server has the last word on it.
             undeafening: undeafened && controls.is_deafened(),
+            deafened_for_test: deafened_for_test && controls.is_deafened(),
             controls,
             instance: joining.instance,
             told: joining.sent,
@@ -486,8 +554,8 @@ impl Voice {
             asking_for: None,
             entered: Instant::now(),
             speaking: false,
-            last_loud: None,
         });
+        self.set_apart_for_test();
         self.use_microphone();
         self.shown.0 = self.own_voice();
         self.tell(ClientEvent::Joined {
@@ -516,11 +584,33 @@ impl Voice {
     pub fn leave(&mut self, reason: Option<Removed>, known: &mut Known) {
         let was_joining = self.joining.is_some();
         self.stop_joining();
+        self.end_call(reason, known);
+        if was_joining {
+            self.tell(ClientEvent::NotJoined);
+        }
+    }
+
+    /// The client ends, and nobody is there to hear a cue to its end.
+    pub fn end(&mut self, known: &mut Known) {
+        self.setup.settings.cues.on = false;
+        self.test = None;
+        self.lists_devices = false;
+        self.leave(None, known);
+    }
+
+    /// The server took the member out of a channel. One they are on the way to stays.
+    pub fn removed(&mut self, room: &str, reason: VoiceForceLeaveReason, known: &mut Known) {
+        if self.is_in(room) {
+            self.end_call(Some(Removed::By(reason)), known);
+        }
+    }
+
+    fn end_call(&mut self, reason: Option<Removed>, known: &mut Known) {
         if let Some(room) = self.strayed.take() {
             self.say_goodbye(room);
         }
         self.outage.restored();
-        self.asked.clear();
+        self.asked.retain(|asked| matches!(asked.what, What::Enter));
         self.troubles = Troubles::default();
         if let Some(call) = self.call.take() {
             self.say_goodbye(call.room.clone());
@@ -528,26 +618,10 @@ impl Voice {
             self.put_away(call);
             self.tell(ClientEvent::Left(reason));
         }
-        self.sound = None;
+        self.go_on_testing();
+        self.use_microphone();
         self.show();
-        if was_joining {
-            self.tell(ClientEvent::NotJoined);
-        }
-    }
-
-    /// The server took the member out of a channel. One they are on the way to stays.
-    pub fn removed(&mut self, room: &str, reason: VoiceForceLeaveReason, known: &mut Known) {
-        if self.is_in(room) {
-            let joining = self.joining.take();
-            let asked = mem::take(&mut self.asked);
-            let sound = self.sound.take().filter(|_| joining.is_some());
-            self.leave(Some(Removed::By(reason)), known);
-            self.sound = sound;
-            self.joining = joining;
-            let enters = |asked: &Asked| matches!(asked.what, What::Enter);
-            self.asked = asked.into_iter().filter(enters).collect();
-            self.use_microphone();
-        }
+        self.close_unused_sound();
     }
 
     // The microphone and the headset.
@@ -557,6 +631,9 @@ impl Voice {
     ///
     /// On the way into another channel the press counts there, too.
     pub fn mute(&mut self, muted: bool) {
+        if self.test.is_some() {
+            return;
+        }
         let is_away = self.outage.is_away();
         let Some(call) = self.call.as_mut() else {
             return;
@@ -573,11 +650,15 @@ impl Voice {
     }
 
     pub fn deafen(&mut self, deafened: bool) {
+        if self.test.is_some() {
+            return;
+        }
         let is_away = self.outage.is_away();
         let Some(call) = self.call.as_mut() else {
             return;
         };
         if deafened {
+            call.deafened_for_test = false;
             call.undeafening = false;
             call.controls.deafen(true);
             if let Some(joining) = self.joining.as_mut() {
@@ -593,34 +674,187 @@ impl Voice {
 
     /// After whatever may have changed what is heard or said. The sound first.
     fn changed(&mut self) {
+        self.go_on_testing();
         self.use_microphone();
         self.show();
         self.send_media();
     }
 
-    /// Makes the microphone and deafen follow the controls. Nothing else touches either.
+    /// Makes the microphone and deafen follow the controls, and a test. Nothing else touches
+    /// either.
     fn use_microphone(&mut self) {
         let Some(sound) = self.sound.as_mut() else {
             return;
         };
+        let is_monitored = self.test == Some(Testing::Listening);
+        if sound.is_monitored && !is_monitored {
+            sound.audio.listen_to_microphone(false);
+        }
         let call = self.call.as_ref().map(|call| &call.controls);
-        let is_heard = call.is_some_and(Controls::is_heard);
+        // During a test nobody hears the member, whatever the controls say meanwhile.
+        let is_apart = self.test.is_some();
+        let is_heard = !is_apart && call.is_some_and(Controls::is_heard);
         sound.audio.set_muted(!is_heard);
-        sound
-            .audio
-            .set_deafened(call.is_some_and(|controls| !controls.hears_members()));
+        let is_deafened = call.is_some_and(|controls| is_apart || !controls.hears_members());
+        sound.audio.set_deafened(is_deafened);
         let joining = self.joining.as_ref().map(|joining| &joining.controls);
         let all = || call.into_iter().chain(joining);
-        let is_opening = all().any(Controls::is_opening);
+        let is_opening = all().any(Controls::is_opening) || self.test == Some(Testing::Opening);
         if is_opening && !sound.is_opening {
             sound.in_use = true;
             sound.asks += 1;
             sound.audio.open_microphone();
         }
         sound.is_opening = is_opening;
-        if sound.in_use && !all().any(Controls::uses_microphone) {
+        let is_used = all().any(Controls::uses_microphone)
+            || matches!(self.test, Some(Testing::Opening | Testing::Listening));
+        if sound.in_use && !is_used {
             sound.in_use = false;
             sound.audio.close_microphone();
+        }
+        if is_monitored && !sound.is_monitored {
+            sound.audio.listen_to_microphone(true);
+        }
+        sound.is_monitored = is_monitored;
+    }
+
+    // A test of the microphone.
+
+    /// In a call it deafens the member, and afterwards takes back that and nothing else.
+    pub fn test_microphone(&mut self, on: bool) {
+        if on && self.test.is_some() {
+            return;
+        }
+        self.test_failed = None;
+        self.test = None;
+        if on {
+            if let Err(error) = self.open_sound() {
+                log::warn!("no sound can be made: {error:#}");
+                self.test_failed = Some(Unheard::Unavailable);
+                return self.show();
+            }
+            self.test = Some(Testing::Deafening);
+            self.set_apart_for_test();
+        }
+        self.changed();
+        self.close_unused_sound();
+    }
+
+    fn set_apart_for_test(&mut self) {
+        if self.test.is_some()
+            && let Some(call) = self.call.as_mut()
+        {
+            // Also for whoever asked to hear again, and has no answer yet.
+            call.deafened_for_test |=
+                mem::take(&mut call.undeafening) || !call.controls.is_deafened();
+            call.controls.deafen(true);
+        }
+    }
+
+    /// The next step of a test, once the one before is done, or what is left to do after it.
+    fn go_on_testing(&mut self) {
+        let is_away = self.outage.is_away();
+        let Some(call) = self.call.as_mut() else {
+            if self.test == Some(Testing::Deafening) {
+                self.test = Some(Testing::Opening);
+            }
+            return;
+        };
+        if !call.controls.is_deafened() {
+            // The server refused it.
+            self.test = None;
+        }
+        match self.test {
+            Some(Testing::Deafening) if call.was_deafened => self.test = Some(Testing::Opening),
+            Some(_) => {}
+            // While an owner deafens the member, or the server is away, it waits. An answer that
+            // is lost with the connection is asked for again after the return.
+            None if call.deafened_for_test && !is_away && call.controls.clone().deafen(false) => {
+                call.undeafening = true;
+            }
+            None => {}
+        }
+        if !call.controls.is_deafened() {
+            call.deafened_for_test = false;
+        }
+    }
+
+    fn end_test(&mut self, why: Unheard) {
+        self.test = None;
+        self.test_failed = Some(why);
+    }
+
+    // How it all sounds.
+
+    pub fn set_sound(&mut self, settings: SoundSettings) {
+        let before = mem::replace(&mut self.setup.settings, settings).picked();
+        let now = self.setup.settings.picked();
+        if let Some(sound) = &self.sound {
+            if before.microphone != now.microphone {
+                sound.audio.pick(End::Microphone, now.microphone);
+            }
+            if before.speakers != now.speakers {
+                sound.audio.pick(End::Speakers, now.speakers);
+            }
+        }
+        self.set_levels();
+    }
+
+    fn set_levels(&self) {
+        let settings = &self.setup.settings;
+        if let Some(sound) = &self.sound {
+            sound.audio.set_input_level(gain(settings.input));
+            sound.audio.set_output_level(gain(settings.output));
+            sound.audio.suppress_noise(settings.suppresses_noise);
+        }
+        for (user, peer) in self.call.iter().flat_map(|call| &call.peers) {
+            if let Some(playing) = peer.sound.get(&MediaKind::Audio) {
+                playing.set_gain(gain(settings.member(user)));
+            }
+        }
+    }
+
+    pub fn list_devices(&mut self, on: bool) {
+        self.lists_devices = on;
+        if let Some(sound) = &self.sound {
+            sound.audio.list_devices(on);
+        } else if on && let Err(error) = self.open_sound() {
+            log::warn!("no sound can be made: {error:#}");
+        }
+        self.close_unused_sound();
+    }
+
+    /// Whether the server has been away for so long that the window says so.
+    pub fn interrupted(&mut self, so: bool) {
+        let cue = self.cues.interrupted(so);
+        self.play(cue);
+    }
+
+    fn play(&mut self, cues: impl IntoIterator<Item = Cue>) {
+        let call = self.call.as_ref();
+        let is_deafened = call.is_some_and(|call| !call.controls.hears_members());
+        for cue in cues {
+            let settings = self.setup.settings.cues;
+            if !self.cues.plays(cue, &settings, is_deafened, Instant::now()) {
+                continue;
+            }
+            let file = self.setup.cues;
+            let ready = self.ready.entry(cue).or_insert_with(|| {
+                let read = audio::Cue::read(cue.name(), file(cue));
+                read.inspect_err(|error| log::info!("{} has no sound: {error:#}", cue.name()))
+                    .ok()
+            });
+            let Some(ready) = ready.clone() else {
+                continue;
+            };
+            if let Err(error) = self.open_sound() {
+                log::warn!("no sound can be made: {error:#}");
+                return;
+            }
+            if let Some(sound) = &self.sound {
+                sound.audio.play_cue(&ready, gain(settings.level));
+                self.rings = Some(Instant::now() + ready.length() + OPENING);
+            }
         }
     }
 
@@ -641,13 +875,21 @@ impl Voice {
         }
         match change {
             Change::Speakers(there) => self.troubles.speakers = !there,
+            Change::Listed(there) => return self.tell(ClientEvent::Devices(there)),
+            Change::Picked(end, opened) => return self.tell(ClientEvent::Picked(end, opened)),
             Change::MicrophoneOpened | Change::MicrophoneBack => {
+                if self.test == Some(Testing::Opening) {
+                    self.test = Some(Testing::Listening);
+                }
                 self.troubles.microphone = None;
                 for controls in self.all_controls() {
                     controls.opened();
                 }
             }
             Change::MicrophoneNotOpened(why) => {
+                if self.test == Some(Testing::Opening) {
+                    self.end_test(why);
+                }
                 let mut was_opening = false;
                 for controls in self.all_controls() {
                     was_opening |= controls.is_opening();
@@ -658,7 +900,16 @@ impl Voice {
                 }
             }
             Change::MicrophoneLost => {
-                let was_heard = self.call.as_ref().is_some_and(|it| it.controls.is_heard());
+                if self.test == Some(Testing::Listening) {
+                    self.end_test(Unheard::Missing);
+                }
+                let was_heard = self.call.as_ref().is_some_and(|call| {
+                    let mut controls = call.controls.clone();
+                    if call.deafened_for_test {
+                        controls.deafen(false);
+                    }
+                    controls.is_heard()
+                });
                 self.all_controls().for_each(Controls::lost);
                 // Whoever was not heard anyway misses nothing.
                 if was_heard {
@@ -668,6 +919,7 @@ impl Voice {
         }
         self.changed();
         self.go_on_joining();
+        self.close_unused_sound();
     }
 
     fn own_voice(&self) -> OwnVoice {
@@ -707,7 +959,20 @@ impl Voice {
         if self.shown.1 != troubles {
             self.tell(ClientEvent::Troubles(troubles.clone()));
         }
-        self.shown = (voice, troubles);
+        let test = match self.test {
+            Some(Testing::Listening) => MicrophoneTest::Listening,
+            Some(_) => MicrophoneTest::Starting,
+            None => self
+                .test_failed
+                .map_or(MicrophoneTest::Off, MicrophoneTest::Failed),
+        };
+        if self.shown.2 != test {
+            self.tell(ClientEvent::MicrophoneTest(test));
+        }
+        self.shown = (voice, troubles, test);
+        let room = self.call.as_ref().map(|call| &*call.room);
+        let cue = self.cues.own(room, voice.heard, voice.deafened);
+        self.play(cue);
     }
 
     /// What the server is to know. An undeafen counts in it before it counts here.
@@ -736,7 +1001,6 @@ impl Voice {
         }
         call.told = Some(media.clone());
         call.speaking = false;
-        call.last_loud = None;
         let change = VoiceSetMedia {
             room_id: call.room.clone(),
             media: media.clone().into(),
@@ -762,8 +1026,11 @@ impl Voice {
                 // An owner's word holds whatever else is still on its way.
                 call.controls.moderate(&own.state.moderation);
                 if is_newest {
-                    if mem::take(&mut call.undeafening) && !own.state.media.deafened {
-                        call.controls.deafen(false);
+                    if mem::take(&mut call.undeafening) {
+                        call.deafened_for_test = false;
+                        if !own.state.media.deafened {
+                            call.controls.deafen(false);
+                        }
                     }
                     let (media, moderation) = (&own.state.media, &own.state.moderation);
                     call.controls.answered(media, moderation);
@@ -791,6 +1058,8 @@ impl Voice {
         log::info!("{text}");
         if is_newest {
             if mem::take(&mut call.undeafening) {
+                // The window says so, and the member decides what is next.
+                call.deafened_for_test = false;
                 self.troubles.deafen = true;
             } else if was_refused && sent.deafened && !call.was_deafened {
                 call.controls.undo_deafen();
@@ -1063,7 +1332,10 @@ impl Voice {
             } => {
                 if let Some(sound) = &self.sound {
                     let playing = sound.audio.play(track, kind == MediaKind::Audio);
-                    playing.silence(kind == MediaKind::Audio && peer.silenced);
+                    if kind == MediaKind::Audio {
+                        playing.silence(peer.silenced);
+                        playing.set_gain(gain(self.setup.settings.member(user)));
+                    }
                     peer.sound.insert(kind, playing);
                 }
             }
@@ -1163,6 +1435,7 @@ impl Voice {
 
     /// `known` has already heard it.
     pub fn snapshot(&mut self, snapshot: &VoiceSnapshot, known: &Known) {
+        let cues = self.cues.snapshot(snapshot, &self.own);
         if !snapshot.viewer_in_voice_room || !self.is_in(&snapshot.room_id) {
             return;
         }
@@ -1231,6 +1504,7 @@ impl Voice {
                 }
             }
         }
+        self.play(cues);
         self.subscribe(known);
         self.is_back_unless_asking();
     }
@@ -1427,9 +1701,8 @@ impl Voice {
         }
     }
 
-    /// Ten times a second while there is anything to look after. Says whether the member
-    /// speaks.
-    pub fn tick(&mut self, known: &mut Known) -> bool {
+    /// Ten times a second while there is anything to look after.
+    pub fn tick(&mut self, known: &mut Known) {
         let now = Instant::now();
         while let Some(at) = self.asked.iter().position(|asked| asked.until <= now) {
             let asked = self.asked.remove(at);
@@ -1447,8 +1720,9 @@ impl Voice {
                 Due::GiveUp => self.leave(Some(Removed::NotLetBack), known),
             }
         }
+        self.close_unused_sound();
         let Some(call) = self.call.as_mut() else {
-            return false;
+            return;
         };
         let is_over = |share: &Share| share.ended.load(Ordering::Acquire);
         if call.share.as_ref().is_some_and(is_over) {
@@ -1459,7 +1733,6 @@ impl Voice {
         }
         self.follow_the_room(known);
         self.rested(now);
-        self.speaking()
     }
 
     /// An owner may turn the channel into the AFK channel, or back.
@@ -1483,18 +1756,12 @@ impl Voice {
         }
     }
 
-    fn speaking(&mut self) -> bool {
+    /// Whether the others hear the member speak. The server is told when that changes.
+    pub fn speaking(&mut self) -> bool {
         let (Some(call), Some(sound)) = (self.call.as_mut(), self.sound.as_ref()) else {
             return false;
         };
-        if !call.controls.is_heard() {
-            call.last_loud = None;
-        } else if sound.audio.microphone_level() > SPEAKING_LEVEL {
-            call.last_loud = Some(Instant::now());
-        }
-        let speaking = call
-            .last_loud
-            .is_some_and(|at| at.elapsed() < SPEAKING_HOLD);
+        let speaking = sound.audio.is_speaking();
         if speaking != call.speaking && !self.outage.is_away() {
             call.speaking = speaking;
             self.realtime.emit::<SetMediaState>(&VoiceSetMedia {

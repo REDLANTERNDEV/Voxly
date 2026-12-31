@@ -1,16 +1,15 @@
 //! Microphone in, everyone else out, and echo cancellation between the two.
 //!
 //! One processor sees both directions: what the speakers are about to play and
-//! what the microphone then hears. Volume above 100% is ordinary gain in the
-//! mixer, so no member's sound ever moves to a different path to be louder.
+//! what the microphone then hears.
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, VecDeque},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use anyhow::Result;
@@ -24,75 +23,19 @@ use libwebrtc::{
 };
 use parking_lot::Mutex;
 
-use crate::devices::{self, Change, Devices, End, Handle, Noted, Pretend, Request};
+use crate::{
+    cue,
+    devices::{self, Change, Devices, End, Handle, Noted, Picked, Pretend, Request},
+    microphone::{Microphone, Wanted},
+    mixer::{LOUDEST, Mixer},
+};
 
 pub const RATE: u32 = 48_000;
 pub(crate) const MONO: usize = (RATE / 100) as usize;
 pub(crate) const STEREO: usize = MONO * 2;
-/// Buffered before a source is first heard, and what it returns to when it runs late.
-const TARGET_BLOCKS: usize = 3;
-const MAX_BLOCKS: usize = 10;
-
-#[derive(Default)]
-struct Source {
-    samples: VecDeque<i16>,
-    gain: f32,
-    /// A member's microphone, which deafen silences. A share's sound is not.
-    voice: bool,
-    silenced: bool,
-    playing: bool,
-}
-
-#[derive(Default)]
-pub struct Mixer {
-    sources: HashMap<u64, Source>,
-    deafened: bool,
-}
-
-impl Mixer {
-    fn push(&mut self, id: u64, samples: &[i16]) {
-        let Some(source) = self.sources.get_mut(&id) else {
-            return;
-        };
-        source.samples.extend(samples);
-        // The sender's clock and this machine's drift apart; late sound is worse than a skip.
-        if source.samples.len() > MAX_BLOCKS * STEREO {
-            let extra = source.samples.len() - TARGET_BLOCKS * STEREO;
-            source.samples.drain(..extra);
-        }
-    }
-
-    /// Ten milliseconds of everyone, stereo.
-    fn mix(&mut self, out: &mut [i16; STEREO]) {
-        let mut sum = [0_f32; STEREO];
-        for source in self.sources.values_mut() {
-            if !source.playing {
-                source.playing = source.samples.len() >= TARGET_BLOCKS * STEREO;
-            }
-            if !source.playing {
-                continue;
-            }
-            if source.samples.len() < STEREO {
-                source.playing = false;
-                continue;
-            }
-            let gain = if source.silenced || (self.deafened && source.voice) {
-                0.0
-            } else {
-                source.gain
-            };
-            for (total, sample) in sum.iter_mut().zip(source.samples.drain(..STEREO)) {
-                *total += f32::from(sample) * gain;
-            }
-        }
-        for (sample, total) in out.iter_mut().zip(sum) {
-            *sample = soft_limit(total);
-        }
-    }
-}
 
 /// Straight through below about -2.5 dBFS, then bends instead of clipping.
-fn soft_limit(value: f32) -> i16 {
+pub(crate) fn soft_limit(value: f32) -> i16 {
     const KNEE: f32 = 24_576.0;
     const ROOM: f32 = 32_767.0 - KNEE;
     let size = value.abs();
@@ -104,7 +47,7 @@ fn soft_limit(value: f32) -> i16 {
     limited.copysign(value) as i16
 }
 
-fn level(samples: &[i16]) -> f32 {
+pub(crate) fn level(samples: &[i16]) -> f32 {
     let energy: f32 = samples
         .iter()
         .map(|sample| f32::from(*sample).powi(2))
@@ -115,10 +58,15 @@ fn level(samples: &[i16]) -> f32 {
 pub(crate) struct Shared {
     mixer: Mutex<Mixer>,
     processor: Mutex<AudioProcessingModule>,
+    stages: Mutex<Microphone>,
     microphone: NativeAudioSource,
     /// Kept here and not with the device, so that another one starts as silent as the last.
     muted: AtomicBool,
+    /// How loud the member made it, and whether Voxly suppresses its noise.
+    gain: AtomicU32,
+    suppressed: AtomicBool,
     level: AtomicU32,
+    speaks: AtomicBool,
     next_source: AtomicU64,
     /// The streams that may be used: the microphone's and the speakers'. 0 is none.
     lines: [AtomicU64; 2],
@@ -130,13 +78,26 @@ impl Shared {
     }
 
     pub fn begin_line(&self, end: End, number: u64) {
+        // Held until the new one counts, or a last block of the old one could still come between.
+        let mut stages = self.stages.lock();
+        match end {
+            End::Microphone if self.line(end) != 0 => stages.join(),
+            End::Microphone => {}
+            End::Speakers => self.mixer.lock().forget_late_cues(Instant::now()),
+        }
         self.lines[end as usize].store(number, Ordering::Release);
     }
 
     pub fn end_line(&self, end: End) {
-        self.begin_line(end, 0);
-        if end == End::Microphone {
-            self.level.store(0, Ordering::Relaxed);
+        self.lines[end as usize].store(0, Ordering::Release);
+        match end {
+            End::Microphone => {
+                let mut stages = self.stages.lock();
+                stages.end();
+                self.level.store(0, Ordering::Relaxed);
+                self.speaks.store(false, Ordering::Relaxed);
+            }
+            End::Speakers => self.mixer.lock().forget_what_is_over(),
         }
     }
 
@@ -149,13 +110,34 @@ impl Shared {
             .process_reverse_stream(out, RATE as i32, 2);
     }
 
-    pub fn record_block(&self, block: &mut [i16; MONO]) {
-        let _ = self.processor.lock().process_stream(block, RATE as i32, 1);
-        self.send_microphone(block);
+    /// From the microphone's stream with that number.
+    pub fn record_block(&self, block: &mut [i16; MONO], number: u64) {
+        self.send_microphone(block, number, true);
     }
 
-    pub fn send_microphone(&self, block: &mut [i16; MONO]) {
-        if self.muted.load(Ordering::Acquire) {
+    /// `processed` by libwebrtc first, which only what a real microphone hears needs.
+    pub fn send_microphone(&self, block: &mut [i16; MONO], number: u64, processed: bool) {
+        // Held to the end, so that whoever ends the stream or mutes it, and then asks for the
+        // same, knows that nothing is still on its way.
+        let mut stages = self.stages.lock();
+        if self.line(End::Microphone) != number {
+            return;
+        }
+        // Two microphones run while one takes over from the other. It hears only the one in use.
+        if processed {
+            let _ = self.processor.lock().process_stream(block, RATE as i32, 1);
+        }
+        let muted = self.muted.load(Ordering::Acquire);
+        let wanted = Wanted {
+            gain: f32::from_bits(self.gain.load(Ordering::Relaxed)),
+            suppressed: self.suppressed.load(Ordering::Relaxed),
+            heard: !muted,
+        };
+        let speaks = stages.process(block, &wanted);
+        self.speaks.store(speaks, Ordering::Relaxed);
+        // The member may listen to it while nobody else does.
+        self.mixer.lock().push_own(block);
+        if muted {
             block.fill(0);
         }
         self.level.store(level(block).to_bits(), Ordering::Relaxed);
@@ -176,6 +158,26 @@ pub fn send_block(source: &NativeAudioSource, samples: &[i16], channels: u32) {
     }
 }
 
+/// A short sound, ready to play.
+#[derive(Clone)]
+pub struct Cue {
+    /// For the tests, which cannot hear it.
+    name: &'static str,
+    samples: Arc<[i16]>,
+}
+
+impl Cue {
+    /// From a WAV file.
+    pub fn read(name: &'static str, file: &[u8]) -> Result<Self> {
+        let samples = cue::decode(file)?.into();
+        Ok(Self { name, samples })
+    }
+
+    pub fn length(&self) -> Duration {
+        Duration::from_secs_f64(self.samples.len() as f64 / f64::from(RATE))
+    }
+}
+
 pub struct Audio {
     shared: Arc<Shared>,
     devices: Handle,
@@ -193,22 +195,17 @@ pub struct Playing {
 
 impl Playing {
     pub fn set_gain(&self, gain: f32) {
-        if let Some(source) = self.shared.mixer.lock().sources.get_mut(&self.id) {
-            source.gain = gain.clamp(0.0, 2.0);
-        }
+        self.shared.mixer.lock().set_gain(self.id, gain);
     }
 
     /// Not heard here, whatever still arrives.
     pub fn silence(&self, silenced: bool) {
-        if let Some(source) = self.shared.mixer.lock().sources.get_mut(&self.id) {
-            source.silenced = silenced;
-        }
+        self.shared.mixer.lock().silence(self.id, silenced);
     }
 
     /// The last block's loudness, from 0 to 1. Nothing from whoever is silenced.
     pub fn level(&self) -> f32 {
-        let mixer = self.shared.mixer.lock();
-        if mixer.sources.get(&self.id).is_some_and(|it| it.silenced) {
+        if self.shared.mixer.lock().is_silenced(self.id) {
             return 0.0;
         }
         f32::from_bits(self.heard.load(Ordering::Relaxed))
@@ -218,7 +215,11 @@ impl Playing {
 impl Drop for Playing {
     fn drop(&mut self) {
         self.task.abort();
-        self.shared.mixer.lock().sources.remove(&self.id);
+        let mut mixer = self.shared.mixer.lock();
+        mixer.end(self.id);
+        if self.shared.line(End::Speakers) == 0 {
+            mixer.forget_what_is_over();
+        }
     }
 }
 
@@ -226,12 +227,24 @@ impl Audio {
     /// Speakers at once. The microphone stays closed, and silent once it opens, until
     /// somebody asks. `changed` hears from the devices for as long as this lives.
     pub fn open(devices: Devices, changed: impl Fn(Change) + Send + 'static) -> Result<Self> {
+        Self::open_with(devices, Picked::default(), changed)
+    }
+
+    pub fn open_with(
+        devices: Devices,
+        picked: Picked,
+        changed: impl Fn(Change) + Send + 'static,
+    ) -> Result<Self> {
         let shared = Arc::new(Shared {
             mixer: Mutex::default(),
             processor: Mutex::new(AudioProcessingModule::new(true, true, true, true)),
+            stages: Mutex::default(),
             microphone: NativeAudioSource::new(AudioSourceOptions::default(), RATE, 1, 0),
             muted: AtomicBool::new(true),
+            gain: AtomicU32::new(1_f32.to_bits()),
+            suppressed: AtomicBool::new(false),
             level: AtomicU32::new(0),
+            speaks: AtomicBool::new(false),
             next_source: AtomicU64::new(1),
             lines: Default::default(),
         });
@@ -240,7 +253,7 @@ impl Audio {
             _ => None,
         };
         Ok(Self {
-            devices: devices::keep(devices, shared.clone(), changed)?,
+            devices: devices::keep(devices, picked, shared.clone(), changed)?,
             shared,
             pretend,
         })
@@ -255,12 +268,59 @@ impl Audio {
         self.devices.ask(Request::Close);
     }
 
+    /// Without one, the device the member chose for the computer.
+    pub fn pick(&self, end: End, device: Option<String>) {
+        self.devices.ask(Request::Pick(end, device));
+    }
+
+    /// Whether to say which devices there are, now and whenever that changes.
+    pub fn list_devices(&self, on: bool) {
+        self.devices.ask(Request::List(on));
+    }
+
+    /// Up to 2, like every level here. 1 leaves it as it is.
+    pub fn set_input_level(&self, level: f32) {
+        let level = level.clamp(0.0, LOUDEST);
+        self.shared.gain.store(level.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn suppress_noise(&self, on: bool) {
+        self.shared.suppressed.store(on, Ordering::Relaxed);
+    }
+
+    /// For everyone and everything but the cues.
+    pub fn set_output_level(&self, level: f32) {
+        self.shared.mixer.lock().output = level.clamp(0.0, LOUDEST);
+    }
+
+    /// The member hears their own microphone, muted or not. It has to be open.
+    pub fn listen_to_microphone(&self, on: bool) {
+        self.shared.mixer.lock().listen(on);
+        if let Some(pretend) = &self.pretend {
+            pretend.note(Noted::Listening(on));
+        }
+    }
+
+    /// Whether the others hear the member speak.
+    pub fn is_speaking(&self) -> bool {
+        self.shared.speaks.load(Ordering::Relaxed) && !self.shared.muted.load(Ordering::Acquire)
+    }
+
+    /// Plays a short sound once, whoever is deafened.
+    pub fn play_cue(&self, cue: &Cue, level: f32) {
+        self.shared.mixer.lock().cue(cue.samples.clone(), level);
+        if let Some(pretend) = &self.pretend {
+            pretend.note(Noted::Cue(cue.name));
+        }
+    }
+
     pub fn microphone(&self) -> &NativeAudioSource {
         &self.shared.microphone
     }
 
     pub fn set_muted(&self, muted: bool) {
         let was_muted = self.shared.muted.swap(muted, Ordering::AcqRel);
+        drop(self.shared.stages.lock());
         if let Some(pretend) = &self.pretend
             && was_muted != muted
         {
@@ -278,14 +338,7 @@ impl Audio {
 
     pub fn play(&self, track: RtcAudioTrack, voice: bool) -> Playing {
         let id = self.shared.next_source.fetch_add(1, Ordering::Relaxed);
-        self.shared.mixer.lock().sources.insert(
-            id,
-            Source {
-                gain: 1.0,
-                voice,
-                ..Default::default()
-            },
-        );
+        self.shared.mixer.lock().add(id, voice);
         let heard = Arc::new(AtomicU32::new(0));
         let mut stream = NativeAudioStream::new(track, RATE as i32, 2);
         let task = tokio::spawn({
@@ -306,69 +359,39 @@ impl Audio {
     }
 }
 
+/// What the tests of sound measure with.
+#[cfg(test)]
+pub(crate) fn tone(hertz: f32, amplitude: f32, length: usize) -> Vec<i16> {
+    let step = f64::from(hertz) * std::f64::consts::TAU / f64::from(RATE);
+    let sample = |index: usize| (index as f64 * step).sin() * f64::from(amplitude);
+    (0..length).map(|index| sample(index) as i16).collect()
+}
+
+/// A click is a jump between two samples. In a tone the way from one to the next changes
+/// little, even where the tone begins, ends or gets louder.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn is_smooth(samples: &[i16], hertz: f32, loudest: f32) {
+    let steepest = loudest * hertz * std::f32::consts::TAU / RATE as f32;
+    for (index, three) in samples.windows(3).enumerate() {
+        let [a, b, c] = [three[0], three[1], three[2]].map(f32::from);
+        let bend = (a - 2.0 * b + c).abs();
+        assert!(bend < steepest * 1.5 + 4.0, "a click of {bend} at {index}");
+    }
+}
+
+/// The least that is heard in any 10 ms.
+#[cfg(test)]
+pub(crate) fn quietest(samples: &[i16]) -> f32 {
+    let parts = samples.windows(MONO).step_by(24);
+    parts.map(level).fold(f32::INFINITY, f32::min) * 32_768.0
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+
     use super::*;
-
-    #[test]
-    fn a_source_waits_for_its_buffer_and_never_grows_late() {
-        let mut mixer = Mixer::default();
-        mixer.sources.insert(
-            1,
-            Source {
-                gain: 1.0,
-                ..Default::default()
-            },
-        );
-        let mut out = [0; STEREO];
-        mixer.push(1, &[1000; STEREO]);
-        mixer.mix(&mut out);
-        assert_eq!(out, [0; STEREO]);
-        for _ in 0..40 {
-            mixer.push(1, &[1000; STEREO]);
-        }
-        assert!(mixer.sources[&1].samples.len() <= MAX_BLOCKS * STEREO);
-        mixer.mix(&mut out);
-        assert_eq!(out, [1000; STEREO]);
-    }
-
-    #[test]
-    fn deafen_silences_members_and_not_a_share() {
-        let mut mixer = Mixer {
-            deafened: true,
-            ..Default::default()
-        };
-        for (id, voice) in [(1, true), (2, false)] {
-            let source = Source {
-                gain: 1.0,
-                voice,
-                ..Default::default()
-            };
-            mixer.sources.insert(id, source);
-            mixer.push(id, &[1000 * id as i16; STEREO * TARGET_BLOCKS]);
-        }
-        let mut out = [0; STEREO];
-        mixer.mix(&mut out);
-        assert_eq!(out, [2000; STEREO]);
-    }
-
-    #[test]
-    fn whoever_an_owner_muted_is_not_heard_whatever_arrives() {
-        let mut mixer = Mixer::default();
-        for (id, silenced) in [(1, true), (2, false)] {
-            let source = Source {
-                gain: 1.0,
-                voice: true,
-                silenced,
-                ..Default::default()
-            };
-            mixer.sources.insert(id, source);
-            mixer.push(id, &[1000 * id as i16; STEREO * TARGET_BLOCKS]);
-        }
-        let mut out = [0; STEREO];
-        mixer.mix(&mut out);
-        assert_eq!(out, [2000; STEREO]);
-    }
 
     #[test]
     fn loud_sound_bends_and_quiet_sound_is_untouched() {

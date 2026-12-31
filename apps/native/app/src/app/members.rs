@@ -1,8 +1,8 @@
 //! Who is in the Server that is open, beside its text channels.
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, App, Context, Div, ElementId, FontWeight, MouseButton, Pixels, Point, Role,
+    SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use voxly_client::roster::{Heading, Person, Presence};
 use voxly_contract::people::RoleSummary;
@@ -11,13 +11,14 @@ use super::{Voxly, rail::named};
 use crate::{
     look::Look,
     parts::{
-        Control, Focus, marks,
+        Control, Focus, layers, marks,
+        menu::{Item, Menu, Row},
         people::{self, AWAY, Avatar, Label, Whose, presence_word},
         place::Place,
         scrollbar::Scrollbar,
     },
     settings::{fonts, language, look, say},
-    web::{look::MEMBERBAR, words},
+    web::{icons, look::MEMBERBAR, words},
     words::{Word, fill},
 };
 
@@ -55,7 +56,7 @@ impl Voxly {
     }
 
     /// A name or an avatar, whose press opens what there is to know of that person beside
-    /// it. Of a deleted Account nothing is left, so theirs opens nothing.
+    /// it. The other mouse button and the menu key open what can be done about them. Of a deleted Account nothing is left, so theirs opens nothing.
     pub(super) fn opens_profile(
         &self,
         look: &'static Look,
@@ -78,6 +79,39 @@ impl Voxly {
         let place = place.read(cx).clone();
         let mark = place.mark();
         let (id, name) = (id.to_owned(), SharedString::from(name.to_owned()));
+        let menu = {
+            let (voxly, key, id) = (cx.weak_entity(), key.clone(), id.clone());
+            let (name, beside) = (name.clone(), place.clone());
+            move |at: Option<Point<Pixels>>, window: &mut Window, cx: &mut App| {
+                let place = at.map_or(beside.clone(), Place::at);
+                let title = name.clone();
+                let title = move |cx: &App| {
+                    fill(say(words::MEMBER_ACTIONS_FOR, cx), "nickname", &title).into()
+                };
+                let (voxly, id, name) = (voxly.clone(), id.clone(), name.clone());
+                let (key, beside) = (key.clone(), beside.clone());
+                let menu = ElementId::from((key.clone(), "menu"));
+                let rows = move |cx: &App| {
+                    let volume = Voxly::volume_of(&voxly, &id, &name, cx);
+                    let open = {
+                        let (voxly, key, id) = (voxly.clone(), key.clone(), id.clone());
+                        let (name, beside) = (name.clone(), beside.clone());
+                        move |window: &mut Window, cx: &mut App| {
+                            let _ = voxly.update(cx, |this, cx| {
+                                let (key, name) = (key.clone(), name.clone());
+                                this.open_profile(key, &id, name, &beside, window, cx);
+                            });
+                        }
+                    };
+                    let profile = Row::act("profile", say(words::PROFILE_CARD_OPEN, cx), open);
+                    let mut rows = vec![profile.icon(icons::PROFILE).into(), Item::Separator];
+                    rows.extend(volume.map(Item::from));
+                    rows
+                };
+                Menu::open(menu, title, place, rows, window, cx);
+            }
+        };
+        let by_key = menu.clone();
         Control {
             look,
             id: key.clone(),
@@ -91,6 +125,14 @@ impl Voxly {
         }
         .build(window, cx)
         .child(mark)
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            menu(Some(event.position), window, cx);
+        })
+        .on_key_down(move |event, window, cx| {
+            if layers::is_menu_key(event) {
+                by_key(None, window, cx);
+            }
+        })
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_profile(key.clone(), &id, name.clone(), &place, window, cx);
         }))

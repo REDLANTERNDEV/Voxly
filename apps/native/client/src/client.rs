@@ -23,14 +23,19 @@ use voxly_contract::{
     version::Outdated,
     voice::VoiceMemberState,
 };
-use voxly_media::{devices::Devices, recovery::Link, stats::PeerStats, video::Watching};
+use voxly_media::{
+    devices::{End, There},
+    recovery::Link,
+    stats::PeerStats,
+    video::Watching,
+};
 use voxly_platform::{
     activity::{self, Activity, Watch},
     capture::Source,
 };
 
 use crate::{
-    call::{CallTrouble, Happened, OwnVoice, Removed, Voice},
+    call::{CallTrouble, Happened, MicrophoneTest, OwnVoice, Removed, Voice},
     health,
     idle::{self, Idle},
     known::Channels,
@@ -38,16 +43,25 @@ use crate::{
     realtime::{Realtime, RealtimeEvent},
     roster::Roster,
     session::{self, Session, Standing, Why},
+    sound::{Setup, SoundSettings},
 };
 
 /// Before asking again for what the server did not answer about.
 const RECOVERY_RETRY: Duration = Duration::from_secs(2);
+/// How often to look whether the member speaks, as the web client does.
+const LISTEN_EVERY: Duration = Duration::from_millis(25);
 
 pub enum ClientCommand {
     Join(String),
     Leave,
     Mute(bool),
     Deafen(bool),
+    /// How everything is to sound from now on.
+    Sound(SoundSettings),
+    /// Whether to say which devices there are, now and whenever that changes.
+    ListDevices(bool),
+    /// Lets the member hear their own microphone, and nobody else.
+    TestMicrophone(bool),
     Watch {
         user: String,
         kind: MediaKind,
@@ -129,6 +143,12 @@ pub enum ClientEvent {
     Voice(OwnVoice),
     /// Everything about the call that does not work now.
     Troubles(Vec<CallTrouble>),
+    /// The answer to `ListDevices`.
+    Devices(There),
+    /// Whether the picked device opened. Told when it did not, and the one before is still in
+    /// use, and once it does after all.
+    Picked(End, bool),
+    MicrophoneTest(MicrophoneTest),
     /// Without a reason, the member left by themselves or is on the way to another channel.
     Left(Option<Removed>),
     /// The channel asked for could not be joined.
@@ -187,7 +207,7 @@ impl Client {
     pub fn start(
         session: Session,
         user: PublicUser,
-        devices: Devices,
+        sound: impl Into<Setup>,
     ) -> (
         mpsc::UnboundedSender<ClientCommand>,
         mpsc::UnboundedReceiver<ClientEvent>,
@@ -204,7 +224,7 @@ impl Client {
             session.clone(),
             realtime.clone(),
             user.id.clone(),
-            devices,
+            sound.into(),
             events.clone(),
             happened,
         );
@@ -238,6 +258,8 @@ impl Client {
     ) {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut listen = tokio::time::interval(LISTEN_EVERY);
+        listen.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut look = tokio::time::interval(activity::LOOK_EVERY);
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -289,7 +311,11 @@ impl Client {
                     Ok(())
                 }
                 _ = tick.tick(), if self.voice.is_busy() => {
-                    if self.voice.tick(&mut self.lists.known) {
+                    self.voice.tick(&mut self.lists.known);
+                    Ok(())
+                }
+                _ = listen.tick(), if self.voice.is_in_a_call() => {
+                    if self.voice.speaking() {
                         self.hear_activity(Activity::Input);
                     }
                     Ok(())
@@ -307,7 +333,7 @@ impl Client {
                 break;
             }
         }
-        self.voice.leave(None, &mut self.lists.known);
+        self.voice.end(&mut self.lists.known);
         if let Some(why) = self.signed_out {
             self.tell(ClientEvent::SignedOut(why));
         }
@@ -352,6 +378,9 @@ impl Client {
             ClientCommand::Leave => self.voice.leave(None, &mut self.lists.known),
             ClientCommand::Mute(muted) => self.voice.mute(muted),
             ClientCommand::Deafen(deafened) => self.voice.deafen(deafened),
+            ClientCommand::Sound(settings) => self.voice.set_sound(settings),
+            ClientCommand::ListDevices(on) => self.voice.list_devices(on),
+            ClientCommand::TestMicrophone(on) => self.voice.test_microphone(on),
             ClientCommand::Watch { user, kind, on } => {
                 self.voice.watch(user, kind, on, &self.lists.known);
             }
@@ -525,6 +554,7 @@ impl Client {
             RealtimeEvent::Answered(ticket, answer) => {
                 self.voice.answered(ticket, answer, &mut self.lists.known);
             }
+            RealtimeEvent::Interrupted(so) => self.voice.interrupted(so),
             RealtimeEvent::Message(name, arguments) => {
                 let payload = arguments.into_iter().next().unwrap_or_default();
                 match ServerEvent::read(&name, payload) {
