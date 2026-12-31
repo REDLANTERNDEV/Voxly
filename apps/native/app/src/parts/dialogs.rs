@@ -3,18 +3,19 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyView, App, ClickEvent, Context, ElementId, Entity, FocusHandle, FontWeight, Role,
-    SharedString, Task, Window, div, prelude::*, px,
+    AnyView, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Role, SharedString, Task,
+    Window, div, prelude::*, px,
 };
 
 use super::{
     buttons::{Button, IconButton, Tone},
     field::{Field, Kind, Submitted},
     layers::{self, Layer, Weight},
+    pages::heading,
 };
 use crate::{
     look::Look,
-    settings::{Said, fonts, look, say},
+    settings::{Said, look, say},
     web::{icons, words},
     words::Word,
 };
@@ -27,16 +28,9 @@ fn large(window: &Window) -> f32 {
 }
 
 fn title(look: &Look, text: SharedString, size: f32, cx: &App) -> impl IntoElement + use<> {
-    div()
-        .id("title")
-        .role(Role::Heading)
-        .aria_label(text.clone())
-        .font_family(fonts(cx).heading.clone())
-        .font_weight(FontWeight(610.))
-        .text_size(px(size))
+    heading("title", text, 2, size, cx)
         .line_height(px((size * 1.25).round()))
         .text_color(look.fg)
-        .child(text)
 }
 
 fn leave(_: &ClickEvent, window: &mut Window, cx: &mut App) {

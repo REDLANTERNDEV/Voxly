@@ -6,7 +6,7 @@ publish.workspace = true
 version.workspace = true
 
 [features]
-# A computer whose links can be given away, for the tests of the app.
+# A computer whose links can be given away and whose keys a test presses.
 pretend = []
 
 # No libwebrtc and no GPUI here, so the Windows code type-checks from a Mac:

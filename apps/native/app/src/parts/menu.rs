@@ -664,7 +664,7 @@ impl Menu {
                                 div()
                                     .flex_none()
                                     .font_weight(FontWeight::BOLD)
-                                    .child(format!("{value}%")),
+                                    .child(slider::Unit::Percent.shown(*value)),
                             ),
                     )
                     .child(track);
@@ -759,7 +759,7 @@ impl Menu {
                 What::Do(_) | What::Level { .. } => it,
             })
             .when_some(speaks, |it, (range, change)| {
-                slider::spoken(it, range, change)
+                slider::spoken(it, range, slider::Unit::Percent, change)
             })
             .when_some(row.dot, |it, colour| {
                 let dot = div().flex_none().size(px(10.)).rounded_full();

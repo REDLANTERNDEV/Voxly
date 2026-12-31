@@ -47,9 +47,13 @@ impl Computer {
 
     /// Whether the call gets sound, over more than one swell of the tone.
     fn is_heard(&self) -> bool {
-        (0..70).any(|_| {
-            std::thread::sleep(Duration::from_millis(10));
-            self.audio.microphone_level() > 0.01
+        self.pretend.record();
+        std::thread::sleep(Duration::from_millis(700));
+        let sent = self.pretend.recorded().sent;
+        // One block after the other, as the call gets them.
+        sent.chunks(480).any(|block| {
+            let energy: f32 = block.iter().map(|it| f32::from(*it).powi(2)).sum();
+            (energy / block.len() as f32).sqrt() > 0.01 * 32_768.0
         })
     }
 

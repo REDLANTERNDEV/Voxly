@@ -113,6 +113,34 @@ fn quitting_in_a_call_asks_once_and_cancel_leaves_the_call_alone(cx: &mut TestAp
     assert_eq!(times_quit(&computer), 1);
 }
 
+/// The program is gone right after this, so the server knows by then.
+#[gpui::test]
+fn the_end_of_the_program_says_that_the_member_left(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (voxly, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    let end = |cx: &mut VisualTestContext| {
+        voxly.update(cx, |voxly, cx| voxly.end(cx));
+    };
+    end(cx);
+    assert_eq!(computer.server.heard("voice:leave"), ["lobby"]);
+    // Windows signs out while the program ends anyway.
+    end(cx);
+    assert_eq!(computer.server.times_heard("voice:leave"), 1);
+}
+
+#[gpui::test]
+fn a_silent_server_holds_the_end_of_a_call_up_only_briefly(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (voxly, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    computer.server.fall_silent(true);
+    let start = std::time::Instant::now();
+    voxly.update(cx, |voxly, cx| voxly.end(cx));
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert_eq!(computer.server.heard("voice:leave"), ["lobby"]);
+}
+
 #[gpui::test]
 fn a_call_that_has_not_begun_and_a_share_are_asked_about_too(cx: &mut TestAppContext) {
     let computer = computer();
@@ -334,7 +362,9 @@ fn no_picture_is_made_ready_for_a_window_nobody_sees(cx: &mut TestAppContext) {
         height: 64,
     };
     let _entered = computer.runtime.enter();
-    let source = NativeVideoSource::new(size, false);
+    // `new` sends black pictures by itself until the first one, also before the window has
+    // said that it is hidden. This one sends only what it is given.
+    let source = NativeVideoSource::new_encoded(size);
     let track = PeerConnectionFactory::default().create_video_track("test", source.clone());
     let (ada, kind) = (String::from("ada"), MediaKind::Camera);
     let video = Arc::new(Watching::start(track, || {}));
@@ -639,6 +669,27 @@ fn a_call_the_member_agreed_to_end_is_not_asked_about_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_join_that_failed_meanwhile_is_no_call_to_ask_about(cx: &mut TestAppContext) {
+    let other = Computer::new();
+    let (computer, voxly, cx) = two(&other, cx);
+    computer.server.refuse_to_let_in("forbidden");
+    computer.server.hold_answers("voice:join");
+    press(cx, "LOBBY");
+    wait_until(|| computer.server.times_heard("voice:join") == 1);
+    computer.arrives(Arrival::Home, cx);
+    press(cx, "Launch Other");
+    assert!(shows(cx, "End the current call?"));
+    key(cx, "enter");
+    computer.server.let_answers_go("voice:join", false);
+    until(cx, |cx| {
+        voxly.read_with(cx, |voxly, _| !voxly.workspace.is_entering())
+    });
+    press(cx, "Launch Other");
+    assert!(!shows(cx, "End the current call?"));
+    wait_for(cx, "Link code");
+}
+
+#[gpui::test]
 fn turning_back_refuses_a_link_that_still_waits(cx: &mut TestAppContext) {
     let other = Computer::new();
     let (computer, voxly, cx) = two(&other, cx);
@@ -774,6 +825,102 @@ fn an_invite_is_not_taken_for_a_sign_in(cx: &mut TestAppContext) {
     computer.arrives(Arrival::Link(computer.link()), cx);
     wait_for(cx, "That link carries an Invite.");
     assert!(computer.saved().list().is_empty());
+}
+
+const INVITE: &str = "That link carries an Invite.";
+
+/// The link of an Invite, as the browser of somebody who is in here already opens it.
+fn invite(computer: &Computer) -> String {
+    let link = computer.link();
+    computer
+        .server
+        .expect_an_invite(link.rsplit('=').next().unwrap());
+    link
+}
+
+#[gpui::test]
+fn an_invite_is_said_to_whoever_is_in_already(cx: &mut TestAppContext) {
+    let computer = with_an_icon();
+    let link = invite(&computer);
+    let (_, cx) = open(&computer, cx);
+    assert!(!cx.simulate_close());
+    computer.arrives(Arrival::Link(link.clone()), cx);
+    wait_for(cx, INVITE);
+    assert!(!computer.around.hidden.get());
+    assert!(shows(cx, "GENERAL"));
+
+    // From Home, it leads back there.
+    let (_, cx) = open(&computer, cx);
+    computer.arrives(Arrival::Home, cx);
+    computer.arrives(Arrival::Link(link.clone()), cx);
+    wait_for(cx, INVITE);
+    assert!(shows(cx, "GENERAL"));
+
+    // It starts the program, which finds them signed in.
+    let (_, cx) = computer.open(Some(link), cx);
+    wait_for(cx, INVITE);
+    assert!(shows(cx, "GENERAL"));
+    let claims = "POST /api/devices/desktop-authorizations";
+    assert_eq!(computer.server.times_asked(claims), 0);
+}
+
+#[gpui::test]
+fn an_invite_of_another_installation_is_said_once_the_member_is_there(cx: &mut TestAppContext) {
+    let other = self::computer();
+    let (computer, _, cx) = two(&other, cx);
+    let keep = computer.folder.keep();
+    computer.runtime.block_on(other.server.sign_in(keep));
+    computer.arrives(Arrival::Link(invite(&other)), cx);
+    press(cx, "Open");
+    wait_for(cx, INVITE);
+    wait_until(|| other.server.sockets() == 1 && computer.server.sockets() == 0);
+}
+
+/// As a second link never replaces a sign-in that has begun, it says nothing beside one either.
+#[gpui::test]
+fn an_invite_that_comes_during_a_sign_in_elsewhere_does_nothing(cx: &mut TestAppContext) {
+    let other = Computer::new();
+    let (computer, voxly, cx) = two(&other, cx);
+    let link = invite(&computer);
+    other.server.answer_claims("pending");
+    computer.arrives(Arrival::Home, cx);
+    press(cx, "Launch Other");
+    sign_in_with_code(cx);
+    wait_for(cx, "42");
+    computer.arrives(Arrival::Link(link), cx);
+    std::thread::sleep(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(shows(cx, "42"));
+    assert!(voxly.read_with(cx, |voxly, _| voxly.said.is_none()));
+}
+
+#[gpui::test]
+fn a_link_that_is_no_invite_says_nothing_to_whoever_is_in(cx: &mut TestAppContext) {
+    let computer = with_an_icon();
+    let (voxly, cx) = open(&computer, cx);
+    let route = format!(
+        "GET /api/invite-launches/{}",
+        computer.link().rsplit('=').next().unwrap()
+    );
+    let mut times = 0;
+    let mut arrives = |cx: &mut VisualTestContext| {
+        computer.arrives(Arrival::Link(computer.link()), cx);
+        times += 1;
+        wait_until(|| computer.server.times_asked(&route) == times);
+        std::thread::sleep(Duration::from_millis(100));
+        cx.run_until_parked();
+        assert!(voxly.read_with(cx, |voxly, _| voxly.said.is_none()));
+        assert!(shows(cx, "GENERAL"));
+    };
+    arrives(cx);
+    // Nor does a question that nobody answered.
+    let refusal = http(503, "", &json!({}));
+    computer.server.instead(&route, Instead::Say(refusal));
+    arrives(cx);
+    // Without a sign-in in it there is nothing to ask about.
+    computer.arrives(Arrival::Link(plain(&computer)), cx);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(computer.server.times_asked(&route), 2);
 }
 
 /// Killed, a sign-in leaves its entry behind, and the next link starts this program.

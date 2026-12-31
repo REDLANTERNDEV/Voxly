@@ -26,7 +26,6 @@ use crate::session::Session;
 const ACK_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-#[derive(Debug)]
 pub enum RealtimeEvent {
     /// Also after every reconnect: a channel has to be joined again.
     Connected,

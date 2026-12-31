@@ -65,7 +65,6 @@ pub(crate) struct Shared {
     /// How loud the member made it, and whether Voxly suppresses its noise.
     gain: AtomicU32,
     suppressed: AtomicBool,
-    level: AtomicU32,
     speaks: AtomicBool,
     next_source: AtomicU64,
     /// The streams that may be used: the microphone's and the speakers'. 0 is none.
@@ -94,7 +93,6 @@ impl Shared {
             End::Microphone => {
                 let mut stages = self.stages.lock();
                 stages.end();
-                self.level.store(0, Ordering::Relaxed);
                 self.speaks.store(false, Ordering::Relaxed);
             }
             End::Speakers => self.mixer.lock().forget_what_is_over(),
@@ -140,7 +138,6 @@ impl Shared {
         if muted {
             block.fill(0);
         }
-        self.level.store(level(block).to_bits(), Ordering::Relaxed);
         send_block(&self.microphone, block, 1);
     }
 }
@@ -243,7 +240,6 @@ impl Audio {
             muted: AtomicBool::new(true),
             gain: AtomicU32::new(1_f32.to_bits()),
             suppressed: AtomicBool::new(false),
-            level: AtomicU32::new(0),
             speaks: AtomicBool::new(false),
             next_source: AtomicU64::new(1),
             lines: Default::default(),
@@ -330,10 +326,6 @@ impl Audio {
 
     pub fn set_deafened(&self, deafened: bool) {
         self.shared.mixer.lock().deafened = deafened;
-    }
-
-    pub fn microphone_level(&self) -> f32 {
-        f32::from_bits(self.shared.level.load(Ordering::Relaxed))
     }
 
     pub fn play(&self, track: RtcAudioTrack, voice: bool) -> Playing {

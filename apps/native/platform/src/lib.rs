@@ -16,6 +16,7 @@ pub mod locker;
 pub mod microphone;
 pub mod placement;
 pub mod setup;
+pub mod shortcuts;
 pub mod tray;
 pub mod window;
 

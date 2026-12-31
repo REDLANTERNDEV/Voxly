@@ -6,8 +6,8 @@ publish.workspace = true
 version.workspace = true
 
 [features]
-# A place for updates to come from, with keys made while a test runs.
-pretend = ["dep:minisign"]
+# A place for updates to come from, with keys made while a test runs, and a keyboard to press.
+pretend = ["dep:minisign", "voxly-platform/pretend"]
 
 [dependencies]
 anyhow = "1"

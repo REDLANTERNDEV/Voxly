@@ -169,6 +169,9 @@ async fn main() -> Result<()> {
                     | ClientEvent::Devices(_)
                     | ClientEvent::Picked(..)
                     | ClientEvent::MicrophoneTest(_)
+                    | ClientEvent::Recorded { .. }
+                    | ClientEvent::NotRecording { .. }
+                    | ClientEvent::LinkIsInvite
                     | ClientEvent::Members { .. },
                 ) => {}
             }

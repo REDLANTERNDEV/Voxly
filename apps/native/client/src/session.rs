@@ -695,13 +695,11 @@ impl Session {
             let launch = LaunchId { launch_id };
             let answer = match self.ask::<RequestAuthorization>(&launch).await {
                 Err(error) if is_reason(&error, "authorization_invalid") => {
-                    // The link of an Invite looks the same. This app cannot join with one yet.
-                    let invite = self.ask_about::<GetInviteLaunch>(&launch.launch_id, &());
-                    return Err(match invite.await {
-                        Ok(_) => Trouble::OpenLinkInvite.into(),
-                        // It could not say.
-                        Err(error) if Trouble::of(&error).may_pass() => error,
-                        Err(_) => Trouble::OpenLinkUsed.into(),
+                    let is_invite = self.is_invite(&launch.launch_id).await?;
+                    return Err(if is_invite {
+                        Trouble::OpenLinkInvite.into()
+                    } else {
+                        Trouble::OpenLinkUsed.into()
                     });
                 }
                 answer => answer?,
@@ -727,6 +725,16 @@ impl Session {
             session: self.clone(),
             runtime: tokio::runtime::Handle::current(),
         })
+    }
+
+    /// Whether a link with that `launch` carries an Invite. It looks like one that signs
+    /// somebody in, and this app cannot join with one yet. An error when nobody could say.
+    pub async fn is_invite(&self, launch: &str) -> Result<bool> {
+        match self.ask_about::<GetInviteLaunch>(launch, &()).await {
+            Ok(_) => Ok(true),
+            Err(error) if Trouble::of(&error).may_pass() => Err(error),
+            Err(_) => Ok(false),
+        }
     }
 
     /// Such a link only counts for the address the member chose. It carries no

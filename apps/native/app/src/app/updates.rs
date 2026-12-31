@@ -74,7 +74,7 @@ impl Voxly {
             return;
         }
         let mut lost = self.what_would_be_lost(cx);
-        if !self.what_would_end().is_empty() {
+        if self.would_end_a_call() {
             lost.push(own::UPDATE_ENDS);
         }
         lost.push(own::UPDATE_HELP);

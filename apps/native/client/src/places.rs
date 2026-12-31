@@ -99,7 +99,8 @@ impl Places {
             return Self::default();
         };
         let file = File::new(path, address, account);
-        let saved = file.drawer.read();
+        // At worst a Server opens its first channel, with nothing folded.
+        let saved = file.drawer.read().unwrap_or_default();
         Self {
             servers: saved
                 .iter()
@@ -234,7 +235,7 @@ impl File {
                     mine.remove(&server);
                 }
             }
-            is_new
+            is_new.then_some(|| ())
         });
     }
 }

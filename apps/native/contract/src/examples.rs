@@ -460,6 +460,29 @@ fn every_event_field_and_union_member_is_the_same_in_both_languages() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// Every field of a Mention, which has no `Debug` of its own. A new field does not compile
+/// until it is here.
+fn shown(mention: &MessageMention) -> String {
+    let MessageMention {
+        target,
+        id,
+        start,
+        end,
+        nickname,
+        mention_code,
+        author_deleted,
+        recipient_ids,
+        role_name,
+        role_color,
+        role_kind,
+        role_deleted,
+    } = mention;
+    let place = (target, id, start, end);
+    let person = (nickname, mention_code, author_deleted, recipient_ids);
+    let role = (role_name, role_color, role_kind, role_deleted);
+    format!("{place:?} {person:?} {role:?}")
+}
+
 /// What one rule answers here and in the shared table, or `None` for a rule that is not
 /// here. As text, because each rule answers with a type of its own.
 fn answers(rule: &str, case: &Value) -> Option<[String; 2]> {
@@ -486,7 +509,10 @@ fn answers(rule: &str, case: &Value) -> Option<[String; 2]> {
                 mentions(&expected["mentions"]),
             );
             let answer = rewrite_mention_labels(text(0), &mentions(&given[1]));
-            return Some([format!("{answer:?}"), format!("{expected:?}")]);
+            return Some([answer, expected].map(|(body, mentions)| {
+                let mentions: Vec<_> = mentions.iter().map(shown).collect();
+                format!("{body:?} {mentions:?}")
+            }));
         }
         _ => return None,
     };

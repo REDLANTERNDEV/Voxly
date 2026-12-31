@@ -106,6 +106,11 @@ own! {
     SIGNED_IN_AS: "Signed in to {name} as {nickname}",
         "{name} kurulumunda {nickname} olarak giriş yaptın";
     IN_BROWSER: "In your browser", "Tarayıcında";
+    MOUSE: "Mouse", "Fare";
+    SHORTCUTS_UNHEARD: "Your shortcuts do not work now. With push to talk or push to mute nobody hears you; open mic needs no shortcut.",
+        "Kısayolların şu anda çalışmıyor. Bas konuş veya bas sustur seçiliyken seni kimse duymaz; açık mikrofon kısayol gerektirmez.";
+    MODE_NEEDS_SHORTCUT: "First choose a shortcut for “{action}”.",
+        "Önce “{action}” için bir kısayol seç.";
     // From Sunday and from January, as calendars count them.
     DAYS: "Sun Mon Tue Wed Thu Fri Sat", "Paz Pzt Sal Çar Per Cum Cmt";
     HALVES: "AM PM", "ÖÖ ÖS";

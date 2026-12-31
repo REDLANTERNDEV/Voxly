@@ -52,7 +52,7 @@ pub struct MessageMentionInput {
 }
 
 /// A Mention as everyone receives it.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageMention {

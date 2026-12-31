@@ -53,9 +53,10 @@ pub enum Outcome {
     Entered(Box<Entered>),
     /// Back to the Installation that is open already.
     Back,
-    /// The address was forgotten, or the session there is over. What is kept for whoever
-    /// was in goes too.
+    /// The member forgot the address, and with it goes all that is kept for it.
     Forget(Address),
+    /// The session there ended while nobody was in. The places of whoever was go too.
+    Over(Address),
     /// What is not saved in the open Installation can go.
     Discard,
     /// The program can end without it.
@@ -85,6 +86,8 @@ pub struct Entered {
     pub session: Session,
     pub user: PublicUser,
     pub said: Option<Word>,
+    /// Of the link that led here, if no sign-in has used it.
+    pub launch: Option<String>,
     /// The member has agreed to end the call they are in.
     pub ends_call: bool,
 }
@@ -641,7 +644,7 @@ impl Entry {
             } => {
                 let ended = self.ended.remove(session.address());
                 if why.is_some() {
-                    cx.emit(Outcome::Forget(session.address().clone()));
+                    cx.emit(Outcome::Over(session.address().clone()));
                 }
                 let ended = match ended {
                     Some(Ending::SignedOut(why)) => Some(why),
@@ -656,7 +659,8 @@ impl Entry {
                     step: Step::Form,
                 };
                 self.show(page, window, cx);
-                if let Some(link) = going.link {
+                let link = self.going.as_mut().and_then(|going| going.link.take());
+                if let Some(link) = link {
                     self.use_link(link, window, cx);
                 }
             }
@@ -693,13 +697,17 @@ impl Entry {
         let kept = session.is_kept() || self.lab;
         self.code.update(cx, |code, cx| code.set("", cx));
         self.running = None;
-        let ends_call = self.going.take().is_some_and(|going| going.ends_call);
+        let (link, ends_call) = self
+            .going
+            .take()
+            .map_or((None, false), |going| (going.link, going.ends_call));
         self.said = None;
         self.page = Page::Home;
         cx.emit(Outcome::Entered(Box::new(Entered {
             session,
             user,
             said: (!kept).then_some(own::NOT_KEPT),
+            launch: link.and_then(|link| OpenLink::read(&link)?.launch),
             ends_call,
         })));
         cx.notify();
@@ -1604,8 +1612,8 @@ pub fn said(look: &Look, text: SharedString, wrong: bool) -> AnyElement {
 }
 
 const WIDTH: f32 = 480.;
-/// How long the end of the program waits for a server.
-const LAST_WORDS: Duration = Duration::from_secs(2);
+/// How long the end of the program waits for one server. The client's own wait is shorter.
+pub const LAST_WORDS: Duration = Duration::from_secs(2);
 
 /// What the window does on this computer. It moves with the rest below.
 fn general(look: &'static Look, cx: &App) -> impl IntoElement + use<> {

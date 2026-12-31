@@ -9,13 +9,13 @@ it gets fixes only, and nothing here may change it.
 
 ## Crates
 
-| Crate      | What it holds                                                                                                                                                                  | Uses                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                                             | all the others                  |
-| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                                            | `media`, `platform`, `contract` |
-| `media`    | The libwebrtc mesh, microphone, noise suppressor, speaking, mixer, cues, sent pictures, call numbers                                                                           | `platform`, `contract`          |
-| `platform` | Capture, input and locking, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, microphone permission, title bar, Preview's own names | none of ours                    |
-| `contract` | Wire types and the peer rules of `packages/shared`                                                                                                                             | none of ours                    |
+| Crate      | What it holds                                                                                                                                                                                       | Uses                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `app`      | The GPUI interface; the program is `voxly-preview`                                                                                                                                                  | all the others                  |
+| `client`   | Sign-in, HTTP, Socket.IO, the call's state; `headless` runs it bare                                                                                                                                 | `media`, `platform`, `contract` |
+| `media`    | The libwebrtc mesh, microphone, noise suppressor, speaking, mixer, cues, sent pictures, call numbers                                                                                                | `platform`, `contract`          |
+| `platform` | Capture, input and locking, the shortcuts' keys, the `voxly:` link, the one copy, icon beside the clock, window, encryption, files, language, microphone permission, title bar, Preview's own names | none of ours                    |
+| `contract` | Wire types and the peer rules of `packages/shared`                                                                                                                                                  | none of ours                    |
 
 - **Only `app` may depend on GPUI**, directly or through another crate, so that
   everything else is tested without a window. `contract/tests/boundaries.rs`
@@ -90,7 +90,7 @@ colours of both themes and of a call, the Role palette, the icons and the sounds
   position, or an update moves the choice. A row the member may not use is `locked` with the
   reason, and one with nothing to act on is `disabled`.
 - `Row::level` is a level inside a menu: left and right move it, up and down go on to another row.
-  `Menu::open_choices` lists the choices of a control below it.
+  `Menu::open_choices` lists the choices of a control below it, and `Picker` is that control.
 - Names and titles of what stays open are `Said`, read at every frame, so that they follow a
   change of language.
 - What can be higher than the window scrolls with `parts/scrolled`, so that the keyboard reaches
@@ -100,6 +100,8 @@ colours of both themes and of a call, the Role palette, the icons and the sounds
   list it came from.
 - A mark that says something, such as a presence dot, needs its word in the name of the control
   that holds it.
+- `parts/pages.rs` has the headings, quiet lines and cards of dialogs. A heading needs its level:
+  2 for the title, `SECTION` below it.
 
 A new part, or a new state of one, belongs in `app/src/gallery.rs` and in `lab/gallery.mjs`,
 which saves pictures of it beside the web client's own, in both themes and languages. Look at
@@ -184,10 +186,17 @@ Voxly Preview and an installed Voxly must be able to run side by side.
   or the connection is lost. It is written change by change, because another
   copy may have written the rest. A value this version does not know is kept
   when it saves. Write such files with `files::replace`.
-- `sound.json` holds how things sound by Installation and Account, and is in the local
-  application data, because it names devices of one computer. It holds no secret. It goes with
-  the address and stays after signing out, as on the web. Both files go through
-  `client/src/drawer.rs`.
+- `sound.json` holds how things sound and the member's shortcuts by Installation and Account, and
+  is in the local application data, because it names devices of one computer. It holds no secret.
+  Only the member's own "forget this address" removes it. It stays after signing out, as on the
+  web, and after a session that ended by itself.
+- Both files go through `client/src/drawer.rs`, which tells a missing file from one that another
+  program holds and one that is damaged. A held file is never written over: what could not be
+  written to `sound.json` waits for the next change or the end. A damaged one is written anew
+  with the mark `lost`, so that the member can save again. While `sound.json` is held, or has
+  the mark above an Account without a part of its own, that Account's shortcuts count as lost,
+  and nobody is heard by mistake until a microphone mode is chosen again. Never make defaults of
+  a file that is there and could not be read.
 - Only one copy runs. `instance::take_place` comes before the log, the links and
   the window. A later copy hands over its link, or asks the first to show itself,
   and ends. The place belongs to whoever holds the lock on `instance.lock`, which
@@ -215,6 +224,9 @@ Installations only ever open `voxly:`, so both programs share it.
   refuses is neither opened, saved nor passed on, and no server is asked about it.
   An unfamiliar address is asked about, and so is any link that would leave an open
   Installation. A second link never replaces a question or a sign-in that has begun.
+- Whoever is signed in needs no link to sign in with, but it may carry an Invite and looks the
+  same. `Voxly::ask_about_link` asks the server and says so if it does. Any other link says
+  nothing, and neither does a question without an answer or one during a sign-in elsewhere.
 - A link that the member did not start asks before it signs them in, and names the
   address and the Account. Until they agree the session is `session::Unasked`: on no
   disk, with no address saved and no new default, and ended on the server however it
@@ -233,12 +245,16 @@ Installations only ever open `voxly:`, so both programs share it.
 calls and ADR-0044 the hidden window.
 
 - Closing hides, or quits when the member chose that. It also quits when no icon
-  is there to bring the window back.
+  is there to bring the window back. Before it hides, `close_sound_and_shortcuts` ends a
+  microphone test, a recording and the listing of devices. Never leave that to a page that is
+  let go of, because a hidden window draws no frame.
 - Every way to quit goes through `Voxly::may_quit`, which asks once. What would be
   lost goes into `what_would_end`, a microphone test as well, since ADR-0022 counts
-  it. Nothing is let go of before the member has agreed. Windows itself ending
-  the session asks nothing.
-- `Voxly::end` settles the call, what is saved, the links and the icon. It may run twice.
+  it. The question speaks of a call only when `would_end_a_call`. Nothing is let go of
+  before the member has agreed. Windows itself ending the session asks nothing.
+- `Voxly::end` settles the call, what is saved, the links and the icon. It may run twice. It
+  waits until the server has heard that the member left, for two seconds at most, because the
+  program is gone right after.
 - GPUI draws no window that cannot be seen. Do no work for one either: pictures
   are not converted while it is hidden. Calls, lists and messages go on.
 - Windows calls back into the window from `ShowWindow` and `SetWindowPos`. Call
@@ -355,6 +371,8 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
 - `platform::activity` says that there was input or that the computer was locked. Never let it
   say what was typed, where, or in which program. Outside Windows it sees nothing, and only
   input in the window counts.
+- Beginning to speak counts as input, and going on does not: somebody may talk while they lock the
+  computer.
 - Only a change of Idle is sent, and it is said once more after a connect if it is still true.
   Locking makes the member Idle at once but does not bring the move to the AFK room closer:
   `Idle::moves_to` counts real input, and only where input in every program is seen. The
@@ -384,10 +402,11 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
   headset, `outage.rs` for the time after a lost connection, `held.rs` for signals that wait,
   `relays.rs` for credentials, and `media/src/recovery.rs` and `stalls.rs` for one connection.
   Change a rule there, not where it is used.
-- Only `Voice::use_microphone` turns the microphone and deafen, and it asks `Controls`, and whether
-  the member tests their microphone: then nobody hears them. The microphone is silent until the
-  server let the member in, and nothing but a press, a join, a move or such a test opens it. Undeafening waits for the server's yes, and while the member is away
-  nobody undeafens or goes live, since an owner may have muted them meanwhile. A deafen without
+- Only `Voice::use_microphone` turns the microphone and deafen, and it asks `Controls`, then
+  `Holds` for a shortcut that is held, and whether the member tests their microphone: then nobody
+  hears them. The microphone is silent until the server let the member in, and nothing but a press,
+  a join, a move or such a test opens it. Undeafening waits for the server's yes, and while the
+  member is away nobody undeafens or goes live, since an owner may have muted them meanwhile. A deafen without
   an answer stays, and only a refusal of the deafen itself undoes it. `client/tests/voice.rs`
   writes down every instant at which the member could be heard: extend it with any new way to
   restore something.
@@ -399,14 +418,16 @@ and `idle.rs` when the member is Idle. `platform/activity.rs` sees input. `app/s
   is asked for again once the server has said who is there. Unlike on the web, a channel that is
   gone or closed to the member ends the call at once, because trying again cannot help.
 - A leave without a connection is said on the next one. Otherwise the server holds the place for
-  a member who is connected again, and the others see them in the channel.
+  a member who is connected again, and the others see them in the channel. So a program that
+  finds its member in a channel from before it started gives that place back once. The server
+  ignores that when another Device holds the call.
 - Whoever an owner muted is not played, whatever still arrives from them.
 - Sound devices are followed in `media/src/devices.rs`, on a thread of their own. One that is
   lost comes back by itself with what the member had. One that did not open is tried again
   only when asked. A call goes on without a microphone or a speaker, and says so.
 - `Devices::Pretend` is a computer whose devices a test plugs, unplugs and refuses, and it
   notes what happened to the microphone.
-- In the dock, what an owner or the AFK channel did is red and cannot be pressed. The member's
+- In the dock, what an owner or the AFK room did is red and cannot be pressed. The member's
   own mute and deafen look as they do on the web.
 - Offer only codecs that can be both sent and received. libwebrtc lists H.264
   variants for receiving that it cannot decode, and then refuses its own offer.
@@ -453,6 +474,51 @@ are about browsers and have no part here: a level is a plain factor in the mixer
 - Tests use `Devices::Pretend`, which records what would be played, by device. Play nothing
   through the real speakers.
 
+## Shortcuts
+
+ADR-0020 holds what a shortcut may do. In `platform/src/shortcuts`, `hook.rs` sees keys and mouse
+buttons on Windows, `gates.rs` says which shortcut is held, and `recorder.rs` what the member
+presses to choose one. In `client`, `shortcuts.rs` has the settings and their rules, and `holds.rs`
+what a held shortcut does to the microphone. `app/src/app/shortcuts.rs` has the dialog.
+
+- **Nothing typed is kept.** The hook compares each key with the modifiers and the keys of the
+  shortcuts, and forgets every other at once. Others are read only while the member records, only
+  with Voxly in front and the focus on the field. All of it goes as the recording ends, but for a
+  chord that is taken, which the dialog names until it closes. No key is written to the log at any
+  level. Nothing that holds one has `Debug`, and the settings print none: `client/tests/secrecy.rs`
+  checks both.
+- **The hook takes no key away.** It always passes on what it got, also a shortcut and while the
+  member records. Every key of the computer waits for its thread, so it does no more there than
+  compare and send. There is a hook only during a recording and in a call with a shortcut. A
+  recording has one for the mouse too, a call only when a shortcut has a button of it.
+- What decides knows nothing of Windows and is tested on every computer. Add a rule there and not
+  in `hook.rs`.
+- A shortcut never joins a call and never opens a microphone. Whatever blocks the button in the dock
+  blocks the shortcut: an owner, the AFK room, a test of the microphone, a lost connection.
+- Each recording has a number. News of an earlier one may still be on its way when the next begins,
+  and the window ignores it.
+- `Holds` only takes away from what `Controls` allows. Every lock, deafen, move, lost connection,
+  test, recording and changed shortcut ends a push to talk, and it needs a new press. The release
+  delay makes longer what was there and begins nothing.
+- **A doubt is silence.** Windows does not say that a key went up while the lock screen or an
+  administrator's window has the keyboard. So the hook's thread looks at held keys every 50 ms, and
+  a push to talk ends when its key is up. A push to mute goes on until the keyboard can be seen
+  again, and begins as well when only a look shows it. After a second without a word from that
+  thread nobody is heard by either.
+  Without a hook, an open microphone goes on and in both other modes nobody hears the member.
+- Another program's hook can take a key for itself, and Windows never counts it as down. That looks
+  like a release nobody saw: a push to talk ends, a push to mute goes on until the hook hears of its
+  end, and mute and deafen take the repeats for one press.
+- Windows counts a left Control as down while AltGr is. `Gates::seen` leaves it out.
+- Beside a key, a shortcut begins only without any other kind of modifier. Once held, others change
+  nothing. A shortcut of modifiers alone goes with any other key.
+- `OwnVoice::on` is what the member's mute and the locks say, and `heard` what others get. The dock
+  and the cues follow `on`, so that push to talk makes no cue at every press.
+- GPUI does not register for raw input. A program that does gets no keys in a keyboard hook while
+  its own window is in front (ADR-0020): check that when GPUI is upgraded.
+- `Keys::Pretend` is a keyboard that a test presses. It can lose a release, go behind the lock
+  screen, refuse and hang.
+
 ## Privacy
 
 - The log and the numbers a member copies hold no address, Link code, cookie,
@@ -463,9 +529,9 @@ are about browsers and have no part here: a level is a plain factor in the mixer
   WebSocket library would write its request, and that holds the session.
 - A type that holds a session, cookie or launch secret does not implement
   `Debug`. List a new one in `client/tests/secrecy.rs`. Signals do, and carry connection passwords: never log one.
-- The types of a Server, a channel, a category, a Role and a person have no `Debug` either: a
-  member can lose sight of a channel, what somebody is called is not for others to read, and a
-  log stays.
+- The types of a Server, a channel, a category, a Role, a person, a message, a Mention and who is
+  in a call have no `Debug` either, and neither has a server's event or how things sound: a member
+  can lose sight of a channel, what somebody is called is not for others to read, and a log stays.
 - Installations are reached over HTTPS. Plain HTTP is for loopback only.
   Redirects are not followed.
 

@@ -11,19 +11,26 @@ use serde_json::json;
 use support::{Folder, Instead, Server, channels, http, in_voice, is_lost, person, role, room};
 use tokio::sync::{mpsc, oneshot};
 use voxly_client::{
-    Client, ClientCommand, ClientEvent, Profiled,
+    Client, ClientCommand, ClientEvent, Profiled, RealtimeEvent,
     keep::Keep,
     known::Channels,
     roster::{Members, Person, Roster},
     session::{Claim, Opened, Session, Standing, Unasked},
+    shortcuts::MicrophoneMode,
+    sound::{Setup, SoundSettings},
     start_log,
 };
 use voxly_contract::{
-    people::{MemberProfile, RoleSummary},
+    chat::{ChatMessage, ChatMessageReply},
+    events::ServerEvent,
+    mention::MessageMention,
+    people::{MemberProfile, PresenceUser, PublicUser, RoleSummary},
     requests::{GetServers, RoomsResponse, ServerDirectoryResponse, ServerRolesResponse},
     rooms::{CategorySummary, JoinedServer, RoomSummary},
+    voice::{OwnVoiceState, VoiceMemberState, VoiceSnapshot},
 };
 use voxly_media::devices::Devices;
+use voxly_platform::shortcuts::{Action, Binding, Draft, Heard, Keys, Listening, Pretend, Wanted};
 
 /// Fails to compile once the type implements `Debug`.
 macro_rules! says_nothing {
@@ -55,8 +62,43 @@ says_nothing!(
     MemberProfile,
     Profiled,
     ServerDirectoryResponse,
-    ServerRolesResponse
+    ServerRolesResponse,
+    PublicUser,
+    PresenceUser,
+    VoiceMemberState,
+    VoiceSnapshot,
+    OwnVoiceState,
+    ChatMessage,
+    ChatMessageReply,
+    MessageMention,
+    ServerEvent,
+    RealtimeEvent,
+    SoundSettings
 );
+
+// Nor which keys the member presses, or chose.
+says_nothing!(
+    Binding,
+    Draft,
+    Heard,
+    Wanted,
+    Keys,
+    Listening,
+    ClientEvent,
+    ClientCommand
+);
+
+#[test]
+fn the_settings_show_no_key() {
+    let mut setup = Setup::from(Devices::Synthetic);
+    let shortcuts = &mut setup.settings.shortcuts;
+    let chosen = Binding::read("ControlRight+F13");
+    shortcuts.set(Action::PushToTalk, chosen).unwrap();
+    let shown = format!("{shortcuts:?} {shortcuts:#?}");
+    for part in ["F13", "Control", "KeyM", "KeyD", "Binding"] {
+        assert!(!shown.contains(part), "{part} is in {shown}");
+    }
+}
 
 #[derive(Clone, Default)]
 struct Written(Arc<Mutex<Vec<u8>>>);
@@ -79,6 +121,46 @@ async fn until(
     let found = async { while !wanted(&events.recv().await.expect("the client ended")) {} };
     let found = tokio::time::timeout(Duration::from_secs(10), found).await;
     found.expect("the client said nothing of the kind");
+}
+
+const LAUNCH: &str = "12345678-1234-1234-1234-123456789abc";
+const TYPED: [&str; 4] = ["Backquote", "F13", "Numpad7", "Slash"];
+
+/// The member records a shortcut, joins, uses it and types something else.
+async fn type_everywhere(
+    keyboard: &Pretend,
+    commands: &mpsc::UnboundedSender<ClientCommand>,
+    events: &mut mpsc::UnboundedReceiver<ClientEvent>,
+    setup: Setup,
+) {
+    let press = |command| assert!(commands.send(command).is_ok());
+    press(ClientCommand::RecordShortcut(Some(1)));
+    while !keyboard.is_heard() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    keyboard.press("F13");
+    let chosen =
+        |event: &ClientEvent| matches!(event, ClientEvent::Recorded { draft: Some(_), .. });
+    until(events, chosen).await;
+    keyboard.release("F13");
+    keyboard.press("Escape");
+    let over = |event: &ClientEvent| matches!(event, ClientEvent::NotRecording { .. });
+    until(events, over).await;
+    let mut settings = setup.settings;
+    let shortcuts = &mut settings.shortcuts;
+    let chosen = Binding::read("F13");
+    shortcuts.set(Action::PushToTalk, chosen).unwrap();
+    shortcuts.set_mode(MicrophoneMode::PushToTalk).unwrap();
+    press(ClientCommand::Sound(settings));
+    press(ClientCommand::Join("vault".into()));
+    until(events, |event| matches!(event, ClientEvent::Joined { .. })).await;
+    for key in TYPED {
+        keyboard.press(key);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        keyboard.release(key);
+    }
+    press(ClientCommand::Leave);
+    until(events, |event| matches!(event, ClientEvent::Left(_))).await;
 }
 
 /// The whole life of a session with the log at its loudest.
@@ -105,8 +187,24 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
     server.set_roles("a", &[role("a", "cabal", 1)]);
     let session = server.sign_in(folder.keep()).await;
     let user = session.me().await.unwrap();
-    let (commands, mut events) = Client::start(session.clone(), user, Devices::Synthetic);
+    let keyboard = Pretend::default();
+    let mut setup = Setup::from(Devices::Synthetic);
+    setup.keys = Keys::Pretend(keyboard.clone());
+    let (commands, mut events) = Client::start(session.clone(), user, setup.clone());
     until(&mut events, |event| matches!(event, ClientEvent::Listed)).await;
+    type_everywhere(&keyboard, &commands, &mut events, setup).await;
+    // Whether a link is an Invite, once without an answer.
+    let route = format!("GET /api/invite-launches/{LAUNCH}");
+    server.instead(&route, Instead::Lose);
+    server.expect_an_invite(LAUNCH);
+    for _ in 0..2 {
+        let _ = commands.send(ClientCommand::AskAboutLink(LAUNCH.into()));
+    }
+    until(&mut events, |event| {
+        matches!(event, ClientEvent::LinkIsInvite)
+    })
+    .await;
+    assert_eq!(server.times_asked(&route), 2);
     let unreadable = "HTTP/1.1 200 OK\r\n\r\n{\"profile\":\"nemesis\"}";
     server.instead(
         "GET /api/servers/a/members/nemesis/profile",
@@ -165,13 +263,14 @@ async fn neither_the_log_nor_the_disk_shows_a_secret() {
 
     let mut secrets = server.tokens();
     assert!(secrets.len() >= 3);
-    let more = ["ABCD-EFGH", "claim-token", "voxly_session", "Deniz"];
+    let more = [LAUNCH, "ABCD-EFGH", "claim-token", "voxly_session", "Deniz"];
     let names = [
         "vault", "VAULT", "diary", "DIARY", "hall", "Hideout", "mallory", "MALLORY", "nemesis",
         "NEMESIS", "cabal", "CABAL",
     ];
     secrets.extend(names.map(String::from));
     secrets.extend(more.map(String::from));
+    secrets.extend(TYPED.map(String::from));
     secrets.push(server.address.replace("http://", ""));
     let written = written.0.lock().clone();
     let log = String::from_utf8_lossy(&written);

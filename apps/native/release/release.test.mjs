@@ -29,6 +29,12 @@ function signer() {
   };
 }
 
+test("installed programs look for the name that a release gives its installer", () => {
+  const program = readFileSync(new URL("../client/src/updates/mod.rs", import.meta.url), "utf8");
+  const [, name] = program.match(/pub fn file_name\(version: Version\) -> String \{\s*format!\("([^"]+)"\)/);
+  assert.equal(name.replace("{version}", "1.2.3"), installerName("1.2.3"));
+});
+
 const maintainer = signer();
 const installer = Buffer.from("MZ an installer");
 const says = (version, name = installerName(version)) => `timestamp:1\tfile:${name}\tversion:${version}`;

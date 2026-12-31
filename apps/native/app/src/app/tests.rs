@@ -6,6 +6,8 @@ mod around;
 mod people;
 #[path = "real/tests.rs"]
 mod real;
+#[path = "shortcuts/tests.rs"]
+mod shortcuts;
 #[path = "sound/tests.rs"]
 mod sound;
 #[path = "updates/tests.rs"]
@@ -96,6 +98,20 @@ fn wait_until_gone(cx: &mut VisualTestContext, text: &str) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("“{text}” stayed");
+}
+
+/// The program, its own runtime and the seconds go on until then.
+#[track_caller]
+fn until(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        cx.executor().advance_clock(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it never happened");
 }
 
 /// For so long that the window says so.

@@ -41,18 +41,23 @@ use voxly_media::{
     stats::{PeerStats, summarize},
     video::{Share, Watching},
 };
-use voxly_platform::capture::Source;
+use voxly_platform::{
+    capture::Source,
+    shortcuts::{Action, Binding, Heard, Listening, Wanted},
+};
 
 use crate::{
     client::ClientEvent,
     controls::{Controls, Unmuted},
     cues::{Cue, Cues},
     held::Held,
+    holds::Holds,
     known::Known,
     outage::{Due, Outage},
     realtime::Realtime,
     relays::Relays,
     session::Session,
+    shortcuts::MicrophoneMode,
     sound::{Setup, SoundSettings, gain},
 };
 
@@ -78,11 +83,14 @@ pub enum Removed {
 pub struct OwnVoice {
     /// Whether the others can hear the member.
     pub heard: bool,
+    /// Whether they could, as far as mute, deafen and the locks go. With push to talk that is
+    /// not the same.
+    pub on: bool,
     /// By the member themselves.
     pub deafened: bool,
     pub owner_muted: bool,
     pub owner_deafened: bool,
-    /// Nobody is heard in the AFK channel.
+    /// Nobody is heard in the AFK room.
     pub locked: bool,
 }
 
@@ -100,6 +108,8 @@ pub enum CallTrouble {
     NotWatching,
     /// The server did not take the change, so it is as it was.
     Deafen,
+    /// Nobody can listen for them.
+    Shortcuts,
 }
 
 /// The member listens to their own microphone, and is deafened for as long as that takes.
@@ -127,6 +137,7 @@ pub(crate) enum Happened {
     Relays(Result<RtcConfigResponse>),
     Sound(u64, Change),
     Peer(String, u64, Report),
+    Keys(u64, Heard),
 }
 
 struct Asked {
@@ -220,6 +231,15 @@ struct Call {
     speaking: bool,
 }
 
+/// What the member's keys are watched for.
+#[derive(Default, PartialEq, Eq)]
+enum Watched {
+    #[default]
+    Nothing,
+    Shortcuts(Vec<(Action, Binding)>),
+    Recording(u32),
+}
+
 #[derive(Default)]
 struct Troubles {
     join: bool,
@@ -227,6 +247,7 @@ struct Troubles {
     speakers: bool,
     back: Option<CallTrouble>,
     deafen: bool,
+    shortcuts: bool,
 }
 
 pub(crate) struct Voice {
@@ -254,11 +275,19 @@ pub(crate) struct Voice {
     joining: Option<Joining>,
     /// A channel the server may still hold the member in, while on this side they are not.
     strayed: Option<String>,
+    /// The program may have died in a call, and nobody has said goodbye there.
+    may_owe_goodbye: bool,
     call: Option<Call>,
     outage: Outage,
     held: HashMap<String, Held>,
     asked: Vec<Asked>,
     is_connected: bool,
+    holds: Holds,
+    /// Whether the shortcuts let the member through now.
+    is_let_through: bool,
+    recording: Option<u32>,
+    watched: Watched,
+    listening: Option<(u64, Listening)>,
     troubles: Troubles,
     /// What the window was told.
     shown: (OwnVoice, Vec<CallTrouble>, MicrophoneTest),
@@ -281,6 +310,8 @@ impl Voice {
         events: mpsc::UnboundedSender<ClientEvent>,
         happened: mpsc::UnboundedSender<Happened>,
     ) -> Self {
+        let mut holds = Holds::default();
+        holds.set_mode(setup.settings.shortcuts.mode());
         Self {
             session,
             realtime,
@@ -300,11 +331,17 @@ impl Voice {
             rings: None,
             joining: None,
             strayed: None,
+            may_owe_goodbye: true,
             call: None,
             outage: Outage::default(),
             held: HashMap::new(),
             asked: Vec::new(),
             is_connected: false,
+            is_let_through: holds.let_through(),
+            holds,
+            recording: None,
+            watched: Watched::Nothing,
+            listening: None,
             troubles: Troubles::default(),
             shown: Default::default(),
         }
@@ -452,6 +489,7 @@ impl Voice {
     /// Asks the server once the microphone and the relays have had their time.
     fn go_on_joining(&mut self) {
         let is_waiting_for_relays = self.relays.is_asking() && !self.relays.is_fresh(wall());
+        let is_let_through = self.holds.let_through_anew();
         let Some(joining) = self
             .joining
             .as_mut()
@@ -463,7 +501,7 @@ impl Voice {
         if !is_ready && joining.since.elapsed() < PATIENCE {
             return;
         }
-        let media = joining.controls.media();
+        let media = told(&joining.controls, is_let_through);
         joining.sent = Some(media.clone());
         let request = VoiceJoinRequest {
             media_instance_id: Some(joining.instance.clone()),
@@ -527,12 +565,18 @@ impl Voice {
         self.outage.restored();
         self.troubles.back = None;
         self.asked.clear();
+        self.holds.cut();
+        if self.troubles.shortcuts {
+            // Another channel is another try.
+            self.watched = Watched::Nothing;
+        }
         let mut controls = joining.controls;
         // Whatever changed since then is still to be said.
-        let is_unchanged = joining.sent.as_ref() == Some(&controls.media());
+        let media = told(&controls, self.holds.let_through());
+        let is_unchanged = joining.sent.as_ref() == Some(&media);
         controls.entered(&own.moderation, is_afk(known, &joining.room));
         if is_unchanged {
-            controls.answered(&own.media, &own.moderation);
+            controls.answered(media.mic, &own.media, &own.moderation);
         }
         known.set_joined(Some(joining.room.clone()));
         self.call = Some(Call {
@@ -593,6 +637,7 @@ impl Voice {
     /// The client ends, and nobody is there to hear a cue to its end.
     pub fn end(&mut self, known: &mut Known) {
         self.setup.settings.cues.on = false;
+        self.recording = None;
         self.test = None;
         self.lists_devices = false;
         self.leave(None, known);
@@ -680,9 +725,17 @@ impl Voice {
         self.send_media();
     }
 
-    /// Makes the microphone and deafen follow the controls, and a test. Nothing else touches
-    /// either.
+    /// Makes the microphone and deafen follow the controls, the shortcuts that are held, and a
+    /// test. Nothing else touches either.
     fn use_microphone(&mut self) {
+        self.watch_keys();
+        let is_on = self.is_on();
+        if !is_on {
+            // Whatever silenced the member, holding on to a key does not undo it.
+            self.holds.cut();
+        }
+        self.is_let_through = self.lets_through();
+        let is_heard = is_on && self.is_let_through;
         let Some(sound) = self.sound.as_mut() else {
             return;
         };
@@ -691,9 +744,7 @@ impl Voice {
             sound.audio.listen_to_microphone(false);
         }
         let call = self.call.as_ref().map(|call| &call.controls);
-        // During a test nobody hears the member, whatever the controls say meanwhile.
         let is_apart = self.test.is_some();
-        let is_heard = !is_apart && call.is_some_and(Controls::is_heard);
         sound.audio.set_muted(!is_heard);
         let is_deafened = call.is_some_and(|controls| is_apart || !controls.hears_members());
         sound.audio.set_deafened(is_deafened);
@@ -716,6 +767,162 @@ impl Voice {
             sound.audio.listen_to_microphone(true);
         }
         sound.is_monitored = is_monitored;
+    }
+
+    /// Whether the member would be heard without the shortcuts. During a test nobody hears them,
+    /// whatever the controls say meanwhile.
+    fn is_on(&self) -> bool {
+        let is_heard = |call: &Call| call.controls.is_heard();
+        self.test.is_none() && self.call.as_ref().is_some_and(is_heard)
+    }
+
+    /// While the server is away nobody goes live: an owner may have muted the member since.
+    fn lets_through(&self) -> bool {
+        self.holds.let_through() && (self.is_let_through || !self.outage.is_away())
+    }
+
+    // The shortcuts.
+
+    /// In a call with a shortcut, or while the member chooses one. Otherwise nobody looks at a
+    /// key.
+    fn watch_keys(&mut self) {
+        let used = self.setup.settings.shortcuts.used();
+        let watched = if let Some(recording) = self.recording {
+            Watched::Recording(recording)
+        } else if self.call.is_some() && !used.is_empty() {
+            Watched::Shortcuts(used)
+        } else {
+            Watched::Nothing
+        };
+        if self.watched == watched {
+            return;
+        }
+        self.troubles.shortcuts = false;
+        self.listening = None;
+        self.holds.cut();
+        let wanted = match &watched {
+            Watched::Nothing => {
+                self.holds.is_unwatched();
+                None
+            }
+            Watched::Shortcuts(all) => Some(Wanted::Shortcuts(all.clone())),
+            Watched::Recording(_) => Some(Wanted::Recording),
+        };
+        self.watched = watched;
+        if let Some(wanted) = wanted {
+            let number = self.number();
+            let happened = self.happened.clone();
+            let listening = self.setup.keys.listen(wanted, move |heard| {
+                let _ = happened.send(Happened::Keys(number, heard));
+            });
+            self.listening = Some((number, listening));
+        }
+    }
+
+    fn keys_changed(&mut self, heard: Heard) {
+        let now = Instant::now();
+        match heard {
+            // While the member records one, push to mute stays as it was. Without its shortcut
+            // it stays silent.
+            Heard::Ready { .. } if self.recording.is_some() || !self.has_its_shortcut() => {}
+            Heard::Ready { is_muting } => self.holds.mute(now, is_muting),
+            Heard::Failed => {
+                self.holds.is_unwatched();
+                if self.recording.is_some() {
+                    self.recording_ended(true);
+                } else {
+                    self.troubles.shortcuts = true;
+                }
+            }
+            Heard::NotRecording => self.recording_ended(false),
+            Heard::Recorded(draft) => {
+                if let Some(recording) = self.recording {
+                    self.tell(ClientEvent::Recorded { recording, draft });
+                }
+                return;
+            }
+            Heard::Still => return self.holds.is_still_held(now),
+            Heard::Watching => {
+                if !self.holds.is_watched(now) {
+                    return;
+                }
+            }
+            Heard::Pressed(Action::Mute) => return self.turn_mute(),
+            Heard::Pressed(Action::Deafen) => return self.turn_deafen(),
+            Heard::Pressed(Action::PushToTalk) => {
+                if self.may_press() && self.is_on() {
+                    self.holds.talk(now);
+                }
+            }
+            Heard::Pressed(Action::PushToMute) => self.holds.mute(now, true),
+            Heard::Released(Action::PushToTalk) => {
+                let delay = self.setup.settings.shortcuts.release_delay();
+                self.holds
+                    .stop_talking(now, Duration::from_millis(delay.into()));
+            }
+            Heard::Lost(Action::PushToTalk) => self.holds.cut(),
+            Heard::Released(Action::PushToMute) | Heard::Lost(Action::PushToMute) => {
+                self.holds.mute(now, false);
+            }
+            Heard::Released(_) | Heard::Lost(_) => return,
+        }
+        self.changed();
+    }
+
+    fn has_its_shortcut(&self) -> bool {
+        self.setup.settings.shortcuts.is_complete()
+    }
+
+    /// Whether the buttons in the dock could be pressed, too, and no test is still to be taken
+    /// back.
+    fn may_press(&self) -> bool {
+        let is_apart = |call: &Call| self.test.is_some() || call.deafened_for_test;
+        let is_apart = self.call.as_ref().is_none_or(is_apart);
+        !is_apart && self.is_connected && !self.outage.is_away()
+    }
+
+    /// Unlike the button, it never opens a microphone.
+    fn turn_mute(&mut self) {
+        if !self.may_press() {
+            return;
+        }
+        let is_on = self.is_on();
+        if is_on || self.all_controls().all(|controls| controls.is_live()) {
+            self.mute(is_on);
+        }
+    }
+
+    fn turn_deafen(&mut self) {
+        let Some(call) = self.call.as_ref().filter(|_| self.may_press()) else {
+            return;
+        };
+        if !call.controls.moderation().deafened {
+            let is_deafened = call.controls.is_deafened() && !call.undeafening;
+            self.deafen(!is_deafened);
+        }
+    }
+
+    /// While the member chooses a shortcut none of them does anything.
+    pub fn record_shortcut(&mut self, recording: Option<u32>) {
+        if mem::replace(&mut self.recording, recording) != recording {
+            self.changed();
+        }
+    }
+
+    fn recording_ended(&mut self, failed: bool) {
+        if let Some(recording) = self.recording.take() {
+            self.tell(ClientEvent::NotRecording { recording, failed });
+        }
+    }
+
+    /// When a held shortcut ends by itself.
+    pub fn hold_ends(&self) -> Option<Instant> {
+        self.holds.ends()
+    }
+
+    pub fn end_hold(&mut self) {
+        self.holds.end_what_is_due(Instant::now());
+        self.changed();
     }
 
     // A test of the microphone.
@@ -798,6 +1005,8 @@ impl Voice {
             }
         }
         self.set_levels();
+        self.holds.set_mode(self.setup.settings.shortcuts.mode());
+        self.changed();
     }
 
     fn set_levels(&self) {
@@ -927,12 +1136,22 @@ impl Voice {
             return OwnVoice::default();
         };
         OwnVoice {
-            heard: controls.is_heard(),
+            heard: controls.is_heard() && self.is_let_through,
+            on: controls.is_heard(),
             deafened: controls.is_deafened(),
             owner_muted: controls.moderation().muted,
             owner_deafened: controls.moderation().deafened,
             locked: controls.is_locked_by_room(),
         }
+    }
+
+    /// On a computer that never hears them that is no news, unless nobody hears the member
+    /// without them.
+    fn lacks_shortcuts(&self) -> bool {
+        let shortcuts = &self.setup.settings.shortcuts;
+        let is_needed = shortcuts.mode() != MicrophoneMode::Open;
+        let is_broken = self.troubles.shortcuts && (is_needed || self.setup.keys.are_heard());
+        self.call.is_some() && (is_broken || !self.has_its_shortcut())
     }
 
     /// Tells the window what changed, and nothing twice.
@@ -954,6 +1173,7 @@ impl Voice {
             self.troubles.microphone,
             is_so(self.troubles.speakers, CallTrouble::NoSpeakers),
             is_so(self.troubles.deafen, CallTrouble::Deafen),
+            is_so(self.lacks_shortcuts(), CallTrouble::Shortcuts),
         ];
         let troubles: Vec<_> = all.into_iter().flatten().collect();
         if self.shown.1 != troubles {
@@ -971,19 +1191,19 @@ impl Voice {
         }
         self.shown = (voice, troubles, test);
         let room = self.call.as_ref().map(|call| &*call.room);
-        let cue = self.cues.own(room, voice.heard, voice.deafened);
+        let cue = self.cues.own(room, voice.on, voice.deafened);
         self.play(cue);
     }
 
     /// What the server is to know. An undeafen counts in it before it counts here.
-    fn media(call: &Call) -> VoiceMediaState {
+    fn media(call: &Call, is_let_through: bool) -> VoiceMediaState {
         let mut controls = call.controls.clone();
         if call.undeafening {
             controls.deafen(false);
         }
         VoiceMediaState {
             screen: call.share.is_some() || call.starting.is_some(),
-            ..controls.media()
+            ..told(&controls, is_let_through)
         }
     }
 
@@ -995,7 +1215,7 @@ impl Voice {
         let Some(call) = self.call.as_mut() else {
             return;
         };
-        let media = Self::media(call);
+        let media = Self::media(call, self.is_let_through);
         if call.told.as_ref() == Some(&media) {
             return;
         }
@@ -1033,7 +1253,7 @@ impl Voice {
                         }
                     }
                     let (media, moderation) = (&own.state.media, &own.state.moderation);
-                    call.controls.answered(media, moderation);
+                    call.controls.answered(sent.mic, media, moderation);
                     self.troubles.deafen = false;
                 }
                 if sent.screen
@@ -1433,8 +1653,20 @@ impl Voice {
         self.publish_to(&viewer);
     }
 
+    /// The server holds the place of whoever crashed, for good once their session is back.
+    /// If another Device is in the call by now, the server does not listen to this one.
+    fn give_place_back(&mut self, snapshot: &VoiceSnapshot) {
+        let is_own = |it: &VoiceMemberState| it.user.user_id == self.own;
+        let is_apart = self.call.is_none() && self.joining.is_none() && self.strayed.is_none();
+        if is_apart && snapshot.members.iter().any(is_own) && mem::take(&mut self.may_owe_goodbye) {
+            log::info!("a place in a voice channel from before is given back");
+            self.say_goodbye(snapshot.room_id.clone());
+        }
+    }
+
     /// `known` has already heard it.
     pub fn snapshot(&mut self, snapshot: &VoiceSnapshot, known: &Known) {
+        self.give_place_back(snapshot);
         let cues = self.cues.snapshot(snapshot, &self.own);
         if !snapshot.viewer_in_voice_room || !self.is_in(&snapshot.room_id) {
             return;
@@ -1524,6 +1756,10 @@ impl Voice {
                 self.tell(ClientEvent::Problem(text.into()));
             }
             self.outage.lost(Instant::now(), on_purpose);
+            // Whoever talks by a key presses it again after the return.
+            self.holds.cut();
+            self.use_microphone();
+            self.show();
         }
         if was_joining {
             self.stop_joining();
@@ -1547,7 +1783,7 @@ impl Voice {
     /// The same media instance keeps every connection up.
     fn go_back(&mut self) {
         let Some(call) = &self.call else { return };
-        let media = Self::media(call);
+        let media = Self::media(call, self.is_let_through);
         let request = VoiceJoinRequest {
             media_instance_id: Some(call.instance.clone()),
             room_id: call.room.clone(),
@@ -1564,13 +1800,14 @@ impl Voice {
         call.subscribed.clear();
         call.asking_for = None;
         call.entered = Instant::now();
-        let is_unchanged = Self::media(call) == sent;
+        let is_unchanged = Self::media(call, self.is_let_through) == sent;
+        let asked = sent.mic;
         call.told = Some(sent);
         call.was_deafened = own.media.deafened;
         call.controls
             .entered(&own.moderation, is_afk(known, &call.room));
         if is_unchanged {
-            call.controls.answered(&own.media, &own.moderation);
+            call.controls.answered(asked, &own.media, &own.moderation);
         }
         self.outage.rejoined();
         self.changed();
@@ -1687,6 +1924,12 @@ impl Voice {
                 }
             }
             Happened::Peer(user, generation, report) => self.report(&user, generation, report),
+            Happened::Keys(number, heard) => {
+                // One that is over may have had something left to say.
+                if self.listening.as_ref().is_some_and(|it| it.0 == number) {
+                    self.keys_changed(heard);
+                }
+            }
         }
         Ok(())
     }
@@ -1735,7 +1978,7 @@ impl Voice {
         self.rested(now);
     }
 
-    /// An owner may turn the channel into the AFK channel, or back.
+    /// An owner may make the channel the AFK room, or back.
     fn follow_the_room(&mut self, known: &Known) {
         if let Some(call) = self.call.as_mut()
             && let Some(room) = known.room(&call.room)
@@ -1756,22 +1999,25 @@ impl Voice {
         }
     }
 
-    /// Whether the others hear the member speak. The server is told when that changes.
-    pub fn speaking(&mut self) -> bool {
+    /// Tells the server when the others begin to hear the member speak, and when that ends.
+    /// Says whether it has just begun, which is a sign that somebody is there. That they go on
+    /// is none: they may have locked the computer meanwhile.
+    pub fn begins_to_speak(&mut self) -> bool {
         let (Some(call), Some(sound)) = (self.call.as_mut(), self.sound.as_ref()) else {
             return false;
         };
         let speaking = sound.audio.is_speaking();
-        if speaking != call.speaking && !self.outage.is_away() {
-            call.speaking = speaking;
-            self.realtime.emit::<SetMediaState>(&VoiceSetMedia {
-                room_id: call.room.clone(),
-                media: VoiceMediaChange {
-                    speaking: Some(speaking),
-                    ..VoiceMediaChange::default()
-                },
-            });
+        if speaking == call.speaking || self.outage.is_away() {
+            return false;
         }
+        call.speaking = speaking;
+        self.realtime.emit::<SetMediaState>(&VoiceSetMedia {
+            room_id: call.room.clone(),
+            media: VoiceMediaChange {
+                speaking: Some(speaking),
+                ..VoiceMediaChange::default()
+            },
+        });
         speaking
     }
 
@@ -1795,6 +2041,15 @@ impl Voice {
             }
             let _ = answer.send(all);
         });
+    }
+}
+
+/// What others are told of somebody's microphone and headset.
+fn told(controls: &Controls, is_let_through: bool) -> VoiceMediaState {
+    let media = controls.media();
+    VoiceMediaState {
+        mic: media.mic && is_let_through,
+        ..media
     }
 }
 

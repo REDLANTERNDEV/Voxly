@@ -11,11 +11,15 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{Folder, Server, channels, in_voice, room, with};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
 use voxly_client::{
     CallTrouble, Client, ClientCommand, ClientEvent, MicrophoneTest, OwnVoice, Removed,
     cues::Cue,
     health::Socket,
+    shortcuts::{MicrophoneMode, Shortcuts},
     sound::{Setup, SoundSettings},
 };
 use voxly_contract::{
@@ -31,6 +35,10 @@ use voxly_media::{
         peer_connection_factory::{PeerConnectionFactory, native::PeerConnectionFactoryExt},
     },
     recovery::{History, Link},
+};
+use voxly_platform::{
+    activity::Activity,
+    shortcuts::{self, Action, Binding, Draft, Keys},
 };
 use wire::Wire;
 
@@ -53,6 +61,11 @@ struct Member {
     there: There,
     not_picked: Vec<End>,
     settings: SoundSettings,
+    keyboard: shortcuts::Pretend,
+    /// What was recorded, as it is written, and how it ended.
+    recorded: Vec<String>,
+    /// Which one ended last.
+    recording: Option<u32>,
     _folder: Folder,
 }
 
@@ -75,6 +88,10 @@ impl Member {
         let user = session.me().await.unwrap();
         let computer = Pretend::default();
         let setup = setup(Devices::Pretend(computer.clone()));
+        let keyboard = match &setup.keys {
+            Keys::Pretend(keyboard) => keyboard.clone(),
+            _ => shortcuts::Pretend::default(),
+        };
         let settings = setup.settings.clone();
         let (commands, events) = Client::start(session, user, setup);
         let mut member = Self {
@@ -95,6 +112,9 @@ impl Member {
             there: There::default(),
             not_picked: Vec::new(),
             settings,
+            keyboard,
+            recorded: Vec::new(),
+            recording: None,
             _folder: folder,
         };
         while !matches!(member.next().await, ClientEvent::Listed) {}
@@ -140,6 +160,18 @@ impl Member {
             }
             ClientEvent::Devices(there) => self.there = there.clone(),
             ClientEvent::Picked(end, false) => self.not_picked.push(*end),
+            ClientEvent::Recorded { draft, .. } => self.recorded.push(match draft {
+                None => "nothing".into(),
+                Some(Draft::Unusable) => "unusable".into(),
+                Some(Draft::Chord { binding, is_held }) => {
+                    let more = if *is_held { "…" } else { "" };
+                    format!("{}{more}", binding.written())
+                }
+            }),
+            ClientEvent::NotRecording { recording, failed } => {
+                self.recording = Some(*recording);
+                self.recorded.push(format!("over, failed: {failed}"));
+            }
             _ => {}
         }
         event
@@ -488,6 +520,93 @@ async fn leaving_without_a_connection_is_said_once_there_is_one() {
     member.server_hears("voice:leave", 1).await;
     assert_eq!(member.server.heard("voice:leave"), ["lobby"]);
     assert_eq!(member.server.times_heard("voice:join"), 1);
+}
+
+/// Whoever ends the program does not wait for more than this.
+async fn end(member: &Member) -> Duration {
+    let (tell, ended) = oneshot::channel();
+    let start = std::time::Instant::now();
+    member.press(ClientCommand::Finish(tell));
+    let _ = timeout(Duration::from_secs(5), ended)
+        .await
+        .expect("no end");
+    start.elapsed()
+}
+
+#[tokio::test]
+async fn the_end_is_over_once_the_server_knows_that_the_member_left() {
+    let member = Member::in_a_call().await;
+    end(&member).await;
+    assert_eq!(member.server.heard("voice:leave"), ["lobby"]);
+
+    // On the way in, the server may let them in all the same.
+    let mut member = Member::start().await;
+    member.server.hold_answers("voice:join");
+    member.press(ClientCommand::Join("lobby".into()));
+    member.server_hears("voice:join", 1).await;
+    end(&member).await;
+    assert_eq!(member.server.heard("voice:leave"), ["lobby"]);
+}
+
+#[tokio::test]
+async fn the_end_does_not_wait_long_for_a_server_that_says_nothing() {
+    let member = Member::in_a_call().await;
+    member.server.fall_silent(true);
+    let took = end(&member).await;
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    assert_eq!(member.server.heard("voice:leave"), ["lobby"]);
+
+    let mut member = Member::in_a_call().await;
+    member.server.close_sockets();
+    member.until("lost", |it| it.is_lost).await;
+    let took = end(&member).await;
+    assert!(took < Duration::from_millis(300), "{took:?}");
+}
+
+/// The program died in a call, and the server holds the place for whoever comes back.
+#[tokio::test]
+async fn a_place_from_before_a_crash_is_given_back_once() {
+    let mut member = Member::start().await;
+    let there = |member: &Member| {
+        let there = [in_voice("z"), in_voice("u")];
+        let snapshot = member.server.set_voice("stage", &there, None);
+        member.server.send("voice:snapshot", snapshot);
+    };
+    // Somebody else's place is theirs.
+    let snapshot = member.server.set_voice("lobby", &[in_voice("z")], None);
+    member.server.send("voice:snapshot", snapshot);
+    member.wait(100).await;
+    assert_eq!(member.server.times_heard("voice:leave"), 0);
+    there(&member);
+    member.server_hears("voice:leave", 1).await;
+    // Still there, it is another Device's.
+    there(&member);
+    member.wait(100).await;
+    assert_eq!(member.server.heard("voice:leave"), ["stage"]);
+}
+
+#[tokio::test]
+async fn no_place_is_given_back_by_whoever_is_in_a_call_or_on_the_way() {
+    let mut member = Member::start().await;
+    member.server.hold_answers("voice:join");
+    member.press(ClientCommand::Join("lobby".into()));
+    member.server_hears("voice:join", 1).await;
+    let snapshot = member.server.set_voice("lobby", &[in_voice("u")], None);
+    member.server.send("voice:snapshot", snapshot.clone());
+    member.wait(100).await;
+    member.server.let_answers_go("voice:join", false);
+    member.until("joined", |it| it.room.is_some()).await;
+    member.server.send("voice:snapshot", snapshot.clone());
+    member.wait(100).await;
+    // On the way back it is their own, too.
+    member.server.close_sockets();
+    member.until("lost", |it| it.is_lost).await;
+    member.server.hold_answers("voice:join");
+    member.server_hears("voice:join", 2).await;
+    member.server.send("voice:snapshot", snapshot);
+    member.wait(100).await;
+    assert_eq!(member.server.times_heard("voice:leave"), 0);
+    assert_eq!(member.room.as_deref(), Some("lobby"));
 }
 
 #[tokio::test]
@@ -1533,6 +1652,27 @@ async fn the_others_are_told_while_the_member_speaks_and_not_at_no_input() {
     assert_eq!(speaking(&member), [true, false]);
 }
 
+/// Somebody talks while they lock the computer. That they go on is no sign that they are back.
+#[tokio::test]
+async fn only_whoever_begins_to_speak_is_there_again() {
+    let mut member = Member::in_a_call().await;
+    member.server_hears("voice:setMediaState", 1).await;
+    assert_eq!(speaking(&member), [true]);
+    member.press(ClientCommand::Activity(Activity::Locked));
+    member.server_hears("presence:setStatus", 1).await;
+    member.wait(500).await;
+    assert_eq!(member.server.heard("presence:setStatus"), ["idle"]);
+    member.set(|it| it.input = 0);
+    member.server_hears("voice:setMediaState", 2).await;
+    member.set(|it| it.input = 100);
+    member.server_hears("presence:setStatus", 2).await;
+    member.wait(200).await;
+    assert_eq!(
+        member.server.heard("presence:setStatus"),
+        ["idle", "online"]
+    );
+}
+
 #[tokio::test]
 async fn a_call_has_its_cues_and_deafen_silences_all_but_its_own() {
     let mut member = Member::in_a_call_with(with_cues).await;
@@ -1645,4 +1785,631 @@ async fn a_long_outage_is_heard_as_it_begins_and_ends() {
     };
     assert!(loudest("headset") > 500, "{}", loudest("headset"));
     assert_eq!(loudest("speakers"), 0);
+}
+
+// The shortcuts.
+
+/// A member with a keyboard, who talks as long as they hold V, or is silent as long as they
+/// hold B.
+fn with_keys(mode: MicrophoneMode) -> impl FnOnce(Devices) -> Setup {
+    with_shortcuts(move |it| {
+        it.set_mode(mode).unwrap();
+        it.set_release_delay(0);
+    })
+}
+
+fn with_shortcuts(change: impl FnOnce(&mut Shortcuts)) -> impl FnOnce(Devices) -> Setup {
+    move |devices| {
+        let mut setup = with_cues(devices);
+        setup.keys = Keys::Pretend(shortcuts::Pretend::default());
+        let all = &mut setup.settings.shortcuts;
+        all.set(Action::PushToTalk, Binding::read("KeyV")).unwrap();
+        all.set(Action::PushToMute, Binding::read("KeyB")).unwrap();
+        change(all);
+        setup
+    }
+}
+
+const MUTE: &str = "ControlLeft+ShiftLeft+KeyM";
+const DEAFEN: &str = "ControlLeft+ShiftLeft+KeyD";
+
+impl Member {
+    /// In a call, where nobody hears them yet, and nothing is noted.
+    async fn with_push_to_talk() -> Self {
+        let mut member = Self::start_with(with_keys(MicrophoneMode::PushToTalk)).await;
+        member.press(ClientCommand::Join("lobby".into()));
+        member.until("in", |it| it.room.is_some()).await;
+        member.wait(200).await;
+        assert!(!member.voice.heard && member.voice.on);
+        assert_eq!(member.noted(Noted::Heard(true)), 0);
+        member.computer.forget();
+        member
+    }
+
+    async fn talks(&mut self) {
+        self.keyboard.press("KeyV");
+        self.until("heard", |it| it.voice.heard).await;
+    }
+
+    async fn is_silent(&mut self) {
+        self.until("silent", |it| !it.voice.heard).await;
+    }
+
+    /// Nothing the member does with the key now lets anybody hear them.
+    async fn cannot_talk(&mut self) {
+        self.computer.forget();
+        self.wait(150).await;
+        self.keyboard.release("KeyV");
+        self.wait(50).await;
+        self.keyboard.press("KeyV");
+        self.wait(150).await;
+        assert!(!self.voice.heard);
+        assert_eq!(self.noted(Noted::Heard(true)), 0);
+        self.keyboard.release("KeyV");
+    }
+
+    /// Holding on to the key is not enough, and a new press is.
+    async fn needs_a_new_press(&mut self) {
+        self.wait(300).await;
+        self.keyboard.press("KeyV");
+        self.wait(100).await;
+        assert!(!self.voice.heard);
+        assert_eq!(self.noted(Noted::Heard(true)), 0);
+        self.keyboard.release("KeyV");
+        self.wait(50).await;
+        self.talks().await;
+        assert_eq!(self.noted(Noted::Heard(true)), 1);
+    }
+
+    /// Presses it and lets it go.
+    async fn strikes(&mut self, names: &str) {
+        self.keyboard.press(names);
+        self.wait(100).await;
+        self.keyboard.release(names);
+        self.wait(100).await;
+    }
+}
+
+#[tokio::test]
+async fn push_to_talk_is_heard_exactly_while_it_is_held() {
+    let mut member = Member::with_push_to_talk().await;
+    assert_eq!(member.told(), (false.into(), false.into()));
+    for _ in 0..2 {
+        member.talks().await;
+        member.wait(1_300).await;
+        assert!(member.voice.heard, "it goes on for as long as it is held");
+        assert_eq!(member.told().0, true);
+        member.keyboard.release("KeyV");
+        member.is_silent().await;
+        member.wait(100).await;
+        // The server's answer to that is no wish of the member.
+        assert!(member.voice.on);
+        assert_eq!(member.told().0, false);
+    }
+    let once = [Noted::Heard(true), Noted::Heard(false)];
+    // Nor is there a cue every time.
+    assert_eq!(member.computer.noted(), [once, once].concat());
+}
+
+#[tokio::test]
+async fn push_to_talk_goes_on_for_the_delay_and_not_after_a_lock() {
+    let mut member = Member::with_push_to_talk().await;
+    member.set(|it| it.shortcuts.set_release_delay(600));
+    member.talks().await;
+    member.keyboard.release("KeyV");
+    member.wait(350).await;
+    assert!(member.voice.heard);
+    member.is_silent().await;
+
+    // The delay is the member's own, and an owner does not wait for it.
+    member.set(|it| it.shortcuts.set_release_delay(2_000));
+    member.wait(50).await;
+    member.talks().await;
+    member.keyboard.release("KeyV");
+    member.owner(true, false).await;
+    assert!(!member.voice.heard);
+    member.computer.forget();
+    member.owner(false, false).await;
+    member.wait(200).await;
+    assert!(!member.voice.heard);
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+
+    // Nor does it count for a key whose release nobody saw.
+    member.talks().await;
+    member.wait(100).await;
+    member.keyboard.slip("KeyV");
+    member.wait(300).await;
+    assert!(!member.voice.heard);
+}
+
+/// They never join a call, never open a microphone, and are not even listened for.
+#[tokio::test]
+async fn shortcuts_do_nothing_outside_a_call() {
+    let mut member = Member::start_with(with_keys(MicrophoneMode::PushToTalk)).await;
+    assert!(!member.keyboard.is_heard());
+    for names in ["KeyV", MUTE, DEAFEN] {
+        member.strikes(names).await;
+    }
+    assert_eq!(member.computer.noted(), []);
+    assert_eq!(member.server.times_heard("voice:join"), 0);
+
+    // What is held on the way in needs a new press there.
+    member.keyboard.press("KeyV");
+    member.press(ClientCommand::Join("lobby".into()));
+    member.until("in", |it| it.room.is_some()).await;
+    assert_eq!(member.server.heard("voice:join")[0]["media"]["mic"], false);
+    assert!(member.keyboard.is_heard());
+    member.needs_a_new_press().await;
+
+    member.press(ClientCommand::Leave);
+    member.until("out", |it| it.room.is_none()).await;
+    member.wait(100).await;
+    assert!(!member.keyboard.is_heard());
+    member.computer.forget();
+    for names in ["KeyV", MUTE, DEAFEN] {
+        member.strikes(names).await;
+    }
+    assert_eq!(member.computer.noted(), []);
+    assert_eq!(member.server.times_heard("voice:join"), 1);
+}
+
+#[tokio::test]
+async fn the_shortcuts_for_mute_and_deafen_do_what_the_buttons_do() {
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::Open)).await;
+    member.wait(100).await;
+    member.computer.forget();
+    member.strikes(MUTE).await;
+    assert!(!member.voice.on && !member.voice.heard);
+    assert_eq!(member.told(), (false.into(), false.into()));
+    member.strikes(MUTE).await;
+    assert!(member.voice.heard);
+    member.strikes(DEAFEN).await;
+    assert!(member.voice.deafened && !member.voice.heard);
+    // A deafened member is not unmuted, and neither does it change what they come back to.
+    member.strikes(MUTE).await;
+    assert!(member.voice.deafened && !member.voice.heard);
+    member.strikes(DEAFEN).await;
+    member.until("heard", |it| it.voice.heard).await;
+    let noted = [
+        Noted::Heard(false),
+        Noted::Heard(true),
+        Noted::Heard(false),
+        Noted::Heard(true),
+    ];
+    let mut all = member.computer.noted();
+    all.retain(|it| !matches!(it, Noted::Cue(_)));
+    assert_eq!(all, noted);
+    assert_eq!(member.cues(), ["mute", "unmute", "deafen", "undeafen"]);
+    // The modes that are not chosen have no keys.
+    member.computer.forget();
+    for names in ["KeyV", "KeyB"] {
+        member.strikes(names).await;
+    }
+    assert_eq!(member.computer.noted(), []);
+}
+
+#[tokio::test]
+async fn a_shortcut_never_opens_a_microphone() {
+    let mut member = Member::start_with(with_keys(MicrophoneMode::Open)).await;
+    member.computer.refuse(Some(Unheard::Refused));
+    member.press(ClientCommand::Join("lobby".into()));
+    member.until("in", |it| it.room.is_some()).await;
+    member.until("why", |it| !it.troubles.is_empty()).await;
+    member.computer.refuse(None);
+    for names in [MUTE, DEAFEN, DEAFEN, MUTE, "KeyV"] {
+        member.strikes(names).await;
+    }
+    member.set(|it| it.shortcuts.set_mode(MicrophoneMode::PushToTalk).unwrap());
+    member.wait(100).await;
+    member.strikes("KeyV").await;
+    assert_eq!((member.opened(), member.noted(Noted::Heard(true))), (0, 0));
+
+    // One that was lost comes back by itself, and not by a key.
+    let mut member = Member::with_push_to_talk().await;
+    member.talks().await;
+    member.computer.set_microphones(&[]);
+    member.is_silent().await;
+    member.cannot_talk().await;
+    member.strikes(MUTE).await;
+    assert_eq!(member.opened(), 0);
+}
+
+#[tokio::test]
+async fn an_owners_locks_block_the_shortcuts_as_they_block_the_buttons() {
+    let mut member = Member::with_push_to_talk().await;
+    member.talks().await;
+    member.owner(true, false).await;
+    assert!(!member.voice.heard);
+    member.cannot_talk().await;
+    member.strikes(MUTE).await;
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+    // Whoever holds it while the lock goes is not heard by surprise.
+    member.keyboard.press("KeyV");
+    member.owner(false, false).await;
+    member.needs_a_new_press().await;
+    member.keyboard.release("KeyV");
+    member.is_silent().await;
+
+    // Deafened by an owner: nothing the shortcut does undoes that, or is remembered.
+    member.owner(false, true).await;
+    member.strikes(DEAFEN).await;
+    assert!(member.voice.owner_deafened && !member.voice.deafened);
+    member.owner(false, false).await;
+    member.wait(100).await;
+    assert!(!member.voice.deafened);
+
+    // The same with an open microphone.
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::Open)).await;
+    member.owner(true, false).await;
+    member.computer.forget();
+    member.strikes(MUTE).await;
+    member.strikes(MUTE).await;
+    assert_eq!(member.computer.noted(), []);
+    member.owner(false, false).await;
+    member.until("heard", |it| it.voice.heard).await;
+}
+
+#[tokio::test]
+async fn deafen_and_mute_end_what_is_held() {
+    for command in [ClientCommand::Deafen as fn(bool) -> _, ClientCommand::Mute] {
+        let mut member = Member::with_push_to_talk().await;
+        member.talks().await;
+        member.press(command(true));
+        member.is_silent().await;
+        member.cannot_talk().await;
+        member.keyboard.press("KeyV");
+        member.wait(50).await;
+        member.press(command(false));
+        member.until("on", |it| it.voice.on).await;
+        member.needs_a_new_press().await;
+    }
+}
+
+#[tokio::test]
+async fn a_test_of_the_microphone_blocks_every_shortcut() {
+    let mut member = Member::with_push_to_talk().await;
+    member.talks().await;
+    member.test_starts().await;
+    assert!(!member.voice.heard);
+    member.cannot_talk().await;
+    member.strikes(MUTE).await;
+    member.strikes(DEAFEN).await;
+    assert_eq!(member.test, MicrophoneTest::Listening);
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+    member.keyboard.press("KeyV");
+    member.test_ends().await;
+    assert!(member.voice.on && !member.voice.deafened);
+    member.needs_a_new_press().await;
+
+    // Nor while the end of the test waits for the server.
+    member.test_starts().await;
+    member.computer.forget();
+    member.server.hold_answers("voice:setMediaState");
+    member.test_ends().await;
+    member.strikes(DEAFEN).await;
+    member.strikes(MUTE).await;
+    member.server.let_answers_go("voice:setMediaState", false);
+    member.until("on", |it| it.voice.on).await;
+    assert!(!member.voice.deafened);
+    member.needs_a_new_press().await;
+
+    // Outside a call it is no call either.
+    let mut member = Member::start_with(with_keys(MicrophoneMode::PushToTalk)).await;
+    member.test_starts().await;
+    assert!(!member.keyboard.is_heard());
+    member.cannot_talk().await;
+}
+
+/// A window of an administrator, the lock screen and sleep all take the release with them.
+#[tokio::test]
+async fn push_to_talk_ends_when_nobody_can_see_the_key_go_up() {
+    let mut member = Member::with_push_to_talk().await;
+    // Another program comes to the front, and the key goes up there as anywhere.
+    member.talks().await;
+    member.keyboard.set_in_front(false);
+    member.wait(200).await;
+    assert!(member.voice.heard);
+    member.keyboard.release("KeyV");
+    member.is_silent().await;
+    member.talks().await;
+    member.wait(120).await;
+    member.keyboard.slip("KeyV");
+    member.is_silent().await;
+
+    member.talks().await;
+    member.keyboard.set_blind(true);
+    member.is_silent().await;
+    // The member still holds it as they unlock the computer.
+    member.computer.forget();
+    member.keyboard.set_blind(false);
+    member.needs_a_new_press().await;
+
+    // After a sleep nothing was said for long, and neither is it if the hook hangs.
+    member.keyboard.stop();
+    member.is_silent().await;
+    member.cannot_talk().await;
+}
+
+#[tokio::test]
+async fn push_to_talk_ends_with_the_connection() {
+    for on_purpose in [false, true] {
+        let mut member = Member::with_push_to_talk().await;
+        member.talks().await;
+        member.server.hold_answers("voice:join");
+        member.lose_the_connection(on_purpose).await;
+        assert!(!member.voice.heard);
+        member.cannot_talk().await;
+        // Nor do the others do anything while an owner cannot be asked.
+        member.strikes(MUTE).await;
+        member.strikes(DEAFEN).await;
+        assert!(member.voice.on && !member.voice.deafened);
+        member.keyboard.press("KeyV");
+        member.computer.forget();
+        member.server.let_answers_go("voice:join", false);
+        member.wait(200).await;
+        member.needs_a_new_press().await;
+        let joins = member.server.heard("voice:join");
+        assert!(joins.iter().all(|join| join["media"]["mic"] == false));
+    }
+}
+
+#[tokio::test]
+async fn push_to_talk_does_not_follow_into_another_channel() {
+    let in_room = |room: &'static str| move |it: &Member| it.room.as_deref() == Some(room);
+    let mut member = Member::with_push_to_talk().await;
+    member.talks().await;
+    let stage = json!({ "roomId": "stage" });
+    member.server.send("voice:moveTo", stage);
+    member.until("moved", in_room("stage")).await;
+    member.computer.forget();
+    member.needs_a_new_press().await;
+    member.press(ClientCommand::Join("lobby".into()));
+    member.until("there", in_room("lobby")).await;
+    member.computer.forget();
+    member.needs_a_new_press().await;
+    let joins = member.server.heard("voice:join");
+    assert!(joins.iter().all(|join| join["media"]["mic"] == false));
+
+    // Nobody is heard in the AFK room.
+    let away = json!({ "roomId": "away" });
+    member.server.send("voice:moveTo", away);
+    member.until("moved", in_room("away")).await;
+    assert!(member.voice.locked && !member.voice.heard);
+    member.wait(100).await;
+    member.cannot_talk().await;
+    member.strikes(MUTE).await;
+    assert_eq!((member.opened(), member.noted(Noted::Heard(true))), (0, 0));
+
+    // A channel that was closed is no call at all.
+    member.press(ClientCommand::Join("lobby".into()));
+    member.until("there", in_room("lobby")).await;
+    member.wait(100).await;
+    member.talks().await;
+    let left = json!({ "roomId": "lobby", "reason": "room_deleted" });
+    member.server.send("voice:forceLeave", left);
+    member.until("out", |it| it.room.is_none()).await;
+    member.wait(100).await;
+    assert!(!member.keyboard.is_heard());
+    member.computer.forget();
+    member.strikes("KeyV").await;
+    assert_eq!(member.computer.noted(), []);
+}
+
+#[tokio::test]
+async fn push_to_mute_silences_while_it_is_held() {
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::PushToMute)).await;
+    member.wait(100).await;
+    member.computer.forget();
+    member.keyboard.press("KeyB");
+    member.is_silent().await;
+    assert!(member.voice.on);
+    member.wait(100).await;
+    assert_eq!(member.told().0, false);
+    // An outage, a test and the lock screen change nothing about that.
+    member.lose_the_connection(false).await;
+    member.test_starts().await;
+    member.test_ends().await;
+    member.keyboard.set_blind(true);
+    member.wait(200).await;
+    member.keyboard.set_blind(false);
+    member.wait(200).await;
+    assert!(!member.voice.heard);
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+    member.keyboard.release("KeyB");
+    member.until("heard", |it| it.voice.heard).await;
+    member.wait(100).await;
+    assert_eq!(member.told().0, true);
+
+    // Let go during an outage, an owner's word comes first.
+    member.keyboard.press("KeyB");
+    member.is_silent().await;
+    member.computer.forget();
+    member.server.moderate(true, false);
+    member.server.hold_answers("voice:join");
+    member.lose_the_connection(false).await;
+    member.keyboard.release("KeyB");
+    member.wait(200).await;
+    assert!(!member.voice.heard);
+    member.server.let_answers_go("voice:join", false);
+    member.until("said", |it| it.voice.owner_muted).await;
+    member.wait(200).await;
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+}
+
+/// If nobody watches the key, holding it would silence nobody.
+#[tokio::test]
+async fn push_to_mute_is_silent_once_nobody_watches_the_key() {
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::PushToMute)).await;
+    member.wait(1_500).await;
+    assert!(member.voice.heard, "it goes on while somebody does");
+    // Also while the member chooses a shortcut.
+    member.press(ClientCommand::RecordShortcut(Some(1)));
+    member.wait(1_500).await;
+    assert!(member.voice.heard);
+    member.press(ClientCommand::RecordShortcut(None));
+    member.wait(100).await;
+    member.keyboard.stop();
+    member.is_silent().await;
+    member.computer.forget();
+    member.strikes("KeyB").await;
+    member.wait(1_500).await;
+    assert!(!member.voice.heard && member.voice.on);
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+}
+
+#[tokio::test]
+async fn no_key_is_watched_when_no_shortcut_is_chosen() {
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::Open)).await;
+    member.wait(50).await;
+    assert!(member.keyboard.is_heard());
+    for action in [Action::Mute, Action::Deafen] {
+        member.set(|it| it.shortcuts.set(action, None).unwrap());
+    }
+    member.wait(50).await;
+    assert!(!member.keyboard.is_heard() && member.voice.heard);
+}
+
+#[tokio::test]
+async fn whoever_joins_with_push_to_mute_held_is_not_heard() {
+    let mut member = Member::start_with(with_keys(MicrophoneMode::PushToMute)).await;
+    member.keyboard.press("KeyB");
+    member.press(ClientCommand::Join("lobby".into()));
+    member.until("in", |it| it.room.is_some()).await;
+    member.wait(300).await;
+    assert!(!member.voice.heard && member.voice.on);
+    assert_eq!(member.noted(Noted::Heard(true)), 0);
+    member.keyboard.release("KeyB");
+    member.until("heard", |it| it.voice.heard).await;
+}
+
+/// An open microphone goes on. Whoever chose a key for it is not heard without one.
+#[tokio::test]
+async fn a_computer_that_gives_no_keys_lets_nobody_be_heard_by_mistake() {
+    for mode in MicrophoneMode::ALL {
+        let mut member = Member::start_with(with_keys(mode)).await;
+        member.keyboard.refuse(true);
+        member.press(ClientCommand::Join("lobby".into()));
+        let said = |it: &Member| it.troubles == [CallTrouble::Shortcuts];
+        member.until("said", said).await;
+        member.wait(200).await;
+        let is_open = mode == MicrophoneMode::Open;
+        assert_eq!(member.voice.heard, is_open);
+        assert_eq!(member.noted(Noted::Heard(true)), usize::from(is_open));
+        // It is a way out, and needs no key.
+        member.set(|it| it.shortcuts.set_mode(MicrophoneMode::Open).unwrap());
+        member.until("heard", |it| it.voice.heard).await;
+    }
+    // Another channel is another try.
+    let mut member = Member::start_with(with_keys(MicrophoneMode::PushToTalk)).await;
+    member.keyboard.refuse(true);
+    member.press(ClientCommand::Join("lobby".into()));
+    let said = |it: &Member| it.troubles == [CallTrouble::Shortcuts];
+    member.until("said", said).await;
+    member.keyboard.refuse(false);
+    member.press(ClientCommand::Join("stage".into()));
+    let there = |it: &Member| it.room.as_deref() == Some("stage") && it.troubles.is_empty();
+    member.until("there", there).await;
+    member.wait(100).await;
+    member.talks().await;
+    // Where nobody can listen that is news only to whoever needs it.
+    let mut member = Member::in_a_call_with(with_cues).await;
+    member.wait(100).await;
+    assert_eq!(member.troubles, []);
+}
+
+#[tokio::test]
+async fn a_change_of_the_mode_or_the_shortcut_counts_at_once() {
+    let mut member = Member::in_a_call_with(with_keys(MicrophoneMode::Open)).await;
+    member.keyboard.press("KeyV");
+    member.set(|it| it.shortcuts.set_mode(MicrophoneMode::PushToTalk).unwrap());
+    member.is_silent().await;
+    member.computer.forget();
+    member.needs_a_new_press().await;
+    // Another key takes over, and the one that is held is only a key.
+    let other = Binding::read("Mouse4");
+    member.set(|it| it.shortcuts.set(Action::PushToTalk, other).unwrap());
+    member.is_silent().await;
+    member.computer.forget();
+    member.cannot_talk().await;
+    member.keyboard.press("Mouse4");
+    member.until("heard", |it| it.voice.heard).await;
+    // Something else about the sound leaves it alone.
+    member.computer.forget();
+    member.set(|it| it.cues.voice = false);
+    member.wait(200).await;
+    assert!(member.voice.heard);
+    assert_eq!(member.computer.noted(), []);
+    member.set(|it| it.shortcuts.set_mode(MicrophoneMode::PushToMute).unwrap());
+    member.keyboard.press("KeyB");
+    member.is_silent().await;
+}
+
+#[tokio::test]
+async fn while_a_shortcut_is_recorded_none_does_anything() {
+    let mut member = Member::with_push_to_talk().await;
+    member.talks().await;
+    member.press(ClientCommand::RecordShortcut(Some(1)));
+    member.is_silent().await;
+    member.keyboard.release("KeyV");
+    member.wait(50).await;
+    member.computer.forget();
+    for names in ["KeyV", "ControlLeft+ShiftLeft+KeyM"] {
+        member.strikes(names).await;
+    }
+    let all = [
+        "KeyV…",
+        "KeyV",
+        "ControlLeft…",
+        "ControlLeft+ShiftLeft…",
+        "ControlLeft+ShiftLeft+KeyM…",
+        "ControlLeft+ShiftLeft+KeyM",
+    ];
+    assert_eq!(member.recorded, all);
+    assert!(member.voice.on);
+    assert_eq!(member.computer.noted(), []);
+
+    // Escape ends it, and only then the shortcuts are back.
+    member.strikes("Escape").await;
+    assert_eq!(member.recorded.pop().unwrap(), "over, failed: false");
+    member.strikes("KeyA").await;
+    assert_eq!(member.recorded, all);
+    member.talks().await;
+}
+
+#[tokio::test]
+async fn a_recording_needs_no_call_and_ends_with_the_window() {
+    let mut member = Member::start_with(with_keys(MicrophoneMode::Open)).await;
+    member.press(ClientCommand::RecordShortcut(Some(1)));
+    member.wait(50).await;
+    member.keyboard.press("Mouse4");
+    let first = |it: &Member| it.recorded == ["Mouse4…"];
+    member.until("recorded", first).await;
+    member.keyboard.set_in_front(false);
+    let over = |it: &Member| it.recorded.len() == 2;
+    member.until("over", over).await;
+    assert_eq!(member.recorded[1], "over, failed: false");
+    member.wait(50).await;
+    assert!(!member.keyboard.is_heard());
+    // Ended by the window itself, nothing more is said.
+    member.keyboard.set_in_front(true);
+    member.press(ClientCommand::RecordShortcut(Some(1)));
+    member.wait(50).await;
+    assert!(member.keyboard.is_heard());
+    member.press(ClientCommand::RecordShortcut(None));
+    member.wait(50).await;
+    assert!(!member.keyboard.is_heard());
+    member.strikes("KeyA").await;
+    assert_eq!(member.recorded.len(), 2);
+    // One that begins before the last has ended is another one.
+    member.press(ClientCommand::RecordShortcut(Some(2)));
+    member.press(ClientCommand::RecordShortcut(Some(3)));
+    member.wait(50).await;
+    member.strikes("Escape").await;
+    assert_eq!(member.recorded.pop().unwrap(), "over, failed: false");
+    assert_eq!(member.recording, Some(3));
+    member.keyboard.refuse(true);
+    member.press(ClientCommand::RecordShortcut(Some(4)));
+    member.until("said", |it| it.recorded.len() == 3).await;
+    assert_eq!(member.recorded[2], "over, failed: true");
+    assert_eq!(member.opened(), 0);
 }

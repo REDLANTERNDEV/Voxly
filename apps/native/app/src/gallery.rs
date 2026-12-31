@@ -339,6 +339,7 @@ impl Gallery {
             }),
             Slider::new(look, "full", level, 200, 200, |_, _, _| ()),
             Slider::new(look, "level-off", level, 80, 200, |_, _, _| ()).disabled(true),
+            Slider::new(look, "delay", level, 20, 200, |_, _, _| ()).milliseconds(10),
         ];
         let now = settings::language(cx);
         let segments = [words::COMMON_AUTO, words::COMMON_LIGHT, words::COMMON_DARK]

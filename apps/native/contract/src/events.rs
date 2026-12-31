@@ -29,11 +29,12 @@ words! {
     }
 }
 
-/// Gives each payload the derives that all of them need.
+/// Gives each payload the derives that all of them need. `Debug` is not among them: many
+/// carry people or what they wrote.
 macro_rules! payloads {
     ($($(#[$note:meta])* [$($derive:ident),+] $Name:ident { $($(#[$about:meta])* $field:ident: $Type:ty,)+ })+) => {$(
         $(#[$note])*
-        #[derive(Clone, Debug, PartialEq, $($derive),+)]
+        #[derive(Clone, PartialEq, $($derive),+)]
         #[cfg_attr(test, derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase")]
         pub struct $Name {
@@ -105,7 +106,7 @@ pub trait Acknowledged: ClientEvent {
 
 macro_rules! server_events {
     ($($name:literal => $Event:ident($Payload:ty),)+) => {
-        #[derive(Clone, Debug, PartialEq)]
+        #[derive(Clone, PartialEq)]
         pub enum ServerEvent {
             $($Event($Payload),)+
         }

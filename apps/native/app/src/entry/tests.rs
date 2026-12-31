@@ -17,7 +17,12 @@ use voxly_client::{
     updates::{Updater, Version, Waiting},
 };
 use voxly_media::devices::{Devices, Pretend};
-use voxly_platform::{links::Links, setup::Running, tray::Labels};
+use voxly_platform::{
+    links::Links,
+    setup::Running,
+    shortcuts::{self, Keys},
+    tray::Labels,
+};
 
 use crate::{
     app::{Start, Voxly},
@@ -125,6 +130,7 @@ pub struct Computer {
     pub around: Rc<Around>,
     pub links: Links,
     pub sound: Pretend,
+    pub keyboard: shortcuts::Pretend,
     /// Where updates come from, once there is a place.
     pub updater: Option<Updater>,
     /// To the program that was started last.
@@ -142,6 +148,7 @@ impl Computer {
             around: Rc::default(),
             links: Links::nowhere(),
             sound: Pretend::default(),
+            keyboard: shortcuts::Pretend::default(),
             updater: None,
             arrivals: RefCell::default(),
         }
@@ -195,6 +202,7 @@ impl Computer {
             saved: self.saved(),
             places: Some(self.folder.file("places.json")),
             sound: Some(self.folder.file("sound.json")),
+            keys: Keys::Pretend(self.keyboard.clone()),
             placement: Some(self.folder.file("window.json")),
             links: self.links.clone(),
             desk: self.around.clone(),

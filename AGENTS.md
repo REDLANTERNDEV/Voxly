@@ -115,6 +115,7 @@ Decision ownership is intentionally scoped rather than repeated everywhere:
 | What keeps Voxly Preview apart from an installed Voxly                              | `apps/native/AGENTS.md` — Identity                                                                                                                  |
 | How a native desktop joins the mesh, captures a game, and why nothing is injected   | ADR-0050; `apps/native/AGENTS.md` — Calls                                                                                                           |
 | How Voxly Preview is installed and updated, and what its signature covers           | ADR-0052; `apps/native/AGENTS.md` — Installer and Updates; `docs/desktop-releases.md` — Voxly Preview releases                                      |
+| Which keys Voxly Preview reads, when, and why it keeps none                         | ADR-0020; `apps/native/AGENTS.md` — Shortcuts                                                                                                       |
 | What Game activity may name, who sees it, and why it starts on                      | ADR-0051 (proposed)                                                                                                                                 |
 
 ## Repository Map

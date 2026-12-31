@@ -9,19 +9,19 @@ use crate::entry::tests::{
     wait_until,
 };
 
-fn open_sound(cx: &mut VisualTestContext) {
+pub(super) fn open_sound(cx: &mut VisualTestContext) {
     press(cx, "Deniz account menu");
     press(cx, "Voice & audio");
     wait_for(cx, "Input level");
 }
 
-fn close_sound(cx: &mut VisualTestContext) {
+pub(super) fn close_sound(cx: &mut VisualTestContext) {
     press(cx, "Close");
     assert!(!shows(cx, "Input level"));
 }
 
 /// What a control says of itself.
-fn value(cx: &mut VisualTestContext, name: &str) -> String {
+pub(super) fn value(cx: &mut VisualTestContext, name: &str) -> String {
     let nodes = nodes(cx).into_iter();
     let mut controls = nodes.filter(|aria| aria["label"] == name && aria["role"] != "Heading");
     let control = controls.next().unwrap_or_else(|| panic!("no “{name}”"));
@@ -37,11 +37,11 @@ fn is_on(cx: &mut VisualTestContext, name: &str) -> bool {
     switch["toggled"] == "True"
 }
 
-fn saved(computer: &Computer) -> String {
+pub(super) fn saved(computer: &Computer) -> String {
     std::fs::read_to_string(computer.folder.file("sound.json")).unwrap_or_default()
 }
 
-fn settle(voxly: &Entity<Voxly>, cx: &mut VisualTestContext) {
+pub(super) fn settle(voxly: &Entity<Voxly>, cx: &mut VisualTestContext) {
     voxly.read_with(cx, |voxly, _| voxly.sound.settings.settle());
 }
 
@@ -65,6 +65,8 @@ fn how_it_sounds_is_there_again_at_the_next_start(cx: &mut TestAppContext) {
     open_sound(cx);
     assert_eq!(value(cx, "Microphone"), "System default");
     press(cx, "Microphone");
+    // The computer says what there is once it is asked.
+    wait_for(cx, "The headset");
     choose(cx, "The headset");
     assert_eq!(value(cx, "Microphone"), "The headset");
     go_to(cx, "Input level");
@@ -187,9 +189,40 @@ fn quitting_during_a_test_asks_first(cx: &mut TestAppContext) {
     wait_for(cx, "Stop listening");
     computer.arrives(crate::desk::Arrival::Quit, cx);
     assert!(shows(cx, "You are listening to your own microphone."));
+    assert!(!shows(cx, "ends your call"), "there is none");
     assert_eq!(computer.around.quit.get(), 0);
     press(cx, "Quit");
     assert_eq!(computer.around.quit.get(), 1);
+}
+
+/// In a window nobody sees they would stay deafened and unheard, and not know why.
+#[gpui::test]
+fn a_test_does_not_go_on_in_a_hidden_window(cx: &mut TestAppContext) {
+    let computer = computer();
+    computer.around.icon.set(true);
+    computer.sound.set_microphones(&["microphone", "headset"]);
+    let (voxly, cx) = open(&computer, cx);
+    join(&computer, &[], cx);
+    wait_for(cx, "Mute mic");
+    open_sound(cx);
+    press(cx, "Listen to microphone");
+    wait_until(|| noted(&computer, Noted::Listening(true)) == 1);
+    // Something is on top of it.
+    press(cx, "Microphone");
+    assert!(!cx.simulate_close());
+    assert!(computer.around.hidden.get());
+    // A hidden window draws no frame, so nothing here may ask for one.
+    wait_until(|| noted(&computer, Noted::Listening(false)) == 1);
+
+    computer.arrives(crate::desk::Arrival::Show, cx);
+    assert!(!shows(cx, "Input level"));
+    wait_for(cx, "Mute mic");
+    assert!(!is_locked(cx, "Mute mic") && !is_locked(cx, "Deafen"));
+    assert!(voxly.read_with(cx, |voxly, _| !voxly.sound.is_testing()));
+    // What there is to pick from is asked for anew.
+    open_sound(cx);
+    press(cx, "Microphone");
+    wait_for(cx, "The headset");
 }
 
 #[gpui::test]
@@ -254,4 +287,30 @@ fn every_cue_is_one_that_can_be_played() {
     files.sort();
     files.dedup();
     assert_eq!(files.len(), Cue::ALL.len());
+}
+
+/// Narrator goes from one heading to the next by their levels.
+#[gpui::test]
+fn every_heading_of_a_card_or_dialog_has_its_level(cx: &mut TestAppContext) {
+    let computer = computer();
+    let (_, cx) = open(&computer, cx);
+    let levels = |cx: &mut VisualTestContext| {
+        let headings = nodes(cx).into_iter();
+        let headings = headings.filter(|aria| aria["role"] == "Heading");
+        let level = |aria: Value| (aria["label"].clone(), aria["level"].clone());
+        headings.map(level).collect::<Vec<_>>()
+    };
+    press(cx, "Deniz account menu");
+    assert!(levels(cx).contains(&("Deniz".into(), 2.into())));
+    press(cx, "Voice & audio");
+    let all = levels(cx);
+    let at = all.iter().position(|(label, _)| label == "Voice & audio");
+    let of = |(label, level): (&str, i32)| (label.into(), level.into());
+    let there = [
+        ("Voice & audio", 2),
+        ("Microphone", 3),
+        ("Audio output", 3),
+        ("Notification sounds", 3),
+    ];
+    assert_eq!(all[at.unwrap()..], there.map(of));
 }

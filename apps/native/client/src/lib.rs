@@ -10,6 +10,7 @@ pub mod cues;
 mod drawer;
 pub mod health;
 mod held;
+mod holds;
 pub mod idle;
 pub mod installations;
 pub mod keep;
@@ -22,6 +23,7 @@ mod realtime;
 mod relays;
 pub mod roster;
 pub mod session;
+pub mod shortcuts;
 pub mod sound;
 pub mod trouble;
 mod trust;
@@ -30,6 +32,8 @@ pub mod workspace;
 
 pub use call::{CallTrouble, MicrophoneTest, OwnVoice, Removed};
 pub use client::{Client, ClientCommand, ClientEvent, Profiled};
+/// Only for the test that it has no `Debug`.
+pub use realtime::RealtimeEvent;
 
 /// Starts the log, without what the libraries below would write into it: the WebSocket one
 /// writes down its request, and that holds the session. No setting brings them back.

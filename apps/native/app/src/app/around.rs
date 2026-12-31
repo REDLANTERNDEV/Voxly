@@ -5,13 +5,16 @@ use std::{pin::pin, rc::Rc};
 
 use futures_util::future::{Either, select};
 use gpui::{App, Context, Entity, Task, Window};
-use tokio::sync::{mpsc, oneshot};
-use voxly_client::link::OpenLink;
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
+use voxly_client::{ClientCommand, link::OpenLink};
 use voxly_platform::tray::Labels;
 
 use crate::{
     desk::{Arrival, Desk},
-    entry::{Entry, Outcome},
+    entry::{Entry, LAST_WORDS, Outcome},
     parts::{buttons::Tone, dialogs::Question, layers},
     settings::{self, say},
     update::Updates,
@@ -146,6 +149,7 @@ impl Voxly {
     fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.placement.keep(window, cx);
         if self.desk.keeps_hidden() && !settings::choices(cx).quit_on_close {
+            self.close_sound_and_shortcuts(window, cx);
             self.desk.hide(window, cx);
             return false;
         }
@@ -213,13 +217,15 @@ impl Voxly {
     }
 
     fn ask_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ends = self.what_would_be_lost(cx);
+        let mut ends = self.what_would_be_lost(cx);
+        if self.would_end_a_call() {
+            ends.push(own::QUIT_HELP);
+        }
         let desk = self.desk.clone();
         let question = Question {
             title: own::QUIT_TITLE.into(),
             copy: (move |cx: &App| {
-                let ends = ends.iter().map(|word| say(*word, cx));
-                let all: Vec<_> = ends.chain([say(own::QUIT_HELP, cx)]).collect();
+                let all: Vec<_> = ends.iter().map(|word| say(*word, cx)).collect();
                 all.join(" ").into()
             })
             .into(),
@@ -243,8 +249,21 @@ impl Voxly {
         ends
     }
 
-    /// What counts as an active call (ADR-0022), and a test of the microphone with it.
+    /// What counts as an active call (ADR-0022).
+    pub(super) fn would_end_a_call(&self) -> bool {
+        !self.what_a_call_is().is_empty()
+    }
+
+    /// The active call, and a test of the microphone with it.
     pub(super) fn what_would_end(&self) -> Vec<Word> {
+        let mut ends = self.what_a_call_is();
+        if self.sound.is_testing() {
+            ends.push(own::QUIT_TESTING);
+        }
+        ends
+    }
+
+    fn what_a_call_is(&self) -> Vec<Word> {
         let mut ends = Vec::new();
         if self.workspace.joined().is_some() {
             ends.push(own::QUIT_IN_CALL);
@@ -255,19 +274,30 @@ impl Voxly {
         if self.sharing.is_some() {
             ends.push(own::QUIT_SHARING);
         }
-        if self.sound.is_testing() {
-            ends.push(own::QUIT_TESTING);
-        }
         ends
     }
 
     /// The program ends. This may be said twice.
     pub(super) fn end(&mut self, cx: &mut Context<Self>) {
         self.entry.update(cx, |entry, _| entry.end());
+        self.end_client();
         self.workspace.settle();
         self.sound.settings.settle();
         self.links.settle();
         self.desk.end();
+    }
+
+    /// Otherwise the server would hold the member's place in the call, and nobody is left to
+    /// say goodbye. It waits for that, but not for long.
+    fn end_client(&mut self) {
+        let Some(commands) = self.commands.take() else {
+            return;
+        };
+        let (tell, ended) = oneshot::channel();
+        let _ = commands.send(ClientCommand::Finish(tell));
+        let _ = self
+            .runtime
+            .block_on(async { timeout(LAST_WORDS, ended).await });
     }
 
     fn arrive(&mut self, arrival: Arrival, window: &mut Window, cx: &mut Context<Self>) {
@@ -301,13 +331,26 @@ impl Voxly {
         }
         self.desk.show(window, cx);
         let is_open = self.open.as_ref() == Some(&link.address);
-        if self.entry.read(cx).is_signing_in() || is_open && !self.looking_around {
+        if self.entry.read(cx).is_signing_in() {
             return;
+        }
+        if is_open {
+            self.ask_about_link(link.launch);
+            if !self.looking_around {
+                return;
+            }
         }
         if !self.looking_around {
             self.go_home(window, cx);
         }
         self.entry
             .update(cx, |entry, cx| entry.follow(text, window, cx));
+    }
+
+    /// Whoever is signed in needs no link to sign in with, but it may carry an Invite.
+    pub(super) fn ask_about_link(&self, launch: Option<String>) {
+        if let Some(launch) = launch {
+            self.send(ClientCommand::AskAboutLink(launch));
+        }
     }
 }

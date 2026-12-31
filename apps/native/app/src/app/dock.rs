@@ -251,7 +251,7 @@ impl Voxly {
     }
 
     /// Microphone and headset, beside the member's name through the whole call. What an
-    /// owner or the AFK channel did is red and cannot be pressed.
+    /// owner or the AFK room did is red and cannot be pressed.
     fn toggles(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = look(cx);
         let voice = self.voice;
@@ -268,14 +268,14 @@ impl Voxly {
         } else if voice.owner_muted {
             enforced("mute", words::MEMBER_OWNER_MUTED, icons::MIC_OFF)
         } else {
-            let (icon, word, state) = if voice.heard {
+            let (icon, word, state) = if voice.on {
                 (icons::MIC, words::COMMON_MUTE_MIC, State::On)
             } else {
                 let state = State::Silenced { pressed: false };
                 (icons::MIC_OFF, words::COMMON_UNMUTE_MIC, state)
             };
             let press = cx.listener(|this, _, _, _| {
-                this.send(ClientCommand::Mute(this.voice.heard));
+                this.send(ClientCommand::Mute(this.voice.on));
             });
             IconButton::new(look, "mute", say(word, cx), icon, press)
                 .state(state)

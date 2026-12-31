@@ -48,20 +48,6 @@ impl Updating {
     }
 }
 
-/// The program, its own runtime and the seconds go on until then.
-#[track_caller]
-fn until(cx: &mut VisualTestContext, done: impl Fn() -> bool) {
-    for _ in 0..500 {
-        cx.run_until_parked();
-        if done() {
-            return;
-        }
-        cx.executor().advance_clock(Duration::from_millis(100));
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("it never happened");
-}
-
 #[gpui::test]
 fn without_a_channel_nobody_is_asked(cx: &mut TestAppContext) {
     let mut updating = Updating::new();
@@ -95,7 +81,7 @@ fn an_update_is_installed_only_when_the_member_says_so(cx: &mut TestAppContext) 
     updating.windows(Windows::IsRefused);
     computer.arrives(Arrival::Update, cx);
     press(cx, "Install and restart");
-    until(cx, || computer.around.installs.borrow().len() == 1);
+    until(cx, |_| computer.around.installs.borrow().len() == 1);
     wait_for(cx, "Update ready");
     assert!(shows(cx, "GENERAL"));
 
@@ -103,7 +89,7 @@ fn an_update_is_installed_only_when_the_member_says_so(cx: &mut TestAppContext) 
     press(cx, "Update ready");
     press(cx, "Install and restart");
     let around = &computer.around;
-    until(cx, || around.quit.get() == 1);
+    until(cx, |_| around.quit.get() == 1);
     assert_eq!((around.quit.get(), around.again.get()), (1, Some(true)));
 }
 
@@ -118,7 +104,7 @@ fn sign_in_and_addresses_survive_an_update(cx: &mut TestAppContext) {
         wait_for(cx, "Update ready");
         press(cx, "Update ready");
         press(cx, "Install and restart");
-        until(cx, || computer.around.quit.get() == 1);
+        until(cx, |_| computer.around.quit.get() == 1);
         assert_eq!(computer.around.again.get(), Some(true));
     }
     let claims = computer.server.times_asked("POST /api/devices/links/claim");
@@ -151,8 +137,23 @@ fn a_call_is_named_in_the_question_and_goes_on_until_the_installer_runs(cx: &mut
     press(cx, "Update ready");
     press(cx, "Install and restart");
     let around = &computer.around;
-    until(cx, || around.quit.get() == 1);
+    until(cx, |_| around.quit.get() == 1);
     assert_eq!((around.quit.get(), around.again.get()), (1, Some(false)));
+    assert_eq!(computer.server.times_heard("voice:leave"), 1);
+}
+
+#[gpui::test]
+fn a_test_of_the_microphone_is_no_call_to_end(cx: &mut TestAppContext) {
+    let updating = Updating::new();
+    let (_, cx) = open(&updating.computer, cx);
+    updating.looks();
+    wait_for(cx, "Update ready");
+    super::sound::open_sound(cx);
+    press(cx, "Listen to microphone");
+    wait_for(cx, "Stop listening");
+    updating.computer.arrives(Arrival::Update, cx);
+    assert!(shows(cx, "You are listening to your own microphone."));
+    assert!(!shows(cx, "This ends your call"), "there is none");
 }
 
 /// A later copy that is told "taken" ends, so nothing may be taken once nobody acts on it.
@@ -169,7 +170,7 @@ fn a_link_during_the_installation_is_not_lost(cx: &mut TestAppContext) {
     around.running.replace(Some(running));
     press(cx, "Update ready");
     press(cx, "Install and restart");
-    until(cx, || around.quit.get() == 1);
+    until(cx, |_| around.quit.get() == 1);
     assert_eq!(around.link.borrow().as_deref(), Some("voxly://open"));
     assert!(computer.telling().send(Arrival::Show).is_err());
 }
@@ -217,7 +218,7 @@ fn home_shows_a_download_and_the_member_can_stop_it(cx: &mut TestAppContext) {
     let (_, cx) = open(&updating.computer, cx);
     updating.computer.arrives(Arrival::Update, cx);
     wait_for(cx, "Downloading 0.2.0…");
-    until(cx, || {
+    until(cx, |_| {
         let halfway = Phase::Downloading { percent: Some(50) };
         updating.updater().state().phase == halfway
     });

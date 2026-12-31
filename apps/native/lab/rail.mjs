@@ -334,13 +334,16 @@ async function compare() {
     await page.locator(".channel-category-head", { hasText: /plans/i }).getByRole("button").first().click();
     pages.push({ page, name: `${theme}-${language}` });
   }
-  const both = async (state) => {
+  /** In a browser the web client has no shortcuts, so there is only the window to look at. */
+  const both = async (state, { web = true } = {}) => {
     await wait(1200);
     for (const [index, { page, name }] of pages.entries()) {
       const [theme, language] = views[index];
-      await page.mouse.move(700, 500);
-      await page.locator(".rail").evaluate((rail) => rail.scrollTo(0, 0));
-      await page.screenshot({ path: join(pictures, `${state}-${name}-web.png`) });
+      if (web) {
+        await page.mouse.move(700, 500);
+        await page.locator(".rail").evaluate((rail) => rail.scrollTo(0, 0));
+        await page.screenshot({ path: join(pictures, `${state}-${name}-web.png`) });
+      }
       tell(`theme ${theme}`);
       tell(`language ${language}`);
       await wait(400);
@@ -397,7 +400,16 @@ async function compare() {
   tell("key enter");
   await both("sound-devices");
   tell("key escape");
+  // Push to talk, which has no shortcut yet.
+  for (const key of ["tab", "enter", "down", "enter"]) tell(`key ${key}`);
+  await both("microphone-mode", { web: false });
   await leave();
+  tell("shortcuts");
+  await wait(300);
+  // Nobody listens for keys in this window, and it says so.
+  for (const key of ["tab", "tab", "tab", "enter"]) tell(`key ${key}`);
+  await both("shortcuts", { web: false });
+  tell("key escape");
   await press(row("Native"));
   await both("own-profile");
   await leave();

@@ -92,6 +92,16 @@ function page(t) {
     const html = disabled ? markup.replace("<input", "<input disabled") : markup;
     return h("div", { style: { width: 240 }, dangerouslySetInnerHTML: { __html: html } });
   };
+  // The web client has this one in its desktop settings only.
+  const delay = () => {
+    const markup = renderToStaticMarkup(
+      h(AudioLevelControl, { label: t("audio.outputVolume"), value: 200, max: 2000, onChange: nothing })
+    );
+    return h("div", {
+      style: { width: 240 },
+      dangerouslySetInnerHTML: { __html: markup.replace("200%", "200 ms") }
+    });
+  };
   const people = ["ada", "Şule", "a", "b", "🙂", "nameless"];
   const presences = [null, "online", "idle", "dnd", "offline", "invisible"];
   const surfaces = {
@@ -195,7 +205,7 @@ function page(t) {
       )
     ),
     row("switch, checkbox", ...toggles),
-    row("slider", slider(80), slider(200), slider(80, true)),
+    row("slider", slider(80), slider(200), slider(80, true), delay()),
     row(
       "segments",
       h(
@@ -351,9 +361,51 @@ function page(t) {
       field(t("common.typeToConfirm"), 260, "textarea", { value: translate("tr", "server.deleteCopy") })
     ),
     row(
+      "field, bare",
+      h(
+        "label",
+        { className: "member-panel-search", style: { margin: 0, width: 220 } },
+        h("input", { type: "search", placeholder: t("member.search"), readOnly: true })
+      ),
+      h(
+        "span",
+        { className: "profile-server-field", style: { width: 220 } },
+        h("input", { className: "input", readOnly: true, value: "Iğdır'lı Şule 👩🏽‍🚀 Iğdır'lı Şule 👩🏽‍🚀" }),
+        h("button", { className: "profile-server-clear", type: "button" }, h(Icons.CloseIcon))
+      )
+    ),
+    row(
+      "page",
+      h("div", { className: "profile-dialog-head", style: { padding: 0 } }, h("h2", null, t("profile.title"))),
+      h(
+        "div",
+        { className: "profile-servers-head", style: { width: 360 } },
+        h("h3", null, t("profile.serverNicknames")),
+        h("p", { className: "muted small", style: { marginBottom: 0 } }, t("server.deleteCopy"))
+      )
+      // The card for what belongs together is Preview's own.
+    ),
+    row(
       "menu, popover",
       h("button", { className: "icon-btn", id: "menu", type: "button" }, h(Icons.MoreIcon)),
-      h("button", { className: "btn btn-ghost", id: "popover", type: "button" }, t("profileCard.open"))
+      h("button", { className: "btn btn-ghost", id: "popover", type: "button" }, t("profileCard.open")),
+      h(
+        "div",
+        { className: "account-card", style: { padding: 0, width: 264 } },
+        h(
+          "div",
+          { className: "account-card-section" },
+          h(
+            "button",
+            { className: "account-card-row account-status-row menu-submenu-trigger", id: "status", type: "button" },
+            h("span", { className: "presence-dot is-dnd" }),
+            h("span", { className: "menu-submenu-copy" }, h("span", null, t("presence.dnd"))),
+            h("span", { className: "menu-submenu-caret" }, "›")
+          )
+        )
+      ),
+      h("select", { className: "input", style: { width: 200 } }, h("option", null, t("audio.microphone"))),
+      h("button", { className: "btn btn-ghost", id: "aside", type: "button" }, t("member.nicknameLabel"))
     ),
     row(
       "dialog",
@@ -363,7 +415,8 @@ function page(t) {
         "member.kick",
         "server.delete",
         "music.title",
-        "connection.reconnecting"
+        "connection.reconnecting",
+        "profile.title"
       ].map((key) => button("ghost", t(key)))
     ),
     row("unsaved", div({ ...flex, gap: 46, marginLeft: 16 }, bar(false), bar(true), bar(false, true))),
@@ -463,10 +516,67 @@ function opened(t) {
     h("div", { className: "confirm-backdrop" }, h("section", { className: "confirm-dialog" }, ...children));
   const input = (label, value) =>
     h("label", { className: "form-field" }, h("span", null, label), h("input", { className: "input", autoFocus: true, defaultValue: value })); // prettier-ignore
-  const back = (count) => Array(count).fill("shift-tab");
+  // In the order of their rows. Behind them are the four buttons of the row "unsaved".
+  const openers = [
+    ...["menu", "popover", "status", "choices", "aside"],
+    ...["nickname", "channel", "question", "typed", "titled", "blocking", "wide"]
+  ];
+  const to = (name) => Array(4 + openers.length - openers.indexOf(name)).fill("shift-tab");
+  const status = (name, description, picked) =>
+    h(
+      "button",
+      { type: "button", className: `account-status-option menu-submenu-trigger${picked ? " is-current" : ""}` },
+      h("span", { className: `presence-dot is-${name}` }),
+      h(
+        "span",
+        { className: "menu-submenu-copy" },
+        h("span", null, t(`presence.${name}`)),
+        description ? h("small", null, t(description)) : null
+      ),
+      h("span", { className: "menu-submenu-caret" }, "›")
+    );
+  const statuses = h(
+    "div",
+    { className: "context-menu menu-submenu-panel is-panel", "data-beside": "#status", "data-right": true },
+    h(
+      "button",
+      { type: "button", className: "account-status-option" },
+      h("span", { className: "presence-dot is-online" }),
+      h("span", null, t("presence.online"))
+    ),
+    status("idle"),
+    status("dnd", "presence.dndDescription", true),
+    status("invisible", "presence.invisibleDescription")
+  );
+  const beside = h(
+    "div",
+    {
+      className: "anchored-popover context-menu",
+      "data-beside": "#aside",
+      "data-right": true,
+      style: { padding: 14, width: 240 }
+    },
+    t("server.deleteCopy")
+  );
+  // Its backdrop is only there when a script opens it.
+  const wide = h(
+    "div",
+    { style: { background: "rgb(0 0 0 / 0.6)", display: "grid", inset: 0, position: "fixed" } },
+    h(
+      "div",
+      { className: "profile-dialog", style: { boxSizing: "border-box" } },
+      h(
+        "header",
+        { className: "profile-dialog-head" },
+        h("h2", null, t("profile.title")),
+        h("button", { className: "icon-btn profile-dialog-close", type: "button", autoFocus: true }, h(Icons.CloseIcon))
+      ),
+      h("p", { className: "muted small", style: { margin: "0 24px" } }, t("server.deleteCopy"))
+    )
+  );
   return [
-    [h("div", null, menu, roles), [...back(12), "enter", "end", "up", "right", "end"]],
-    [popover, [...back(11), "enter", "end", "x", "escape"], ["tab", "enter", "escape"]],
+    [h("div", null, menu, roles), [...to("menu"), "enter", "end", "up", "right", "end"]],
+    [popover, [...to("popover"), "enter", "end", "x", "escape"], ["tab", "enter", "escape"]],
     [
       dialog(
         h("h2", null, t("member.changeNickname")),
@@ -474,7 +584,7 @@ function opened(t) {
         h("p", { className: "muted small" }, t("member.nicknameLength")),
         actions(t("member.changeNickname"), "primary")
       ),
-      [...back(10), "enter"]
+      [...to("nickname"), "enter"]
     ],
     [
       dialog(
@@ -483,7 +593,7 @@ function opened(t) {
         h("p", { className: "error-text" }, t("channel.nameLength")),
         actions(t("common.save"), "primary")
       ),
-      [...back(9), "enter", "x", "enter"]
+      [...to("channel"), "enter", "x", "enter"]
     ],
     [
       dialog(
@@ -491,7 +601,7 @@ function opened(t) {
         h("p", null, t("member.kickCopy")),
         actions(t("member.kick"), "danger")
       ),
-      [...back(8), "enter"]
+      [...to("question"), "enter"]
     ],
     [
       dialog(
@@ -500,7 +610,7 @@ function opened(t) {
         input(t("common.typeToConfirm"), ""),
         actions(t("server.delete"), "danger", true)
       ),
-      [...back(7), "enter"]
+      [...to("typed"), "enter"]
     ],
     [
       h(
@@ -518,12 +628,19 @@ function opened(t) {
           t("server.deleteCopy")
         )
       ),
-      [...back(6), "enter"]
+      [...to("titled"), "enter"]
     ],
     [
       h("div", { className: "reconnect-overlay" }, h("div", { className: "reconnect-panel" }, t("server.deleteCopy"))),
-      [...back(5), "enter"]
-    ]
+      [...to("blocking"), "enter"]
+    ],
+    [wide, [...to("wide"), "enter"]],
+    [statuses, [...to("status"), "enter"]],
+    [beside, [...to("aside"), "enter"]],
+    // The web leaves the list of a control to the browser.
+    [h("div"), [...to("choices"), "enter"]],
+    // The mark of the focus, inside a row.
+    [h("div", { "data-focus": "#status" }), to("status"), []]
   ].map(([markup, keys, leave = ["escape", "escape"]]) => ({ html: renderToStaticMarkup(markup), keys, leave }));
 }
 
@@ -601,7 +718,12 @@ async function takeWeb(theme, language) {
     }
   }
   await view.mouse.move(1, 1);
-  await view.evaluate((top) => scrollTo({ top, behavior: "instant" }), below);
+  // With room above the buttons and below them, for what opens there.
+  const at = await view.evaluate(() => {
+    const top = Math.round(document.querySelector("#menu").getBoundingClientRect().top + scrollY - 300);
+    scrollTo({ top, behavior: "instant" });
+    return top;
+  });
   const layers = [];
   for (const { html } of opened((key, values) => translate(language, key, values))) {
     await view.evaluate((markup) => {
@@ -625,14 +747,16 @@ async function takeWeb(theme, language) {
         });
       }
       over.querySelector("[autofocus]")?.focus();
-      over.querySelector("[autofocus]")?.select();
+      over.querySelector("input[autofocus]")?.select();
+      const focused = over.querySelector("[data-focus]")?.dataset.focus;
+      if (focused) document.querySelector(focused).focus({ focusVisible: true });
     }, html);
     await view.waitForTimeout(300);
     layers.push(await view.screenshot());
     await view.evaluate(() => document.querySelector("#over").remove());
   }
   await view.close();
-  return { below, pictures, states, layers };
+  return { at, below, pictures, states, layers };
 }
 
 const native = spawn(join(root, "apps/native/target/debug/voxly-preview"), ["--gallery", "--lab"], {
@@ -655,8 +779,8 @@ async function takeNative(name) {
 }
 
 /** Opens everything with the keyboard alone. */
-async function compareLayers(theme, language, below, layers) {
-  tell(`scroll ${below}`);
+async function compareLayers(theme, language, at, layers) {
+  tell(`scroll ${at}`);
   const own = [];
   for (const { keys, leave } of opened((key, values) => translate(language, key, values))) {
     tell("blur");
@@ -718,7 +842,7 @@ try {
   // One that fails is heard of when its turn comes.
   for (const pictures of fromWeb) pictures.catch(() => {});
   for (const [theme, language] of looks) {
-    const { below, pictures, states, layers } = await fromWeb.shift();
+    const { at, below, pictures, states, layers } = await fromWeb.shift();
     tell(`theme ${theme}`);
     tell(`language ${language}`);
     tell("blur");
@@ -729,7 +853,7 @@ try {
       own.push(await takeNative(`${theme}-${language}-${index + 1}.png`));
     }
     if (states.length) await compareStates(theme, states);
-    await compareLayers(theme, language, below, layers);
+    await compareLayers(theme, language, at, layers);
     const both = await browser.newPage({ viewport: { width: 2 * size.width + 20, height: 200 }, deviceScaleFactor: 1 });
     for (const [index, left] of pictures.entries()) {
       const image = (bytes) => `<img width="${size.width}" src="data:image/png;base64,${bytes.toString("base64")}">`;

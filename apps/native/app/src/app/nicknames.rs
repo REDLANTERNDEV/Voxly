@@ -20,6 +20,7 @@ use crate::{
         field::{Field, Kind, Submitted},
         layers::{self, Layer, Weight},
         marks,
+        pages::{SECTION, heading, quiet},
         people::{presence_mark, presence_word},
         scrollbar::Scrollbar,
         scrolled::Scrolled,
@@ -393,7 +394,7 @@ impl Render for Nicknames {
             .flex()
             .items_center()
             .justify_between()
-            .child(heading(title, "title", 18., 2, cx))
+            .child(heading("title", title, 2, 18., cx))
             .child(close);
         let body = div()
             .flex_1()
@@ -430,25 +431,6 @@ impl Render for Nicknames {
             .child(body)
             .children(bar)
     }
-}
-
-fn heading(
-    text: &'static str,
-    id: &'static str,
-    size: f32,
-    level: usize,
-    cx: &App,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_level(level)
-        .aria_label(text)
-        .font_family(fonts(cx).heading.clone())
-        .text_size(px(size))
-        .line_height(px(size * 1.5))
-        .font_weight(FontWeight(610.))
-        .child(text)
 }
 
 impl Nicknames {
@@ -491,14 +473,7 @@ impl Nicknames {
             words::PROFILE_ACCOUNT_NICKNAME,
             account.nickname.clone().into(),
         );
-        let own = own.child(
-            div()
-                .mt(px(3.))
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(look.muted)
-                .child(hint),
-        );
+        let own = own.child(quiet(look, hint).mt(px(3.)));
         let said = [say(words::PROFILE_PREVIEW_LABEL, cx), &name, status];
         div()
             .id("preview")
@@ -591,23 +566,19 @@ impl Nicknames {
         let head = div()
             .flex_none()
             .child(heading(
-                say(words::PROFILE_SERVER_NICKNAMES, cx),
                 "servers-title",
+                say(words::PROFILE_SERVER_NICKNAMES, cx),
+                SECTION,
                 15.,
-                3,
                 cx,
             ))
             .child(
-                div()
+                quiet(look, hint.clone())
                     .id("servers-hint")
                     .role(Role::Label)
-                    .aria_label(hint.clone())
+                    .aria_label(hint)
                     .mt(px(4.))
-                    .mb(px(12.))
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(look.muted)
-                    .child(hint),
+                    .mb(px(12.)),
             );
         let line = |word, role, colour| {
             let text = say(word, cx);

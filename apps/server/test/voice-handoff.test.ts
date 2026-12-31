@@ -166,6 +166,31 @@ describe("voice follows the newest Device", () => {
     assert.equal(snapshot.members.length, 0);
   });
 
+  it("lets a Device that crashed in a call say the goodbye it owes, and nothing for another Device", async () => {
+    // Voxly Preview says it from its next start, over a connection that never joined.
+    const owner = await bootstrapOwner(app);
+    const laptopToken = tokenFromCookies(owner.cookies);
+    const crashed = await connect(laptopToken);
+    await joinVoice(crashed, "lobby");
+    crashed.disconnect();
+    const restarted = await connect(laptopToken);
+    assert.equal((await snapshotOf(restarted, "lobby")).members.length, 1);
+    restarted.emit("voice:leave", "lobby");
+    await settle();
+    assert.equal((await snapshotOf(restarted, "lobby")).members.length, 0);
+
+    const phone = await connect(linkAnotherDevice(app, owner.user.id));
+    await joinVoice(phone, "lobby");
+    const displaced: string[] = [];
+    phone.on("voice:forceLeave", ({ roomId }: { roomId: string }) => displaced.push(roomId));
+    restarted.emit("voice:leave", "lobby");
+    await settle();
+    const snapshot = await snapshotOf(phone, "lobby");
+    assert.equal(snapshot.members.length, 1, "the restarted Device ended the call of another");
+    assert.equal(snapshot.viewerInVoiceRoom, true);
+    assert.deepEqual(displaced, []);
+  });
+
   it("reads as one member to everybody else, not a leave and a rejoin", async () => {
     // A handoff is not somebody leaving. Emitting `voice:left` would fire the
     // join and leave cues at the whole room for something that did not happen

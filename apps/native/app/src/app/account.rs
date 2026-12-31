@@ -312,6 +312,7 @@ impl Render for AccountCard {
                         div()
                             .id("own-name")
                             .role(Role::Heading)
+                            .aria_level(2)
                             .aria_label(name.clone())
                             .text_size(px(16.))
                             .line_height(px(19.2))
@@ -373,6 +374,13 @@ impl Render for AccountCard {
             say(words::SETTINGS_AUDIO, cx),
             self.instead(Voxly::open_sound),
         );
+        let shortcuts = CardRow::new(
+            look,
+            "shortcuts",
+            icon(icons::KEYBOARD),
+            say(words::SETTINGS_SHORTCUTS, cx),
+            self.instead(Voxly::open_shortcuts),
+        );
         let in_browser = |id: &'static str, glyph, word: Word, path: String| {
             let open = self.instead(move |voxly, _, cx| voxly.open_in_browser(&path, cx));
             CardRow::new(look, id, icon(glyph), say(word, cx), open)
@@ -414,6 +422,7 @@ impl Render for AccountCard {
             Some(status),
             Some(edit),
             Some(sound),
+            Some(shortcuts),
             Some(settings),
             owner,
             update,

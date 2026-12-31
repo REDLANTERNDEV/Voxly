@@ -89,7 +89,7 @@ pub struct VoiceModerationState {
     pub deafened: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceMemberState {
@@ -99,7 +99,7 @@ pub struct VoiceMemberState {
     pub moderation: VoiceModerationState,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceSnapshot {
@@ -121,7 +121,7 @@ pub struct VoiceJoinRequest {
 }
 
 /// What a yes to joining or to changing media carries.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct OwnVoiceState {
     pub state: VoiceMemberState,

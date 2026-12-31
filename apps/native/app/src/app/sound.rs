@@ -1,32 +1,35 @@
 //! How the member wants things to sound: the dialog with their devices, levels and cues, and
 //! how loud each other member is.
 
-use gpui::{
-    AnyElement, App, Context, Div, ElementId, FontWeight, Role, SharedString, WeakEntity, Window,
-    div, prelude::*, px,
-};
+use gpui::{AnyElement, App, Context, Div, SharedString, WeakEntity, Window, div, prelude::*, px};
 use voxly_client::{
     CallTrouble, ClientCommand, MicrophoneTest,
     cues::Cue,
+    shortcuts::{LONGEST_DELAY, MicrophoneMode, USUAL_DELAY},
     sound::{LOUDEST, SoundSettings, Sounds},
 };
 use voxly_media::devices::{Device, End, There};
 
-use super::{Voxly, why_not};
+use super::{
+    Voxly,
+    shortcuts::{SHORTCUTS, action_name, mode_name},
+    why_not,
+};
 use crate::{
     entry::said,
     look::Look,
     parts::{
-        Control, Focus,
         buttons::{Button, Tone},
         dialogs::Titled,
         layers,
-        menu::{Item, Menu, Row},
+        menu::{Item, Row},
+        pages::{SECTION, card, heading, quiet},
+        picker::Picker,
         place::Place,
         slider::Slider,
         switches::Toggle,
     },
-    settings::{fonts, look, say},
+    settings::{look, say},
     web::{icons, sounds, words},
     words::{self as own, Word, fill},
 };
@@ -61,6 +64,8 @@ pub(super) struct Sounding {
     there: Option<There>,
     /// The device picked last could not be opened. The one before is still in use.
     not_picked: Option<End>,
+    /// The mode picked last has no shortcut.
+    mode_not_picked: Option<MicrophoneMode>,
 }
 
 fn is_testing(test: MicrophoneTest) -> bool {
@@ -88,7 +93,11 @@ impl Sounding {
 
 impl Voxly {
     /// At once, and for the next time.
-    fn change_sound(&mut self, change: impl FnOnce(&mut SoundSettings), cx: &mut Context<Self>) {
+    pub(super) fn change_sound(
+        &mut self,
+        change: impl FnOnce(&mut SoundSettings),
+        cx: &mut Context<Self>,
+    ) {
         if self.sound.settings.change(change) {
             let now = self.sound.settings.now().clone();
             self.send(ClientCommand::Sound(now));
@@ -126,27 +135,46 @@ impl Voxly {
         }
         self.sound.there = None;
         self.sound.not_picked = None;
+        self.sound.mode_not_picked = None;
         self.send(ClientCommand::ListDevices(true));
         let voxly = cx.entity();
         let page = cx.new(|cx| {
             cx.observe(&voxly, |_, _, cx| cx.notify()).detach();
             // Whatever closed it.
             cx.on_release(|this: &mut SoundPage, cx| {
-                let _ = this.voxly.update(cx, |voxly, _| {
-                    voxly.send(ClientCommand::TestMicrophone(false));
-                    voxly.send(ClientCommand::ListDevices(false));
-                });
+                let _ = this.voxly.update(cx, |voxly, _| voxly.stop_sounding());
             })
             .detach();
             SoundPage {
                 voxly: voxly.downgrade(),
                 microphone: Place::default(),
                 speakers: Place::default(),
+                mode: Place::default(),
             }
         });
         Titled::dialog(SOUND, words::SETTINGS_AUDIO, page, cx)
             .otherwise(&self.account.chip)
             .open(window, cx);
+    }
+
+    /// For a window that is about to hide. Their pages end what goes on in them only once a
+    /// frame is drawn without them, and a hidden window draws none.
+    pub(super) fn close_sound_and_shortcuts(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_recording();
+        layers::close(&SHORTCUTS.into(), window, cx);
+        if layers::is_open(&SOUND.into(), window, cx) {
+            self.stop_sounding();
+            layers::close(&SOUND.into(), window, cx);
+        }
+    }
+
+    fn stop_sounding(&self) {
+        self.send(ClientCommand::TestMicrophone(false));
+        self.send(ClientCommand::ListDevices(false));
     }
 }
 
@@ -159,6 +187,7 @@ struct SoundPage {
     /// The control for the microphone, and below it its choices.
     microphone: Place,
     speakers: Place,
+    mode: Place,
 }
 
 /// What differs between the two ends of the sound.
@@ -262,36 +291,39 @@ fn choices(voxly: &WeakEntity<Voxly>, end: End, cx: &App) -> Vec<Item> {
     rows
 }
 
-fn quiet(look: &Look, word: Word, cx: &App) -> Div {
-    div()
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .text_color(look.muted)
-        .child(say(word, cx))
+fn modes(voxly: &WeakEntity<Voxly>, cx: &App) -> Vec<Item> {
+    let Some(entity) = voxly.upgrade() else {
+        return Vec::new();
+    };
+    let now = entity.read(cx).sound.settings.now().shortcuts.mode();
+    let choice = |mode: MicrophoneMode| {
+        let voxly = voxly.clone();
+        let name = mode_name(mode);
+        Row::act(name.en, say(name, cx), move |_, cx| {
+            let _ = voxly.update(cx, |voxly, cx| {
+                let mut done = Ok(());
+                voxly.change_sound(|sound| done = sound.shortcuts.set_mode(mode), cx);
+                voxly.sound.mode_not_picked = done.is_err().then_some(mode);
+                cx.notify();
+            });
+        })
+        .picked(now == mode)
+        .into()
+    };
+    MicrophoneMode::ALL.map(choice).into()
 }
 
-fn heading(word: Word, cx: &App) -> impl IntoElement {
+/// The least that the release delay changes by, in milliseconds.
+const DELAY_STEP: u16 = 10;
+
+fn part_heading(word: Word, cx: &App) -> impl IntoElement {
     let text = say(word, cx);
-    div()
-        .id(text)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(text)
-        .font_family(fonts(cx).heading.clone())
-        .font_weight(FontWeight(610.))
-        .text_size(px(15.))
-        .line_height(px(22.))
-        .child(text)
+    heading(text, text, SECTION, 15., cx).line_height(px(22.))
 }
 
+/// What belongs together, one below the other.
 fn part(look: &Look) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .p(px(14.))
-        .rounded(px(10.))
-        .bg(look.bg)
+    card(look).flex().flex_col().gap(px(14.))
 }
 
 impl SoundPage {
@@ -346,7 +378,7 @@ impl SoundPage {
                     .child(name)
                     .child(Toggle::switch(look, id, name, on, turn)),
             )
-            .children(hint.map(|hint| quiet(look, hint, cx)))
+            .children(hint.map(|hint| quiet(look, say(hint, cx))))
     }
 
     /// The device in use, and a press for the others.
@@ -366,50 +398,16 @@ impl SoundPage {
         let default = say(words::AUDIO_SYSTEM_DEFAULT, cx);
         let picked = shown.picked.unwrap_or(default.into());
         let missing = shown.is_missing.then(|| say(ends.unavailable, cx));
-        let key = ElementId::from(format!("{}-choices", ends.key));
-        let is_open = layers::is_open(&key, window, cx);
-        let value = match missing {
-            Some(missing) => format!("{picked}, {missing}").into(),
-            None => picked.clone(),
+        let voxly = self.voxly.clone();
+        let picker = Picker {
+            key: ends.key,
+            name: ends.name,
+            value: missing.map(|missing| format!("{picked}, {missing}").into()),
+            picked,
+            place: place.clone(),
         };
-        let open = {
-            let (voxly, place) = (self.voxly.clone(), place.clone());
-            move |window: &mut Window, cx: &mut App| {
-                let voxly = voxly.clone();
-                let rows = move |cx: &App| choices(&voxly, end, cx);
-                Menu::open_choices(key.clone(), ends.name, place.clone(), rows, window, cx);
-            }
-        };
-        let control = Control {
-            look,
-            id: ends.key.into(),
-            role: Role::Button,
-            name: say(ends.name, cx).into(),
-            radius: 6.,
-            border: 1.,
-            disabled: false,
-            focus: Focus::Button,
-            handle: None,
-        };
-        let control = control
-            .build(window, cx)
-            .aria_description(value)
-            .aria_expanded(is_open)
-            .min_h(px(42.))
-            .px(px(12.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .border_color(look.border)
-            .bg(look.field)
-            .hover(|style| style.border_color(look.border_strong))
-            .text_size(px(14.))
-            .line_height(px(21.))
-            .child(place.mark())
-            .child(div().min_w_0().truncate().child(picked))
-            .child(icons::CHEVRON_DOWN.draw(14., look.muted))
-            .on_click(move |_, window, cx| open(window, cx));
+        let rows = move |cx: &App| choices(&voxly, end, cx);
+        let control = picker.draw(look, rows, window, cx);
         let wrong = shown.is_refused.then_some(ends.not_opened);
         let missing = missing.map(|text| said(look, text.into(), false));
         let wrong = wrong.map(|word| said(look, say(word, cx).into(), true));
@@ -423,6 +421,81 @@ impl SoundPage {
             .children(missing)
             .children(wrong)
             .into_any_element()
+    }
+
+    /// How the microphone works, and how long push to talk goes on.
+    fn mode(
+        &self,
+        look: &'static Look,
+        (now, delay): (MicrophoneMode, u16),
+        not_picked: Option<MicrophoneMode>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let picker = Picker {
+            key: "mode",
+            name: words::DESKTOP_SETTINGS_MODE,
+            picked: say(mode_name(now), cx).into(),
+            value: None,
+            place: self.mode.clone(),
+        };
+        let voxly = self.voxly.clone();
+        let picker = picker.draw(look, move |cx: &App| modes(&voxly, cx), window, cx);
+        let needed = not_picked.and_then(MicrophoneMode::needs).map(|action| {
+            let text = say(own::MODE_NEEDS_SHORTCUT, cx);
+            let text = fill(text, "action", say(action_name(action), cx));
+            said(look, text.into(), true)
+        });
+        let delays = (now == MicrophoneMode::PushToTalk).then(|| {
+            let name = ("delay-on", words::DESKTOP_SETTINGS_DELAY_ENABLED, None);
+            let turn = |sound: &mut SoundSettings, on: bool| {
+                let delay = if on { USUAL_DELAY } else { 0 };
+                sound.shortcuts.set_release_delay(delay);
+            };
+            let switch = self.switch(look, name, delay > 0, turn, cx);
+            let change = self.change(|sound, steps: u32| {
+                let steps = u16::try_from(steps).unwrap_or(u16::MAX);
+                let delay = steps.saturating_mul(DELAY_STEP);
+                sound.shortcuts.set_release_delay(delay);
+            });
+            let steps = |delay: u16| u32::from(delay / DELAY_STEP);
+            let name = say(words::DESKTOP_SETTINGS_DELAY, cx);
+            let (value, most) = (steps(delay), steps(LONGEST_DELAY));
+            let slider = Slider::new(look, "delay", name, value, most, change);
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .child(switch)
+                .child(slider.milliseconds(DELAY_STEP.into()).disabled(delay == 0))
+        });
+        let link = (now != MicrophoneMode::Open || needed.is_some()).then(|| {
+            let voxly = self.voxly.clone();
+            let word = say(words::DESKTOP_SETTINGS_EDIT_SHORTCUTS, cx);
+            Button::new(
+                look,
+                "edit-shortcuts",
+                word,
+                Tone::Ghost,
+                move |_, window, cx| {
+                    let _ = voxly.update(cx, |voxly, cx| voxly.go_to_shortcuts(window, cx));
+                },
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(21.))
+                    .child(say(words::DESKTOP_SETTINGS_MODE, cx)),
+            )
+            .child(picker)
+            .children(needed)
+            .children(delays)
+            .children(link)
     }
 
     fn test(&self, look: &'static Look, test: MicrophoneTest, cx: &App) -> impl IntoElement {
@@ -451,7 +524,7 @@ impl SoundPage {
             .flex_col()
             .gap(px(7.))
             .child(button)
-            .child(quiet(look, words::AUDIO_TEST_HINT, cx))
+            .child(quiet(look, say(words::AUDIO_TEST_HINT, cx)))
             .children(failed)
     }
 }
@@ -465,6 +538,8 @@ impl Render for SoundPage {
         };
         let sound = &voxly.read(cx).sound;
         let (now, test) = (sound.settings.now().clone(), sound.test);
+        let mode = (now.shortcuts.mode(), now.shortcuts.release_delay());
+        let mode_not_picked = sound.mode_not_picked;
         let [microphone, speakers] = [End::Microphone, End::Speakers].map(|end| Shown {
             end,
             picked: sound.picked(end).map(|device| device.name.clone().into()),
@@ -473,6 +548,8 @@ impl Render for SoundPage {
         });
         let microphone = self.device(look, microphone, window, cx);
         let speakers = self.device(look, speakers, window, cx);
+
+        let mode = self.mode(look, mode, mode_not_picked, window, cx);
 
         let name = ("input", words::AUDIO_INPUT_VOLUME);
         let input = self.level(look, name, (now.input, LOUDEST), |it, to| it.input = to, cx);
@@ -517,17 +594,18 @@ impl Render for SoundPage {
             ]
         });
 
-        page.child(heading(words::AUDIO_MICROPHONE, cx))
+        page.child(part_heading(words::AUDIO_MICROPHONE, cx))
             .child(
                 part(look)
                     .child(microphone)
+                    .child(mode)
                     .child(input)
                     .child(noise)
                     .child(self.test(look, test, cx)),
             )
-            .child(heading(words::AUDIO_OUTPUT, cx))
+            .child(part_heading(words::AUDIO_OUTPUT, cx))
             .child(part(look).child(speakers).child(output))
-            .child(heading(words::AUDIO_NOTIFICATION_SOUNDS, cx))
+            .child(part_heading(words::AUDIO_NOTIFICATION_SOUNDS, cx))
             .child(part(look).child(all).children(each.into_iter().flatten()))
     }
 }

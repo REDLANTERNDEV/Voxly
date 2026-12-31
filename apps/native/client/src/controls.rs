@@ -35,7 +35,7 @@ pub struct Controls {
     opening: bool,
     deafened: bool,
     moderation: VoiceModerationState,
-    /// In the AFK channel nobody is heard.
+    /// In the AFK room nobody is heard.
     locked: bool,
     /// The server has let the member in.
     entered: bool,
@@ -93,7 +93,8 @@ impl Controls {
         self.moderate(moderation);
     }
 
-    /// Whether the microphone may be sent at this instant.
+    /// Whether the microphone may be sent at this instant, unless a shortcut is held or has to
+    /// be. See `Holds`.
     pub fn is_heard(&self) -> bool {
         self.entered && self.media().mic
     }
@@ -119,6 +120,11 @@ impl Controls {
     /// Whether the device is to be open, or to be waited for.
     pub fn uses_microphone(&self) -> bool {
         self.opening || self.microphone != Microphone::Closed
+    }
+
+    /// Whether it can be turned on without opening one.
+    pub fn is_live(&self) -> bool {
+        self.microphone == Microphone::Live
     }
 
     pub fn is_opening(&self) -> bool {
@@ -186,7 +192,7 @@ impl Controls {
         self.opening &= !moderation.muted;
     }
 
-    /// Whether this is the AFK channel. Leaving it, or a changed setting, makes nobody heard.
+    /// Whether this is the AFK room. Leaving it, or a changed setting, makes nobody heard.
     pub fn lock_room(&mut self, locked: bool) {
         self.locked = locked;
         if locked {
@@ -216,11 +222,17 @@ impl Controls {
         }
     }
 
-    /// The server's answer to what it was told last.
-    pub fn answered(&mut self, media: &VoiceMediaState, moderation: &VoiceModerationState) {
+    /// The server's answer to what it was told last. `asked` says whether that was that the
+    /// member is heard: with push to talk they mostly are not, and did not mute themselves.
+    pub fn answered(
+        &mut self,
+        asked: bool,
+        media: &VoiceMediaState,
+        moderation: &VoiceModerationState,
+    ) {
         self.moderate(moderation);
         self.deafened = media.deafened;
-        if self.media().mic && !media.mic {
+        if asked && self.media().mic && !media.mic {
             self.on = false;
         }
     }
@@ -492,19 +504,24 @@ mod tests {
         let mut controls = talking();
         let mut media = controls.media();
         media.deafened = true;
-        controls.answered(&media, &VoiceModerationState::default());
+        controls.answered(true, &media, &VoiceModerationState::default());
         assert!(controls.is_deafened() && !controls.is_heard());
 
         // Off without a reason this side knows: the channel closed it.
         let mut controls = talking();
         let mut media = controls.media();
         media.mic = false;
-        controls.answered(&media, &VoiceModerationState::default());
+        controls.answered(true, &media, &VoiceModerationState::default());
         assert!(!controls.is_heard() && !controls.media().mic);
+
+        // Nobody asked for more, so nothing was refused.
+        let mut controls = talking();
+        controls.answered(false, &media, &VoiceModerationState::default());
+        assert!(controls.is_heard());
 
         // With a reason it is that reason's, and what the member wants stays.
         let mut controls = talking();
-        controls.answered(&media, &muted(true));
+        controls.answered(true, &media, &muted(true));
         controls.moderate(&muted(false));
         assert!(controls.is_heard());
     }
@@ -561,7 +578,7 @@ mod tests {
                     }
                     12 => {
                         let media = controls.media();
-                        controls.answered(&media, &muted(owner));
+                        controls.answered(true, &media, &muted(owner));
                     }
                     _ => {}
                 }

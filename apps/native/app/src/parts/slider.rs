@@ -13,7 +13,24 @@ const KNOB: f32 = 16.;
 
 pub(super) type Change = Rc<dyn Fn(u32, &mut Window, &mut App)>;
 
-/// A level with its name and value above it, in percent.
+/// What the value is shown in. One step of the slider may be more than one of it.
+#[derive(Clone, Copy)]
+pub(super) enum Unit {
+    Percent,
+    /// This many milliseconds in each step.
+    Milliseconds(u32),
+}
+
+impl Unit {
+    pub fn shown(self, value: u32) -> String {
+        match self {
+            Self::Percent => format!("{value}%"),
+            Self::Milliseconds(each) => format!("{} ms", value * each),
+        }
+    }
+}
+
+/// A level with its name and value above it.
 #[derive(IntoElement)]
 pub struct Slider {
     look: &'static Look,
@@ -21,6 +38,7 @@ pub struct Slider {
     label: SharedString,
     value: u32,
     most: u32,
+    unit: Unit,
     disabled: bool,
     change: Change,
 }
@@ -40,9 +58,16 @@ impl Slider {
             label: label.into(),
             value: value.min(most),
             most,
+            unit: Unit::Percent,
             disabled: false,
             change: Rc::new(change),
         }
+    }
+
+    /// Each step is so many milliseconds, and not a percent.
+    pub fn milliseconds(mut self, each: u32) -> Self {
+        self.unit = Unit::Milliseconds(each);
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -140,6 +165,7 @@ pub(super) fn track(
 pub(super) fn spoken(
     control: Stateful<Div>,
     (value, most): (u32, u32),
+    unit: Unit,
     change: Option<Change>,
 ) -> Stateful<Div> {
     let control = control
@@ -148,7 +174,7 @@ pub(super) fn spoken(
         .aria_max_numeric_value(most.into())
         .aria_numeric_value_step(1.)
         .aria_orientation(Orientation::Horizontal)
-        .aria_value(format!("{value}%"));
+        .aria_value(unit.shown(value));
     let Some(change) = change else {
         return control;
     };
@@ -179,7 +205,7 @@ pub(super) fn spoken(
 }
 
 /// The name, and the value at the other end.
-fn heading(look: &Look, label: SharedString, value: u32, cx: &App) -> Div {
+fn heading(look: &Look, label: SharedString, value: String, cx: &App) -> Div {
     div()
         .flex()
         .justify_between()
@@ -196,7 +222,7 @@ fn heading(look: &Look, label: SharedString, value: u32, cx: &App) -> Div {
                 .font_weight(FontWeight::BOLD)
                 .text_size(px(11.))
                 .text_color(look.slider_value)
-                .child(format!("{value}%")),
+                .child(value),
         )
 }
 
@@ -217,7 +243,7 @@ impl RenderOnce for Slider {
             handle: None,
         };
         let control = control.build(window, cx).w_full().h(px(KNOB)).child(track);
-        let control = spoken(control, (value, most), change.clone());
+        let control = spoken(control, (value, most), self.unit, change.clone());
         let control = control.when_some(change, |control, change| {
             control.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() {
@@ -235,7 +261,7 @@ impl RenderOnce for Slider {
             .flex()
             .flex_col()
             .gap(px(7.))
-            .child(heading(look, self.label, value, cx))
+            .child(heading(look, self.label, self.unit.shown(value), cx))
             .child(div().py(px(2.)).child(control))
     }
 }

@@ -8,9 +8,9 @@ Voxly under its own name until nothing is missing from it.
 
 So far it remembers addresses, keeps a member signed in on Windows, shows their Servers and
 channels with who is in voice and who else is a member, with their Status and Profile cards, and
-holds a call with its sound settings and cues, in English and Turkish and in both themes. It has an icon beside the clock, runs
-once, opens `voxly:` links, and has an installer and signed updates. It has no chat. Errors
-of a share are still in English only.
+holds a call with its sound settings, cues and global shortcuts, in English and Turkish and in both
+themes. It has an icon beside the clock, runs once, opens `voxly:` links, and has an installer and
+signed updates. It has no chat. Errors of a share are still in English only.
 [AGENTS.md](AGENTS.md) has the rules for changing it and the commands that check it.
 
 ## Get the Windows program
@@ -76,7 +76,8 @@ Use three other members in browsers, on other computers if you can.
 11. **Links without the installed Voxly**, for a Windows user or on a computer where it is not
     installed. **Open in app** in the browser reaches Preview while it runs, while it is hidden,
     and while it is closed. An address that is not saved is asked about first, and so is one that
-    would leave the Installation you have open. Before you are signed in, Preview asks whether you
+    would leave the Installation you have open. The link of an Invite says that it is one, also when
+    you are signed in there already. Before you are signed in, Preview asks whether you
     want to be, with the address and your nickname. **Cancel** there, or quitting, leaves you
     signed out, and the browser's list of devices has no new one. **Sign in with browser** in
     Preview does not ask this.
@@ -87,7 +88,10 @@ Use three other members in browsers, on other computers if you can.
     Narrator. The rows are in the program's language. Restart Explorer in Task Manager: the icon
     returns.
 14. **Quitting.** In a call, while joining and while sharing, **Quit…** asks once, also from a
-    hidden window. Cancel leaves the call as it was. Then turn on **Quit Voxly when closing the
+    hidden window. Cancel leaves the call as it was. After **Quit** the others see you leave at once,
+    also when you start Preview again right away. End it in Task Manager during a call and start it
+    again: the others see you leave as soon as it is signed in. Close the window while you listen to
+    your microphone: the call goes on, and you hear it and are heard. Then turn on **Quit Voxly when closing the
     window** on Home, and close with the button and with Alt+F4.
 15. **Signing out of Windows** in a call asks nothing, and the others see the member leave.
 16. **Place.** Move and resize the window, quit, and start again: it is where it was, also maximized
@@ -120,7 +124,7 @@ Use three other members in browsers, on other computers if you can.
 24. **Microphone blocked.** Turn off microphone access for desktop apps under **Settings → Privacy &
     security → Microphone**, and join: you are in, hear the others, and the window says where to
     allow it. Allow it and press the microphone button.
-25. **AFK.** On a Server with an AFK channel and 15 minutes, be in another channel and touch nothing:
+25. **AFK.** On a Server with an AFK room and 15 minutes, be in another channel and touch nothing:
     you are moved there once and muted. Input in any other program counts as being there.
 26. **Echo.** Two computers with speakers, in two rooms, both not muted: neither hears itself.
 27. **Choosing devices.** Your name → **Voice & audio** lists what Windows has, and follows what you
@@ -142,6 +146,33 @@ Use three other members in browsers, on other computers if you can.
     of a join. Deafened, you hear only your own. The switches and the level work at once.
 33. **Kept.** Quit and start again: everything in **Voice & audio** and each member's volume is as it
     was, also after signing out and in. Another account there has its own.
+34. **Choose shortcuts.** Your name below the rails, then **Shortcuts**. Record one with a key, one
+    with a right modifier, one with a modifier alone, and one with Mouse 4. Each field shows what you
+    press, also a combination that Windows or another program uses. Esc and a click into another
+    program cancel; **Stop recording** saves, by the mouse and by Tab and Enter. One that is taken
+    says by what. Try clearing and resetting. In Turkish the words are Turkish.
+35. **Mute and deafen in a game**, in full screen, by keyboard and by a side button. The browsers show
+    each change once, however long you hold it, and the game gets the key too. Outside a call nothing
+    happens. Do the same in a window that runs as administrator: there Windows keeps the keys to
+    itself, so nothing happens either.
+36. **Push to talk.** Choose a shortcut, then **Push to talk** under **Voice & audio**. The others hear
+    nothing until you hold it, in the game too, by a key and by a side button. With the release delay
+    off your voice ends with the key; at 2000 ms it goes on for two seconds.
+37. **Letting go unseen.** Hold it and, each time, let go only afterwards: switch windows with Alt+Tab,
+    press Windows+L, open Task Manager or an administrator's window, press Ctrl+Alt+Del, let the
+    computer sleep. The browsers stop hearing you within about a second at most, and once you are
+    back you are silent until you press again.
+38. **Push to mute.** You are heard except while you hold it. Lock the computer while holding it, let
+    go, unlock and type a word: you are heard again.
+39. **Locks.** While you hold push to talk, let an owner mute you, move you, and move you to the AFK
+    room, listen to your microphone, and turn the network off for a moment. You are silent at once
+    and need a new press each time. None of the shortcuts undoes an owner's mute or deafen.
+40. **The rest of the computer.** In a call, type quickly in another program and play for some
+    minutes: no key is lost or late, and the mouse does not stutter. Search
+    `%TEMP%\voxly-preview.log` for what you typed and for your shortcuts: it has neither.
+41. **Shortcuts are kept** like the rest: quit, start again, and try one without opening the dialog.
+    Quit, end this Device's session in the browser under **Account & devices**, start Preview and
+    sign in: shortcuts, sound and volumes are as they were.
 
 **Numbers** shows each connection, and **Copy** copies it as text without names. The log is
 `%TEMP%\voxly-preview.log`; it holds no address, Link code, name or message.

@@ -56,7 +56,8 @@ impl Voxly {
     }
 
     /// A name or an avatar, whose press opens what there is to know of that person beside
-    /// it. The other mouse button and the menu key open what can be done about them. Of a deleted Account nothing is left, so theirs opens nothing.
+    /// it. The other mouse button and the menu key open what can be done about them. Of a
+    /// deleted Account nothing is left, so theirs opens nothing.
     pub(super) fn opens_profile(
         &self,
         look: &'static Look,

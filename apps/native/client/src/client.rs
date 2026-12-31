@@ -12,7 +12,7 @@ use anyhow::{Result, anyhow};
 use tokio::sync::{mpsc, oneshot};
 use voxly_contract::{
     Answer,
-    events::{ServerEvent, SetPresenceChoice, SetPresenceStatus},
+    events::{ProbeConnection, ServerEvent, SetPresenceChoice, SetPresenceStatus},
     people::{
         AccountDeletedReason, MemberProfile, PresenceChoiceRequest, PresenceChoiceState,
         PresenceStatus, PublicUser,
@@ -32,6 +32,7 @@ use voxly_media::{
 use voxly_platform::{
     activity::{self, Activity, Watch},
     capture::Source,
+    shortcuts::Draft,
 };
 
 use crate::{
@@ -48,6 +49,8 @@ use crate::{
 
 /// Before asking again for what the server did not answer about.
 const RECOVERY_RETRY: Duration = Duration::from_secs(2);
+/// For the server to hear that the member left. Windows ends a program that does not answer.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How often to look whether the member speaks, as the web client does.
 const LISTEN_EVERY: Duration = Duration::from_millis(25);
 
@@ -62,6 +65,9 @@ pub enum ClientCommand {
     ListDevices(bool),
     /// Lets the member hear their own microphone, and nobody else.
     TestMicrophone(bool),
+    /// The member chooses a shortcut, or no longer does. Meanwhile what they press does nothing
+    /// else here. Each time has a number of its own, for what is said of it.
+    RecordShortcut(Option<u32>),
     Watch {
         user: String,
         kind: MediaKind,
@@ -96,6 +102,11 @@ pub enum ClientCommand {
         answer: oneshot::Sender<bool>,
     },
     Stats(oneshot::Sender<Vec<PeerStats>>),
+    /// Asks whether the link with that `launch` carries an Invite.
+    AskAboutLink(String),
+    /// The program ends. The answer comes once the server knows that the member left, or
+    /// cannot be told.
+    Finish(oneshot::Sender<()>),
 }
 
 /// The answer to `AskProfile`.
@@ -149,6 +160,16 @@ pub enum ClientEvent {
     /// use, and once it does after all.
     Picked(End, bool),
     MicrophoneTest(MicrophoneTest),
+    /// What the member pressed so far while they choose a shortcut.
+    Recorded {
+        recording: u32,
+        draft: Option<Draft>,
+    },
+    /// The choosing ended by itself, and whether it never began: nobody can listen here.
+    NotRecording {
+        recording: u32,
+        failed: bool,
+    },
     /// Without a reason, the member left by themselves or is on the way to another channel.
     Left(Option<Removed>),
     /// The channel asked for could not be joined.
@@ -181,6 +202,9 @@ pub enum ClientEvent {
     SignOutFailed,
     /// The Status the member picked did not get through, so it is as it was.
     StatusFailed,
+    /// The link carries an Invite. Nothing is said of one that does not, or that nobody could
+    /// say anything about.
+    LinkIsInvite,
     Problem(String),
 }
 
@@ -198,6 +222,8 @@ pub struct Client {
     standings: mpsc::UnboundedSender<Standing>,
     asking: bool,
     signed_out: Option<Why>,
+    /// Who waits for the end.
+    ending: Option<oneshot::Sender<()>>,
     idle: Idle,
     watch: Watch,
     connected: bool,
@@ -240,6 +266,7 @@ impl Client {
             standings,
             asking: false,
             signed_out: None,
+            ending: None,
             idle: Idle::new(Instant::now(), Watch::is_machine_wide()),
             watch: Watch::default(),
             connected: false,
@@ -264,6 +291,7 @@ impl Client {
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let lists_at = self.lists.wake();
+            let hold_ends = self.voice.hold_ends();
             let result = tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => self.command(command),
@@ -299,6 +327,11 @@ impl Client {
                     self.lists.woke();
                     Ok(())
                 }
+                () = tokio::time::sleep_until(hold_ends.unwrap_or_else(Instant::now).into()),
+                    if hold_ends.is_some() => {
+                    self.voice.end_hold();
+                    Ok(())
+                }
                 _ = look.tick() => {
                     if let Some(activity) = self.watch.look() {
                         self.hear_activity(activity);
@@ -315,7 +348,7 @@ impl Client {
                     Ok(())
                 }
                 _ = listen.tick(), if self.voice.is_in_a_call() => {
-                    if self.voice.speaking() {
+                    if self.voice.begins_to_speak() {
                         self.hear_activity(Activity::Input);
                     }
                     Ok(())
@@ -329,16 +362,21 @@ impl Client {
                     self.tell(ClientEvent::Problem(text));
                 }
             }
-            if self.signed_out.is_some() {
+            if self.signed_out.is_some() || self.ending.is_some() {
                 break;
             }
         }
         self.voice.end(&mut self.lists.known);
         if let Some(why) = self.signed_out {
             self.tell(ClientEvent::SignedOut(why));
+        } else if self.connected {
+            // The socket goes with this task. Whatever is answered now was asked after the leave.
+            let heard = self.realtime.request::<ProbeConnection>(&());
+            let _ = tokio::time::timeout(LAST_WORDS, heard).await;
         }
-        // Give the leave a moment to go out before the socket goes with this task.
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        if let Some(ending) = self.ending {
+            let _ = ending.send(());
+        }
     }
 
     /// One question whose answer goes to whoever asked, so that nothing else waits for it.
@@ -381,6 +419,7 @@ impl Client {
             ClientCommand::Sound(settings) => self.voice.set_sound(settings),
             ClientCommand::ListDevices(on) => self.voice.list_devices(on),
             ClientCommand::TestMicrophone(on) => self.voice.test_microphone(on),
+            ClientCommand::RecordShortcut(recording) => self.voice.record_shortcut(recording),
             ClientCommand::Watch { user, kind, on } => {
                 self.voice.watch(user, kind, on, &self.lists.known);
             }
@@ -468,6 +507,16 @@ impl Client {
                 });
             }
             ClientCommand::Stats(answer) => self.voice.stats(answer),
+            ClientCommand::AskAboutLink(launch) => {
+                let events = self.events.clone();
+                self.beside(async move |session| {
+                    if session.is_invite(&launch).await? {
+                        let _ = events.send(ClientEvent::LinkIsInvite);
+                    }
+                    Ok(())
+                });
+            }
+            ClientCommand::Finish(answer) => self.ending = Some(answer),
         }
         Ok(())
     }
@@ -499,7 +548,7 @@ impl Client {
         if self.voice.can_be_moved()
             && let Some(room) = self.idle.moves_to(Instant::now(), known)
         {
-            log::info!("nobody has been at this computer for long: to the AFK channel");
+            log::info!("nobody has been at this computer for long: to the AFK room");
             self.voice.move_to(room.to_owned(), known);
         }
     }

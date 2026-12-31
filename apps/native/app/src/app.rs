@@ -9,6 +9,7 @@ mod page;
 mod profile;
 mod rail;
 mod reconnect;
+mod shortcuts;
 mod sound;
 mod updates;
 
@@ -53,6 +54,7 @@ use voxly_platform::{
     activity::Activity,
     capture::{self, Source, SourceKind},
     links::Links,
+    shortcuts::Keys,
 };
 
 use crate::{
@@ -80,6 +82,7 @@ pub use self::around::labels;
 use self::{
     account::{ACCOUNT, Account},
     nicknames::Nicknames,
+    shortcuts::{Choosing, SHORTCUTS},
     sound::{SOUND, Sounding},
 };
 
@@ -118,6 +121,8 @@ pub struct Start {
     pub places: Option<PathBuf>,
     /// The file for how things sound.
     pub sound: Option<PathBuf>,
+    /// Whose keys the shortcuts are.
+    pub keys: Keys,
     /// The file for the place of the window.
     pub placement: Option<PathBuf>,
     /// Who opens the links of this computer.
@@ -150,6 +155,7 @@ impl Start {
             places: kept("places.json"),
             // It names devices of this computer.
             sound: file(voxly_platform::local_folder(), "sound.json"),
+            keys: if lab { Keys::Nowhere } else { Keys::Computer },
             placement: file(voxly_platform::local_folder(), "window.json"),
             links,
             desk: Rc::new(desk::Computer::new(None)),
@@ -188,6 +194,10 @@ pub struct Voxly {
     /// Where it is kept how things sound.
     sound_file: Option<PathBuf>,
     sound: Sounding,
+    keys: Keys,
+    choosing: Choosing,
+    /// Counts the recordings of a shortcut. News of an earlier one may still be on its way.
+    recordings: u32,
     servers: Scrolled,
     channels: Scrolled,
     members: Scrolled,
@@ -235,8 +245,15 @@ impl Voxly {
         cx: &mut Context<Self>,
     ) -> Self {
         settings::follow(window, cx);
-        cx.observe_window_activation(window, |_, window, cx| settings::came_back(window, cx))
-            .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            settings::came_back(window, cx);
+            if !window.is_window_active() {
+                // Whatever is pressed from now on is for another program.
+                this.stop_recording();
+                cx.notify();
+            }
+        })
+        .detach();
         let updates = cx.new(|cx| {
             let (updater, failed) = (start.updater.clone(), start.update_failed);
             Updates::new(updater, failed, runtime.clone(), cx)
@@ -260,6 +277,7 @@ impl Voxly {
                     this.forget_places(address, None);
                     this.forget_sound(address);
                 }
+                Outcome::Over(address) => this.forget_places(address, None),
                 Outcome::Discard => this.nicknames = None,
                 Outcome::Quit => this.desk.quit(cx),
                 Outcome::Update => this.ask_to_update(window, cx),
@@ -300,6 +318,9 @@ impl Voxly {
             places: start.places,
             sound_file: start.sound,
             sound: Sounding::default(),
+            keys: start.keys,
+            choosing: Choosing::default(),
+            recordings: 0,
             servers: Scrolled::default(),
             channels: Scrolled::default(),
             members: Scrolled::default(),
@@ -330,7 +351,6 @@ impl Voxly {
         }
     }
 
-    /// Only now does the Installation that was open before give way.
     /// The open Installation is left now, and a call may have begun there since the member
     /// set out.
     fn entered(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
@@ -345,6 +365,7 @@ impl Voxly {
         self.enter(entered, window, cx);
     }
 
+    /// Only now does the Installation that was open before give way.
     fn enter(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
         let (session, user) = (entered.session.clone(), entered.user.clone());
@@ -356,6 +377,7 @@ impl Voxly {
         self.sound.settings = Sounds::read(file, session.address(), &user.id);
         let setup = Setup {
             devices: self.devices.clone(),
+            keys: self.keys.clone(),
             settings: self.sound.settings.now().clone(),
             cues: sound::cue_file,
         };
@@ -364,6 +386,7 @@ impl Voxly {
         let _runtime = self.runtime.enter();
         let (commands, mut events) = Client::start(session, user, setup);
         self.commands = Some(commands);
+        self.ask_about_link(entered.launch.clone());
         self.hearing = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
                 if this
@@ -399,7 +422,8 @@ impl Voxly {
         }
     }
 
-    /// Of every Account there. Signing out leaves it, as on the web.
+    /// Of every Account there, and only when the member forgets the address. The end of a
+    /// session leaves it, as on the web.
     fn forget_sound(&mut self, address: &Address) {
         if self.open.as_ref() == Some(address) {
             self.sound.settings.stop_saving();
@@ -475,6 +499,7 @@ impl Voxly {
         layers::close(&SIGN_OUT.into(), window, cx);
         layers::close(&ACCOUNT.into(), window, cx);
         layers::close(&SOUND.into(), window, cx);
+        layers::close(&SHORTCUTS.into(), window, cx);
         self.put_nicknames_away(window, cx);
         self.close_profile(window, cx);
         self.close_move(window, cx);
@@ -574,7 +599,6 @@ impl Voxly {
             | ClientEvent::Channels { .. }
             | ClientEvent::Listed
             | ClientEvent::Status(_)
-            | ClientEvent::NotJoined
             | ClientEvent::Late(_) => {}
             ClientEvent::Roster { .. } => self.close_profile_of_nobody(window, cx),
             ClientEvent::Connection(_) => {
@@ -607,6 +631,7 @@ impl Voxly {
                 self.said = None;
                 self.tell_entry(cx);
             }
+            ClientEvent::NotJoined => self.tell_entry(cx),
             ClientEvent::Left(reason) => {
                 self.stats = None;
                 self.close_picker(window, cx);
@@ -641,6 +666,11 @@ impl Voxly {
             ClientEvent::MicrophoneTest(test) => self.sound.test = test,
             ClientEvent::Devices(there) => self.sound.listed(there),
             ClientEvent::Picked(end, opened) => self.sound.tried(end, opened),
+            ClientEvent::Recorded { recording, .. }
+            | ClientEvent::NotRecording { recording, .. }
+                if recording != self.recordings => {}
+            ClientEvent::Recorded { draft, .. } => self.recorded(draft, window),
+            ClientEvent::NotRecording { failed, .. } => self.not_recording(failed, window),
             ClientEvent::Sharing(name) => self.sharing = name,
             ClientEvent::Outdated(which) => {
                 self.is_over(window, cx, |entry, address, looking_around, window, cx| {
@@ -661,6 +691,9 @@ impl Voxly {
             }
             ClientEvent::StatusFailed => {
                 self.said = Some((own::STATUS_FAILED.into(), true));
+            }
+            ClientEvent::LinkIsInvite => {
+                self.said = Some((own::LINK_IS_INVITE.into(), true));
             }
             ClientEvent::Problem(text) => {
                 log::warn!("{text}");
@@ -836,6 +869,7 @@ impl Voxly {
                         }),
                         ["home"] => this.go_home(window, cx),
                         ["sound"] => this.open_sound(window, cx),
+                        ["shortcuts"] => this.open_shortcuts(window, cx),
                         ["back"] => this.go_back(window, cx),
                         ["join"] => {
                             let rooms = this.workspace.channels();
@@ -1265,7 +1299,7 @@ impl Voxly {
     }
 }
 
-/// In the web's words, and in two of Preview's own.
+/// In the web's words, and in a few of Preview's own.
 fn why_not(trouble: CallTrouble) -> Word {
     match trouble {
         CallTrouble::NotJoined => words::VOICE_ERROR_JOIN,
@@ -1277,6 +1311,7 @@ fn why_not(trouble: CallTrouble) -> Word {
         CallTrouble::NotBack => words::VOICE_ERROR_RESTORE_VOICE,
         CallTrouble::NotWatching => words::VOICE_ERROR_RESTORE_STREAM,
         CallTrouble::Deafen => words::VOICE_ERROR_DEAFEN_STATE,
+        CallTrouble::Shortcuts => own::SHORTCUTS_UNHEARD,
     }
 }
 
